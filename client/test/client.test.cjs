@@ -1,0 +1,139 @@
+// The client library against the real server, with no browser: this is also how a bot would use it.
+// Run with: node --test client/test/
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { wwwadConnect } = require('../wwwad.js');
+const { startServer } = require('../../test/server.cjs');
+
+const PLACE = 'scenes/amagasa/place.json';
+const START = { p: [0.6, 0, 58], yaw: 0 };
+
+// Wait for the next event of one type, or for one that passes a test.
+function next(net, type, accept = () => true, ms = 5000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('no "' + type + '" event within ' + ms + ' ms')), ms);
+    net.on(type, (data) => { if (accept(data)) { clearTimeout(timer); resolve(data); } });
+  });
+}
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('two clients see each other arrive, move, talk and leave', async (t) => {
+  const server = await startServer({ place: PLACE });
+  const ada = wwwadConnect({ url: server.ws }), ben = wwwadConnect({ url: server.ws });
+  t.after(async () => { ada.close(); ben.close(); await server.stop(); });
+
+  await next(ada, 'status', (s) => s.state === 'open');
+  assert.equal(ada.you, null, 'not present until enter()');
+
+  const adaWelcome = next(ada, 'welcome');
+  ada.enter({ name: 'Ada', colour: '#2ee6ff' }, START);
+  assert.deepEqual((await adaWelcome).people, []);
+  assert.equal(ada.state, 'present');
+
+  const adaSeesBen = next(ada, 'join'), benSeesAda = next(ben, 'join');
+  ben.enter({ name: 'Ben', colour: '#ff2e88' }, { p: [0.6, 0, 55], yaw: 90 });    // enter() before the socket is open is fine
+  const benThere = await adaSeesBen, adaThere = await benSeesAda;
+  assert.deepEqual(benThere.appearance, { name: 'Ben', colour: '#ff2e88' });
+  assert.deepEqual(benThere.p, [0.6, 0, 55]);
+  assert.equal(benThere.yaw, 90);
+  assert.equal(adaThere.appearance.name, 'Ada');
+  assert.deepEqual(ben.people.map((p) => p.appearance.name), ['Ada']);
+
+  const moved = next(ada, 'move');
+  ben.move([1.1, 0, 54.2], 170);
+  assert.deepEqual((await moved).p, [1.1, 0, 54.2]);
+  assert.equal(benThere.p[0], 1.1, 'the person object is updated in place');
+
+  const heardByBen = next(ben, 'say'), heardByAda = next(ada, 'say');
+  assert.equal(ada.say("let's head over to the palazzo"), true);
+  const b = await heardByBen, a = await heardByAda;
+  assert.equal(b.text, "let's head over to the palazzo");
+  assert.equal(b.person.appearance.name, 'Ada');
+  assert.equal(b.mine, false);
+  assert.equal(a.mine, true);
+  assert.equal(a.person.appearance.name, 'Ada');
+
+  const left = next(ada, 'leave'), benWatching = next(ben, 'status', (s) => s.state === 'open');
+  ben.leave();
+  assert.equal((await left).appearance.name, 'Ben');
+  assert.deepEqual(ada.people, []);
+  await benWatching;                                         // still watching for the server, but not present
+  assert.equal(ben.you, null);
+});
+
+test('moves are sent at most about ten a second, and only when the position changes', async (t) => {
+  const server = await startServer({ place: PLACE });
+  const ada = wwwadConnect({ url: server.ws }), ben = wwwadConnect({ url: server.ws });
+  t.after(async () => { ada.close(); ben.close(); await server.stop(); });
+  const adaIn = next(ada, 'welcome'); ada.enter({ name: 'Ada' }, START); await adaIn;
+  const benIn = next(ben, 'welcome'); ben.enter({ name: 'Ben' }, START); await benIn;
+
+  let moves = 0; ada.on('move', () => moves++);
+  for (let i = 0; i < 100; i++) { ben.move([0.6, 0, 58 - i * 0.02], 0); await pause(10); }   // a second of walking, 100 calls
+  await pause(300);
+  assert.ok(moves >= 5 && moves <= 13, 'about ten moves relayed, got ' + moves);
+  const after = moves;
+  for (let i = 0; i < 30; i++) { ben.move([0.6, 0, 56.02], 0); await pause(10); }            // standing still
+  await pause(200);
+  assert.equal(moves, after, 'no moves while standing still');
+});
+
+test('with no server the client reports closed, gives up quietly, and nothing throws', async () => {
+  const states = [];
+  const net = wwwadConnect({ url: 'ws://127.0.0.1:9/ws', retryBaseMs: 20, firstTries: 3 });
+  net.on('status', (s) => states.push(s.state));
+  net.enter({ name: 'Ada' }, START); net.move([0, 0, 0], 0);
+  assert.equal(net.say('anyone?'), false);
+  await pause(1500);
+  assert.equal(net.state, 'closed');
+  assert.equal(states.filter((s) => s === 'connecting').length, 2, 'two more tries after the first, then stop: ' + states.join(','));
+  net.close();
+});
+
+test('a client that loses the server comes back and is present again', async (t) => {
+  let server = await startServer({ place: PLACE });
+  const port = server.port;
+  const ada = wwwadConnect({ url: server.ws, retryBaseMs: 100, retryMaxMs: 400 }), ben = wwwadConnect({ url: server.ws, retryBaseMs: 100, retryMaxMs: 400 });
+  t.after(async () => { ada.close(); ben.close(); await server.stop(); });
+  const adaIn = next(ada, 'welcome'); ada.enter({ name: 'Ada' }, START); await adaIn;
+  const benIn = next(ada, 'join'); ben.enter({ name: 'Ben' }, START); await benIn;
+
+  const gone = next(ada, 'leave'), closed = next(ada, 'status', (s) => s.state === 'closed');
+  await server.stop();
+  assert.equal((await gone).appearance.name, 'Ben', 'everyone leaves when the server goes');
+  await closed;
+  assert.equal(ada.you, null);
+
+  ada.move([0.6, 0, 50], 0);                                // carries on walking while alone
+  const back = next(ada, 'welcome', () => true, 15000), benBack = next(ada, 'join', () => true, 15000);
+  server = await startServer({ place: PLACE, port });
+  await back; await benBack;
+  assert.equal(ada.state, 'present');
+});
+
+test('malformed and hostile messages from a server are ignored', async (t) => {
+  // A stand-in for the WebSocket class, so the test can play the part of a server that misbehaves.
+  let socket;
+  class FakeSocket { constructor() { socket = this; this.readyState = 1; this.sent = []; setTimeout(() => this.onopen && this.onopen(), 0); } send(m) { this.sent.push(JSON.parse(m)); } close() { this.readyState = 3; } }
+  const net = wwwadConnect({ url: 'ws://fake/ws', WebSocket: FakeSocket });
+  t.after(() => net.close());
+  const events = [];
+  for (const type of ['join', 'move', 'say', 'leave']) net.on(type, (d) => events.push(type));
+  await next(net, 'status', (s) => s.state === 'open');
+  net.enter({ name: 'Ada' }, START);
+  assert.deepEqual(socket.sent[0], { type: 'hello', v: 1, appearance: { name: 'Ada' }, at: START });
+  const say = (m) => socket.onmessage({ data: typeof m === 'string' ? m : JSON.stringify(m) });
+
+  say({ type: 'welcome', v: 1, you: 7, people: [{ id: 1, appearance: { name: 'Ok' }, p: [0, 0, 0], yaw: 0 }, { id: 2, p: 'nowhere' }, null, 5] });
+  assert.deepEqual(net.people.map((p) => p.id), [1], 'only the well-formed person is kept');
+  events.length = 0;
+
+  for (const bad of ['not json', '[]', 'null', { type: 'join' }, { type: 'join', id: 3, p: [1, 2] }, { type: 'join', id: 4, p: [1, 'x', 3] },
+    { type: 'join', id: 7, p: [0, 0, 0] }, { type: 'join', id: 1, p: [9, 9, 9] }, { type: 'move', id: 99, p: [0, 0, 0] }, { type: 'move', id: 1, p: [null, 0, 0] },
+    { type: 'say', id: 99, text: 'ghost' }, { type: 'say', id: 1, text: { html: '<b>' } }, { type: 'leave', id: 99 }, { type: 'future-thing', data: 1 }]) say(bad);
+  assert.deepEqual(events, [], 'none of those produced an event');
+  assert.deepEqual(net.people[0].p, [0, 0, 0]);
+
+  say({ type: 'join', id: 5, appearance: 'not an object', p: [1, 2, 3], yaw: 'north' });
+  assert.deepEqual(net.people[1], { id: 5, appearance: {}, p: [1, 2, 3], yaw: 0 });
+});

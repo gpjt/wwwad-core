@@ -1,0 +1,16 @@
+{
+  "name": "Amagasa Street",
+  "bounds": {"min": [-80, -5, -120], "max": [80, 40, 130]},
+  "max_speed": 5.4,
+  "arrivals": [
+    {"name": "The street", "p": [0.6, 0, 58], "yaw": 0},
+    {"name": "Crossing", "p": [0.4, 0, 10.5], "yaw": 0},
+    {"name": "Market under the tracks", "p": [-14.6, 0, 1.2], "yaw": 80},
+    {"name": "Noodle counter", "p": [-1.6, 0, -17.4], "yaw": 82},
+    {"name": "Game arcade", "p": [6.4, 0, 11.2], "yaw": 262},
+    {"name": "Shrine alley", "p": [-19.5, 0, 31.9], "yaw": 90},
+    {"name": "Drinking alley", "p": [6.2, 0, -38.7], "yaw": 270},
+    {"name": "Catwalk", "p": [-3.6, 4.4, 62.5], "yaw": 325},
+    {"name": "Big screen", "p": [0, 0, 85.5], "yaw": 180}
+  ]
+}

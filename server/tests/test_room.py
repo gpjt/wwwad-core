@@ -1,0 +1,289 @@
+"""The room's rules, tested without any network.
+
+Connections here are just strings. FakeClock stands in for time, so the
+tests can say "half a second later" without waiting.
+"""
+
+import json
+
+import pytest
+
+from wwwad_server import room as room_module
+from wwwad_server.place import Arrival, Place
+from wwwad_server.room import Room
+
+PLACE = Place(
+    name="Test Street",
+    bounds_min=[-100.0, -5.0, -100.0],
+    bounds_max=[100.0, 40.0, 100.0],
+    max_speed=5.0,
+    arrivals=[Arrival("Start", [0.0, 0.0, 0.0], 0.0), Arrival("Far end", [0.0, 0.0, 90.0], 180.0)],
+)
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += seconds
+
+
+class Harness:
+    """A room, plus a record of everything it sent to each connection."""
+
+    def __init__(self):
+        self.clock = FakeClock()
+        self.sent = {}
+        self.room = Room(PLACE, self._send, clock=self.clock, wall_clock=lambda: 1_700_000_000.0)
+
+    def _send(self, connections, message):
+        for connection in connections:
+            self.sent.setdefault(connection, []).append(message)
+
+    def connect(self, connection):
+        self.room.connect(connection)
+
+    def send(self, connection, message):
+        """Deliver a message from a connection. Returns False if the room wants it closed."""
+        return self.room.handle(connection, message if isinstance(message, (str, bytes)) else json.dumps(message))
+
+    def hello(self, connection, name, p=None):
+        self.connect(connection)
+        message = {"type": "hello", "v": 1, "appearance": {"name": name, "colour": "#2ee6ff"}}
+        if p is not None:
+            message["at"] = {"p": p, "yaw": 0}
+        self.send(connection, message)
+
+    def received(self, connection, type=None):
+        """Messages sent to a connection since the last call, optionally of one type."""
+        messages = self.sent.pop(connection, [])
+        return [m for m in messages if type is None or m["type"] == type]
+
+    def last_error(self, connection):
+        errors = self.received(connection, "error")
+        return errors[-1]["code"] if errors else None
+
+
+@pytest.fixture
+def h():
+    return Harness()
+
+
+def test_first_visitor_is_welcomed_to_an_empty_room(h):
+    h.hello("a", "Ada", [1, 0, 2])
+    [welcome] = h.received("a")
+    assert welcome == {"type": "welcome", "v": 1, "you": 1, "p": [1.0, 0.0, 2.0], "yaw": 0.0, "people": []}
+
+
+def test_second_visitor_sees_the_first_and_the_first_is_told(h):
+    h.hello("a", "Ada", [1, 0, 2])
+    h.received("a")
+    h.hello("b", "Ben", [3, 0, 4])
+
+    [welcome] = h.received("b")
+    assert welcome["you"] == 2
+    assert welcome["people"] == [{"id": 1, "appearance": {"name": "Ada", "colour": "#2ee6ff"}, "p": [1.0, 0.0, 2.0], "yaw": 0.0}]
+
+    [join] = h.received("a")
+    assert join == {"type": "join", "id": 2, "appearance": {"name": "Ben", "colour": "#2ee6ff"}, "p": [3.0, 0.0, 4.0], "yaw": 0.0}
+
+
+def test_hello_without_a_position_arrives_at_the_default_point(h):
+    h.hello("a", "Ada")
+    assert h.received("a")[0]["p"] == [0.0, 0.0, 0.0]
+
+
+def test_hello_outside_the_place_arrives_at_the_default_point(h):
+    h.hello("a", "Ada", [5000, 0, 0])
+    assert h.received("a")[0]["p"] == [0.0, 0.0, 0.0]
+
+
+def test_a_connection_that_has_not_said_hello_is_invisible_and_hears_nothing(h):
+    h.connect("watcher")
+    h.hello("a", "Ada")
+    h.send("a", {"type": "say", "text": "anyone?"})
+    assert h.received("watcher") == []
+    assert h.received("a", "welcome")[0]["people"] == []
+    h.room.disconnect("watcher")
+    assert h.received("a", "leave") == []
+
+
+def test_move_and_say_need_hello_first(h):
+    h.connect("a")
+    h.send("a", {"type": "move", "p": [0, 0, 0], "yaw": 0})
+    assert h.last_error("a") == "not_here"
+    h.send("a", {"type": "say", "text": "hi"})
+    assert h.last_error("a") == "not_here"
+
+
+def test_hello_twice_is_an_error(h):
+    h.hello("a", "Ada")
+    h.send("a", {"type": "hello", "v": 1})
+    assert h.last_error("a") == "already_here"
+
+
+def test_wrong_version_is_refused(h):
+    h.connect("a")
+    h.send("a", {"type": "hello", "v": 99})
+    assert h.last_error("a") == "bad_version"
+    assert h.room.count_present() == 0
+
+
+def test_moves_are_relayed_to_others_but_not_echoed(h):
+    h.hello("a", "Ada")
+    h.hello("b", "Ben")
+    h.received("a"), h.received("b")
+    h.clock.advance(0.1)
+    h.send("a", {"type": "move", "p": [0.3, 0, 0.2], "yaw": 450})
+    assert h.received("b") == [{"type": "move", "id": 1, "p": [0.3, 0.0, 0.2], "yaw": 90.0}]
+    assert h.received("a") == []
+
+
+def test_a_newcomer_is_told_where_people_are_now_not_where_they_started(h):
+    h.hello("a", "Ada")
+    h.clock.advance(1)
+    h.send("a", {"type": "move", "p": [3, 0, 3], "yaw": 10})
+    h.hello("b", "Ben")
+    assert h.received("b", "welcome")[0]["people"][0]["p"] == [3.0, 0.0, 3.0]
+
+
+def test_walking_and_running_are_allowed(h):
+    h.hello("a", "Ada")
+    z = 0.0
+    for _ in range(100):  # ten seconds of running at full speed, ten moves a second
+        h.clock.advance(0.1)
+        z += 0.5
+        h.send("a", {"type": "move", "p": [0, 0, z], "yaw": 0})
+    assert h.last_error("a") is None
+
+
+def test_moves_that_arrive_bunched_together_are_allowed(h):
+    h.hello("a", "Ada")
+    h.clock.advance(0.5)  # the network held five moves back and delivered them at once
+    for step in range(1, 6):
+        h.send("a", {"type": "move", "p": [0, 0, step * 0.5], "yaw": 0})
+    assert h.last_error("a") is None
+
+
+def test_a_jump_faster_than_running_is_refused_and_not_relayed(h):
+    h.hello("a", "Ada")
+    h.hello("b", "Ben")
+    h.received("b")
+    h.clock.advance(0.1)
+    h.send("a", {"type": "move", "p": [40, 0, 40], "yaw": 0})
+    assert h.last_error("a") == "too_fast"
+    assert h.received("b", "move") == []
+
+
+def test_a_jump_to_an_arrival_point_is_allowed(h):
+    h.hello("a", "Ada")
+    h.hello("b", "Ben")
+    h.received("b")
+    h.clock.advance(0.1)
+    h.send("a", {"type": "move", "p": [0.2, 0, 89.5], "yaw": 180})  # the site's "go to a place" menu
+    assert h.last_error("a") is None
+    assert len(h.received("b", "move")) == 1
+
+
+def test_after_a_refused_jump_the_visitor_is_believed_again_once_enough_time_has_passed(h):
+    h.hello("a", "Ada")
+    h.clock.advance(0.1)
+    h.send("a", {"type": "move", "p": [30, 0, 0], "yaw": 0})
+    assert h.last_error("a") == "too_fast"
+    h.clock.advance(10)  # long enough to have walked there
+    h.send("a", {"type": "move", "p": [30, 0, 0], "yaw": 0})
+    assert h.last_error("a") is None
+
+
+def test_positions_outside_the_place_are_refused(h):
+    h.hello("a", "Ada")
+    h.clock.advance(1)
+    h.send("a", {"type": "move", "p": [0, 900, 0], "yaw": 0})
+    assert h.last_error("a") == "out_of_bounds"
+
+
+def test_a_flood_of_moves_is_thinned_quietly(h):
+    h.hello("a", "Ada")
+    h.hello("b", "Ben")
+    h.received("b")
+    for _ in range(500):  # all in the same instant
+        h.send("a", {"type": "move", "p": [0, 0, 0], "yaw": 0})
+    assert len(h.received("b", "move")) == room_module.MOVE_BURST
+    assert h.last_error("a") is None
+
+
+def test_everyone_hears_chat_including_the_speaker(h):
+    h.hello("a", "Ada")
+    h.hello("b", "Ben")
+    h.received("a"), h.received("b")
+    h.send("a", {"type": "say", "text": "  let's head over\nto the palazzo "})
+    expected = {"type": "say", "id": 1, "text": "let's head over to the palazzo", "t": 1_700_000_000_000}
+    assert h.received("a") == [expected]
+    assert h.received("b") == [expected]
+
+
+def test_chat_is_passed_on_as_text_without_being_interpreted(h):
+    h.hello("a", "<img src=x onerror=alert(1)>")
+    h.hello("b", "Ben")
+    assert h.received("b", "welcome")[0]["people"][0]["appearance"]["name"] == "<img src=x onerror=alert"
+    h.send("a", {"type": "say", "text": "<script>alert(1)</script>"})
+    assert h.received("b", "say")[0]["text"] == "<script>alert(1)</script>"
+
+
+def test_chat_is_rate_limited(h):
+    h.hello("a", "Ada")
+    h.hello("b", "Ben")
+    h.received("b")
+    for n in range(room_module.SAY_BURST + 3):
+        h.send("a", {"type": "say", "text": f"message {n}"})
+    assert len(h.received("b", "say")) == room_module.SAY_BURST
+    assert h.last_error("a") == "slow_down"
+    h.clock.advance(2)
+    h.send("a", {"type": "say", "text": "after a pause"})
+    assert [m["text"] for m in h.received("b", "say")] == ["after a pause"]
+
+
+def test_leaving_is_announced(h):
+    h.hello("a", "Ada")
+    h.hello("b", "Ben")
+    h.received("a")
+    h.room.disconnect("b")
+    assert h.received("a") == [{"type": "leave", "id": 2}]
+    assert h.room.count_present() == 1
+
+
+def test_ids_are_not_reused(h):
+    h.hello("a", "Ada")
+    h.room.disconnect("a")
+    h.hello("b", "Ben")
+    assert h.received("b", "welcome")[0]["you"] == 2
+
+
+def test_unknown_message_types_and_fields_are_ignored(h):
+    h.hello("a", "Ada")
+    h.received("a")
+    assert h.send("a", {"type": "dance", "style": "tango"}) is True
+    h.clock.advance(1)
+    h.send("a", {"type": "move", "p": [0, 0, 1], "yaw": 0, "mood": "cheerful"})
+    assert h.received("a") == []
+
+
+def test_rubbish_gets_an_error_and_eventually_the_door(h):
+    h.connect("a")
+    for _ in range(room_module.MAX_ERRORS - 1):
+        assert h.send("a", "not json") is True
+    assert h.last_error("a") == "bad_message"
+    assert h.send("a", b"\x00\x01") is False
+
+
+def test_the_room_fills_up(h, monkeypatch):
+    monkeypatch.setattr(room_module, "MAX_PEOPLE", 2)
+    h.hello("a", "Ada")
+    h.hello("b", "Ben")
+    h.hello("c", "Cy")
+    assert h.last_error("c") == "full"
+    assert h.room.count_present() == 2

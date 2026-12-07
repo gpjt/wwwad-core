@@ -1,0 +1,189 @@
+"""Who is present in a place, and what happens to each message they send.
+
+A Room does no network I/O itself. It is given a ``send`` function, which it
+calls as ``send(connections, message)`` with a list of connections and a dict.
+The tests pass a function that records what was sent; app.py passes one that
+writes to WebSockets. A connection can be any hashable object.
+"""
+
+import itertools
+import logging
+import math
+import time
+
+from . import protocol
+from .protocol import ProtocolError
+
+log = logging.getLogger(__name__)
+
+MAX_PEOPLE = 50
+
+# A client sends at most about 10 moves a second. Allow double that, and
+# quietly drop anything more.
+MOVES_PER_SECOND = 20
+MOVE_BURST = 30
+
+# Chat: five messages straight away, then one every two seconds.
+SAYS_PER_SECOND = 0.5
+SAY_BURST = 5
+
+# A connection that keeps sending things the server refuses is closed.
+MAX_ERRORS = 30
+
+# How much faster than the place's running speed a visitor may appear to move,
+# and how far they may always move, to allow for messages arriving unevenly.
+SPEED_SLACK = 1.5
+DISTANCE_SLACK = 2.0
+
+
+class Allowance:
+    """A rate limit: ``burst`` actions at once, refilled at ``per_second``."""
+
+    def __init__(self, per_second, burst, now):
+        self.per_second = per_second
+        self.burst = burst
+        self.left = float(burst)
+        self.updated = now
+
+    def take(self, now):
+        """Use one action if there is one left. Returns whether there was."""
+        self.left = min(self.burst, self.left + (now - self.updated) * self.per_second)
+        self.updated = now
+        if self.left < 1:
+            return False
+        self.left -= 1
+        return True
+
+
+class Connection:
+    """What the room remembers about one WebSocket connection.
+
+    A connection that has not yet said hello is watching from the title page:
+    it has no id and nobody can see it.
+    """
+
+    def __init__(self, now):
+        self.id = None
+        self.appearance = None
+        self.p = None
+        self.yaw = 0.0
+        self.moved_at = now
+        self.errors = 0
+        self.moves = Allowance(MOVES_PER_SECOND, MOVE_BURST, now)
+        self.says = Allowance(SAYS_PER_SECOND, SAY_BURST, now)
+
+    @property
+    def present(self):
+        return self.id is not None
+
+    def as_person(self):
+        return {"id": self.id, "appearance": self.appearance, "p": self.p, "yaw": self.yaw}
+
+
+class Room:
+    def __init__(self, place, send, clock=time.monotonic, wall_clock=time.time):
+        self.place = place
+        self._send = send
+        self._clock = clock            # seconds, for measuring intervals
+        self._wall_clock = wall_clock  # seconds since 1970, for timestamps on chat
+        self._connections = {}         # connection object -> Connection
+        self._next_id = itertools.count(1)
+
+    # --- connections coming and going ---------------------------------------------
+
+    def connect(self, connection):
+        self._connections[connection] = Connection(self._clock())
+
+    def disconnect(self, connection):
+        state = self._connections.pop(connection, None)
+        if state is not None and state.present:
+            log.info("%s: %s (id %s) left", self.place.name, state.appearance["name"], state.id)
+            self._send(self._present(), {"type": "leave", "id": state.id})
+
+    def handle(self, connection, raw):
+        """Act on one frame from a connection.
+
+        Returns False if the connection has misbehaved enough to be closed.
+        """
+        state = self._connections[connection]
+        try:
+            message = protocol.parse_message(raw)
+            handler = self._handlers.get(message["type"])
+            if handler is not None:  # unknown types are ignored, so old servers accept new clients
+                handler(self, connection, state, message)
+        except ProtocolError as error:
+            state.errors += 1
+            self._send([connection], {"type": "error", "code": error.code, "message": error.message})
+        return state.errors < MAX_ERRORS
+
+    # --- the three messages a client can send ---------------------------------------
+
+    def _on_hello(self, connection, state, message):
+        if state.present:
+            raise ProtocolError("already_here", "hello was already sent on this connection")
+        appearance, p, yaw = protocol.check_hello(message)
+        if len(self._present()) >= MAX_PEOPLE:
+            raise ProtocolError("full", "this place is full")
+        if p is None or not self.place.contains(p):
+            arrival = self.place.default_arrival
+            p, yaw = list(arrival.p), arrival.yaw
+
+        others = [other.as_person() for other in self._connections.values() if other.present]
+        state.id = next(self._next_id)
+        state.appearance = appearance
+        state.p = p
+        state.yaw = yaw
+        state.moved_at = self._clock()
+        log.info("%s: %s (id %s) arrived", self.place.name, appearance["name"], state.id)
+
+        self._send([connection], {"type": "welcome", "v": protocol.VERSION, "you": state.id,
+                                  "p": p, "yaw": yaw, "people": others})
+        self._send(self._present(except_for=connection), {"type": "join", **state.as_person()})
+
+    def _on_move(self, connection, state, message):
+        self._must_be_present(state)
+        now = self._clock()
+        if not state.moves.take(now):
+            return  # too many moves: drop this one; the next one carries a newer position anyway
+        p, yaw = protocol.check_move(message)
+        if not self.place.contains(p):
+            raise ProtocolError("out_of_bounds", "that position is outside this place")
+
+        # Refuse a jump that is faster than anyone can run, unless it lands on
+        # an arrival point, which is what a site's "go to a place" menu does.
+        # Height is left out: stairs and drops are the site's business.
+        distance = math.hypot(p[0] - state.p[0], p[2] - state.p[2])
+        allowed = self.place.max_speed * SPEED_SLACK * (now - state.moved_at) + DISTANCE_SLACK
+        if distance > allowed and not self.place.near_arrival(p):
+            raise ProtocolError("too_fast", "that is further than you could have walked")
+
+        state.p = p
+        state.yaw = yaw
+        state.moved_at = now
+        self._send(self._present(except_for=connection), {"type": "move", "id": state.id, "p": p, "yaw": yaw})
+
+    def _on_say(self, connection, state, message):
+        self._must_be_present(state)
+        text = protocol.check_say(message)
+        if not state.says.take(self._clock()):
+            raise ProtocolError("slow_down", "you are talking too fast; wait a moment")
+        # Everyone hears everything, the speaker included: seeing your own
+        # line come back is how you know it was sent.
+        self._send(self._present(), {"type": "say", "id": state.id, "text": text,
+                                     "t": int(self._wall_clock() * 1000)})
+
+    _handlers = {"hello": _on_hello, "move": _on_move, "say": _on_say}
+
+    # --- helpers --------------------------------------------------------------------
+
+    def _must_be_present(self, state):
+        if not state.present:
+            raise ProtocolError("not_here", "say hello first")
+
+    def _present(self, except_for=None):
+        """The connections of everyone who has said hello."""
+        return [connection for connection, state in self._connections.items()
+                if state.present and connection is not except_for]
+
+    def count_present(self):
+        return len(self._present())

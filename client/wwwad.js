@@ -1,0 +1,156 @@
+// ===========================================================================
+// World-wide WAD client: presence and chat for one place. No rendering in here
+// and no dependencies; a site turns the events into figures and a chat box
+// however it likes. It runs in a browser, and in Node 22+ for bots.
+//
+//   const net = wwwadConnect({ url: 'wss://example.org/ws' });
+//   net.on('status', ({ state }) => ...);   // 'connecting' | 'open' | 'present' | 'closed'
+//   net.on('join',  (person) => ...);       // someone is here: { id, appearance: { name, colour }, p: [x, y, z], yaw }
+//   net.on('move',  (person) => ...);       // the same object, with p and yaw updated
+//   net.on('leave', (person) => ...);
+//   net.on('say',   ({ person, text, t, mine }) => ...);
+//   net.on('error', ({ code, message }) => ...);
+//
+//   net.enter({ name, colour }, { p: [x, y, z], yaw });   // become visible; safe to call before the socket is open
+//   net.move([x, y, z], yaw);                             // call as often as you like; at most ten a second are sent
+//   net.say('hello');
+//   net.leave();                                          // stop being visible but keep watching for the server
+//   net.close();                                          // finished for good
+//
+// Positions are the feet, in metres, +Y up. Yaw is in degrees.
+//
+// The socket is opened straight away, before enter(), so that a page can tell
+// whether there is a server at all ('open') and offer a name box only if so.
+// If the server cannot be reached the status is 'closed' and nothing else
+// happens: the site carries on alone.
+//
+// Everything that arrives is untrusted, including names and chat. This file
+// checks shapes and types; it does not escape anything. Put text on the page
+// with textContent or canvas fillText, never innerHTML.
+// ===========================================================================
+
+const WWWAD_PROTOCOL = 1;
+
+function wwwadConnect(options) {
+  const url = options.url;
+  const WS = options.WebSocket || (typeof WebSocket !== 'undefined' ? WebSocket : null);
+  const sendEveryMs = options.sendEveryMs || 100;
+  const firstTries = options.firstTries === undefined ? 3 : options.firstTries;      // tries before deciding there is no server here
+  const retryBaseMs = options.retryBaseMs || 1000, retryMaxMs = options.retryMaxMs || 30000;
+
+  const listeners = {};
+  const people = new Map();                                // id -> person, everyone else who is present
+  let socket = null, state = 'closed', you = null, me = null;
+  let wanted = null;                                       // what enter() asked for, kept so a reconnect can ask again
+  let latest = null, sent = null;                          // newest position from move(), and the last one sent
+  let everOpened = false, failures = 0, retryTimer = null, sendTimer = null, finished = false;
+
+  const emit = (type, data) => { for (const fn of listeners[type] || []) { try { fn(data); } catch (err) { console.error(err); } } };
+  const setState = (s) => { if (s !== state) { state = s; emit('status', { state }); } };
+  const send = (message) => { if (socket && socket.readyState === 1) socket.send(JSON.stringify(message)); };
+
+  const isNumber = (n) => typeof n === 'number' && isFinite(n);
+  const isPosition = (p) => Array.isArray(p) && p.length === 3 && p.every(isNumber);
+  const isId = (id) => typeof id === 'number' || typeof id === 'string';
+  function asPerson(m) {                                   // a person as the server describes them, or null if it makes no sense
+    if (!m || !isId(m.id) || !isPosition(m.p)) return null;
+    const a = m.appearance && typeof m.appearance === 'object' ? m.appearance : {};
+    return { id: m.id, appearance: a, p: m.p.slice(), yaw: isNumber(m.yaw) ? m.yaw : 0 };
+  }
+
+  function forgetEveryone() {
+    for (const person of people.values()) emit('leave', person);
+    people.clear(); you = null; me = null; sent = null;
+  }
+  function hello() {
+    send({ type: 'hello', v: WWWAD_PROTOCOL, appearance: wanted.appearance, at: latest || wanted.at });
+  }
+
+  function receive(event) {
+    let m; try { m = JSON.parse(event.data); } catch (err) { return; }
+    if (!m || typeof m !== 'object') return;
+    if (m.type === 'welcome' && isId(m.you)) {
+      forgetEveryone();
+      you = m.you; me = { id: you, appearance: wanted ? wanted.appearance : {} };
+      for (const each of Array.isArray(m.people) ? m.people : []) { const person = asPerson(each); if (person && person.id !== you) people.set(person.id, person); }
+      setState('present');
+      emit('welcome', { you, p: isPosition(m.p) ? m.p : null, yaw: isNumber(m.yaw) ? m.yaw : 0, people: [...people.values()] });
+      for (const person of people.values()) emit('join', person);
+    } else if (m.type === 'join') {
+      const person = asPerson(m);
+      if (person && person.id !== you && !people.has(person.id)) { people.set(person.id, person); emit('join', person); }
+    } else if (m.type === 'move') {
+      const person = people.get(m.id);
+      if (person && isPosition(m.p)) { person.p = m.p.slice(); if (isNumber(m.yaw)) person.yaw = m.yaw; emit('move', person); }
+    } else if (m.type === 'say') {
+      const person = m.id === you ? me : people.get(m.id);
+      if (person && typeof m.text === 'string') emit('say', { person, text: m.text, t: isNumber(m.t) ? m.t : Date.now(), mine: m.id === you });
+    } else if (m.type === 'leave') {
+      const person = people.get(m.id);
+      if (person) { people.delete(m.id); emit('leave', person); }
+    } else if (m.type === 'error') {
+      emit('error', { code: String(m.code), message: String(m.message) });
+    }                                                      // anything else is from a newer server: ignore it
+  }
+
+  function open() {
+    if (finished || !url || !WS) return;
+    clearTimeout(retryTimer);
+    setState('connecting');
+    let s;
+    try { s = new WS(url); } catch (err) { closed(null); return; }
+    socket = s;
+    s.onopen = () => { if (s !== socket) return; everOpened = true; failures = 0; setState('open'); if (wanted) hello(); };
+    s.onmessage = (event) => { if (s === socket) receive(event); };
+    s.onclose = () => closed(s);
+    s.onerror = () => {};                                  // a close always follows
+  }
+  function closed(s) {
+    if (s !== socket && s !== null) return;                // an old socket we already let go of
+    socket = null;
+    setState('closed');                                    // status first, so a site can tell "everyone left" from "we lost the server"
+    forgetEveryone();
+    if (finished) return;
+    failures++;
+    if (!everOpened && failures >= firstTries) return;     // there is no server here; stop asking
+    const wait = Math.min(retryMaxMs, retryBaseMs * Math.pow(2, failures - 1)) * (0.75 + Math.random() * 0.5);
+    retryTimer = setTimeout(open, wait);
+  }
+  function drop() {                                        // let go of the current socket without waiting for its close event
+    const s = socket; socket = null;
+    if (s) { s.onopen = s.onmessage = s.onclose = s.onerror = null; try { s.close(); } catch (err) { /* already closed */ } }
+  }
+
+  sendTimer = setInterval(() => {
+    if (you === null || !latest) return;
+    if (sent && Math.abs(latest.p[0] - sent.p[0]) < 0.01 && Math.abs(latest.p[1] - sent.p[1]) < 0.01 && Math.abs(latest.p[2] - sent.p[2]) < 0.01 && Math.abs(latest.yaw - sent.yaw) < 0.5) return;
+    sent = latest;
+    send({ type: 'move', p: sent.p, yaw: sent.yaw });
+  }, sendEveryMs);
+  if (sendTimer && sendTimer.unref) sendTimer.unref();     // in Node, do not keep the process alive for this
+
+  open();
+
+  return {
+    on(type, fn) { (listeners[type] = listeners[type] || []).push(fn); return this; },
+    get state() { return state; },
+    get you() { return you; },
+    get people() { return [...people.values()]; },
+    enter(appearance, at) {
+      wanted = { appearance: appearance || {}, at: at || null }; latest = at || null; sent = null;
+      if (you !== null) { drop(); forgetEveryone(); failures = 0; open(); }      // already present under another name: start again
+      else if (socket && socket.readyState === 1) hello();
+      else if (!socket) { failures = 0; open(); }
+    },
+    move(p, yaw) { latest = { p: [+p[0].toFixed(2), +p[1].toFixed(2), +p[2].toFixed(2)], yaw: +yaw.toFixed(1) }; },
+    say(text) { if (you !== null) send({ type: 'say', text: String(text) }); return you !== null; },
+    leave() {
+      wanted = null; latest = null;
+      if (you === null) return;
+      drop(); setState('closed'); forgetEveryone(); failures = 0; open();
+    },
+    close() { finished = true; clearTimeout(retryTimer); clearInterval(sendTimer); drop(); setState('closed'); forgetEveryone(); },
+  };
+}
+
+if (typeof module === 'object' && module.exports) module.exports = { wwwadConnect, WWWAD_PROTOCOL };

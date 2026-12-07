@@ -1,0 +1,164 @@
+"""The presence and chat protocol: its limits, and checking of incoming messages.
+
+Nothing in this file touches the network. Each check takes plain values that
+came out of ``json.loads`` and either returns cleaned values or raises
+``ProtocolError``. Everything a client sends is untrusted.
+
+Client to server:
+    {"type": "hello", "v": 1, "appearance": {"name": ..., "colour": ...},
+                      "at": {"p": [x, y, z], "yaw": degrees}}
+    {"type": "move",  "p": [x, y, z], "yaw": degrees}
+    {"type": "say",   "text": "..."}
+
+Server to client:
+    {"type": "welcome", "v": 1, "you": id, "people": [person, ...]}
+    {"type": "join",  "id": ..., "appearance": ..., "p": ..., "yaw": ...}
+    {"type": "move",  "id": ..., "p": ..., "yaw": ...}
+    {"type": "say",   "id": ..., "text": ..., "t": milliseconds since 1970}
+    {"type": "leave", "id": ...}
+    {"type": "error", "code": ..., "message": ...}
+
+Positions are in metres, the feet of the visitor, +Y up. Yaw is in degrees.
+"""
+
+import json
+import math
+import re
+import unicodedata
+
+VERSION = 1
+
+# Room for the longest chat message even if a client escapes every character
+# as \uXXXX pairs (12 bytes for one emoji).
+MAX_MESSAGE_BYTES = 4096
+MAX_NAME_LENGTH = 24
+MAX_SAY_LENGTH = 280
+MAX_APPEARANCE_BYTES = 512
+DEFAULT_NAME = "Visitor"
+
+COLOUR_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")
+
+# Unicode categories removed from names and chat: control characters, format
+# characters (which include the overrides that reverse text direction),
+# surrogates, private-use characters, and line and paragraph separators.
+_REMOVED_CATEGORIES = {"Cc", "Cf", "Cs", "Co", "Zl", "Zp"}
+# The zero-width joiner is a format character, but emoji such as family groups
+# are built with it, so it stays.
+_KEPT_CHARACTERS = {"‍"}
+
+
+class ProtocolError(Exception):
+    """A message from a client that the server will not act on."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def clean_text(text, max_length):
+    """Return ``text`` as one line of ordinary characters, at most ``max_length`` long."""
+    kept = []
+    for character in text:
+        if character.isspace():
+            kept.append(" ")
+        elif character in _KEPT_CHARACTERS:
+            kept.append(character)
+        elif unicodedata.category(character) not in _REMOVED_CATEGORIES:
+            kept.append(character)
+    one_line = " ".join("".join(kept).split())
+    return one_line[:max_length].strip()
+
+
+def parse_message(raw):
+    """Turn one WebSocket frame into a dict with a string ``type``."""
+    if not isinstance(raw, str):
+        raise ProtocolError("bad_message", "messages must be text, not binary")
+    if len(raw.encode("utf-8")) > MAX_MESSAGE_BYTES:
+        raise ProtocolError("bad_message", "message too large")
+    try:
+        message = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise ProtocolError("bad_message", "message is not valid JSON") from None
+    if not isinstance(message, dict) or not isinstance(message.get("type"), str):
+        raise ProtocolError("bad_message", "message must be an object with a type")
+    return message
+
+
+def _is_number(value):
+    # bool is a kind of int in Python, and JSON true is not a coordinate.
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def check_position(value):
+    """Return ``[x, y, z]`` as three floats."""
+    if not isinstance(value, list) or len(value) != 3 or not all(_is_number(n) for n in value):
+        raise ProtocolError("bad_message", "p must be three numbers [x, y, z]")
+    return [float(n) for n in value]
+
+
+def check_yaw(value):
+    """Return a heading in degrees, wrapped into the range -180 to 180."""
+    if not _is_number(value):
+        raise ProtocolError("bad_message", "yaw must be a number of degrees")
+    return round((float(value) + 180.0) % 360.0 - 180.0, 2)
+
+
+def check_appearance(value):
+    """Return the appearance a visitor asked for, made safe to pass on.
+
+    The server does not interpret appearance, so unknown keys are passed
+    through as long as the whole thing is small. Two keys are cleaned here
+    because every site shows them to other people: ``name`` and ``colour``.
+    """
+    if value is None:
+        value = {}
+    if not isinstance(value, dict):
+        raise ProtocolError("bad_message", "appearance must be an object")
+    if len(json.dumps(value).encode("utf-8")) > MAX_APPEARANCE_BYTES:
+        raise ProtocolError("bad_message", "appearance too large")
+
+    appearance = dict(value)
+    name = appearance.get("name")
+    name = clean_text(name, MAX_NAME_LENGTH) if isinstance(name, str) else ""
+    appearance["name"] = name or DEFAULT_NAME
+
+    colour = appearance.get("colour")
+    if isinstance(colour, str) and COLOUR_PATTERN.fullmatch(colour):
+        appearance["colour"] = colour.lower()
+    else:
+        appearance.pop("colour", None)
+    return appearance
+
+
+def check_hello(message):
+    """Return ``(appearance, position or None, yaw)`` from a hello message.
+
+    The position is None if the client did not say where it is; the room
+    then puts the visitor at the place's default arrival point.
+    """
+    if message.get("v") != VERSION:
+        raise ProtocolError("bad_version", f"this server speaks protocol version {VERSION}")
+    appearance = check_appearance(message.get("appearance"))
+    at = message.get("at")
+    if at is None:
+        return appearance, None, 0.0
+    if not isinstance(at, dict):
+        raise ProtocolError("bad_message", "at must be an object with p and yaw")
+    return appearance, check_position(at.get("p")), check_yaw(at.get("yaw", 0))
+
+
+def check_move(message):
+    """Return ``(position, yaw)`` from a move message."""
+    return check_position(message.get("p")), check_yaw(message.get("yaw", 0))
+
+
+def check_say(message):
+    """Return the cleaned text of a say message."""
+    text = message.get("text")
+    if not isinstance(text, str):
+        raise ProtocolError("bad_message", "text must be a string")
+    text = clean_text(text, MAX_SAY_LENGTH)
+    if not text:
+        raise ProtocolError("bad_message", "nothing to say")
+    return text
