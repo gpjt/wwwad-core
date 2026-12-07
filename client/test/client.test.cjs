@@ -2,7 +2,7 @@
 // Run with: node --test client/test/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { wwwadConnect } = require('../wwwad.js');
+const { wwwadConnect, wwwadCleanText, wwwadCleanName, wwwadCleanColour } = require('../wwwad.js');
 const { startServer } = require('../../test/server.cjs');
 
 const PLACE = 'scenes/amagasa/place.json';
@@ -136,4 +136,18 @@ test('malformed and hostile messages from a server are ignored', async (t) => {
 
   say({ type: 'join', id: 5, appearance: 'not an object', p: [1, 2, 3], yaw: 'north' });
   assert.deepEqual(net.people[1], { id: 5, appearance: {}, p: [1, 2, 3], yaw: 0 });
+});
+
+test('names, chat and colours from a server are cleaned before a page shows them', () => {
+  assert.equal(wwwadCleanText('  two\nlines\tand   gaps ', 280), 'two lines and gaps');
+  assert.equal(wwwadCleanText('a\u0000b\u200bc\u202ed\u2066e', 280), 'abcde', 'control, invisible and direction-reversing characters go');
+  assert.equal(wwwadCleanText('<b>kept as text</b> & so on', 280), '<b>kept as text</b> & so on', 'markup is not removed: it is shown as text');
+  assert.equal(wwwadCleanText('x'.repeat(500), 280).length, 280);
+  for (const notText of [undefined, null, 7, {}, ['a']]) assert.equal(wwwadCleanText(notText, 280), '');
+  assert.equal(wwwadCleanName('A'.repeat(40)), 'A'.repeat(24));
+  assert.equal(wwwadCleanName(' \u200b '), 'Visitor');
+  assert.equal(wwwadCleanName({ toString: () => 'x' }), 'Visitor');
+  assert.equal(wwwadCleanColour('#FF2E88'), '#ff2e88');
+  for (const bad of ['red', '#fff', '#ff2e88;background:url(x)', 'url(javascript:1)', 7, null]) assert.equal(wwwadCleanColour(bad), '#f5f0e4');
+  assert.equal(wwwadCleanColour('nope', '#000000'), '#000000');
 });

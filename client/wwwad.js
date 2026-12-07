@@ -26,10 +26,22 @@
 //
 // Everything that arrives is untrusted, including names and chat. This file
 // checks shapes and types; it does not escape anything. Put text on the page
-// with textContent or canvas fillText, never innerHTML.
+// with textContent or canvas fillText, never innerHTML. Before that, pass a
+// name through wwwadCleanName and a colour through wwwadCleanColour (below):
+// this site's server cleans them too, but another site's server may not.
 // ===========================================================================
 
 const WWWAD_PROTOCOL = 1;
+const WWWAD_NAME_LENGTH = 24, WWWAD_SAY_LENGTH = 280;       // the same limits as the server's
+
+// One line of ordinary characters: no control characters, no invisible ones, none that reverse the direction of the text around them.
+function wwwadCleanText(text, maxLength) {
+  return (typeof text === 'string' ? text : '').replace(/\s+/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, maxLength).trim();
+}
+function wwwadCleanName(name) { return wwwadCleanText(name, WWWAD_NAME_LENGTH) || 'Visitor'; }
+function wwwadCleanColour(colour, otherwise) {              // '#rrggbb' in lower case, or the fallback: safe to put in a style
+  return typeof colour === 'string' && /^#[0-9a-f]{6}$/i.test(colour) ? colour.toLowerCase() : (otherwise || '#f5f0e4');
+}
 
 function wwwadConnect(options) {
   const url = options.url;
@@ -153,4 +165,4 @@ function wwwadConnect(options) {
   };
 }
 
-if (typeof module === 'object' && module.exports) module.exports = { wwwadConnect, WWWAD_PROTOCOL };
+if (typeof module === 'object' && module.exports) module.exports = { wwwadConnect, wwwadCleanText, wwwadCleanName, wwwadCleanColour, WWWAD_PROTOCOL, WWWAD_NAME_LENGTH, WWWAD_SAY_LENGTH };
