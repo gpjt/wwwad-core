@@ -30,7 +30,7 @@ test('two clients see each other arrive, move, talk and leave', async (t) => {
   assert.deepEqual((await adaWelcome).people, []);
   assert.equal(ada.state, 'present');
 
-  const adaSeesBen = next(ada, 'join'), benSeesAda = next(ben, 'join');
+  const adaSeesBen = next(ada, 'join'), benSeesAda = next(ben, 'join', (p) => p.appearance.name === 'Ada');       // Ben is shown a nameless figure first, while still a watcher
   ben.enter({ name: 'Ben', colour: '#ff2e88' }, { p: [0.6, 0, 55], yaw: 90 });    // enter() before the socket is open is fine
   const benThere = await adaSeesBen, adaThere = await benSeesAda;
   assert.deepEqual(benThere.appearance, { name: 'Ben', colour: '#ff2e88' });
@@ -59,6 +59,42 @@ test('two clients see each other arrive, move, talk and leave', async (t) => {
   assert.deepEqual(ada.people, []);
   await benWatching;                                         // still watching for the server, but not present
   assert.equal(ben.you, null);
+});
+
+test('a watcher sees figures move, but no names and no words; a denizen is told how many watch', async (t) => {
+  const server = await startServer({ place: PLACE });
+  const ada = wwwadConnect({ url: server.ws });
+  let wim;
+  t.after(async () => { ada.close(); if (wim) wim.close(); await server.stop(); });
+  const adaIn = next(ada, 'welcome'); ada.enter({ name: 'Ada', colour: '#2ee6ff' }, START); await adaIn;
+  assert.equal(ada.watchers, 0);
+
+  const counted = next(ada, 'watchers', (w) => w.n === 1);
+  wim = wwwadConnect({ url: server.ws });
+  const seen = await next(wim, 'join');
+  assert.match(seen.appearance.name, /^Denizen \d+$/);
+  assert.equal(wim.state, 'open', 'a watcher is connected but not present');
+  await counted;
+  assert.equal(wim.watchers, 0, 'a watcher is not told the count');
+
+  const moved = next(wim, 'move');
+  ada.move([1.1, 0, 57.2], 170);
+  assert.deepEqual((await moved).p, [1.1, 0, 57.2]);
+
+  const heard = next(wim, 'say');
+  ada.say('the code is 1234');
+  const said = await heard;
+  assert.equal(said.text, '…');
+  assert.equal(said.person, seen);
+  assert.equal(wim.say('can anyone hear me?'), false, 'a watcher cannot speak');
+
+  // Joining in: the nameless figure goes (a clear-out, not a departure) and the real person appears.
+  const cleared = next(wim, 'leave'), real = next(wim, 'join', (p) => p.appearance.name === 'Ada'), fewer = next(ada, 'watchers', (w) => w.n === 0);
+  let wasClearing = null; wim.on('leave', () => { wasClearing = wim.clearing; });
+  wim.enter({ name: 'Wim' }, START);
+  await cleared; assert.equal(wasClearing, true);
+  assert.deepEqual((await real).appearance, { name: 'Ada', colour: '#2ee6ff' });
+  await fewer;
 });
 
 test('moves are sent at most about ten a second, and only when the position changes', async (t) => {

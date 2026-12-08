@@ -8,6 +8,8 @@ import json
 
 import pytest
 
+import random
+
 from wwwad_server import room as room_module
 from wwwad_server.place import Arrival, Place
 from wwwad_server.room import Room
@@ -38,7 +40,8 @@ class Harness:
     def __init__(self):
         self.clock = FakeClock()
         self.sent = {}
-        self.room = Room(PLACE, self._send, clock=self.clock, wall_clock=lambda: 1_700_000_000.0)
+        self.room = Room(PLACE, self._send, clock=self.clock, wall_clock=lambda: 1_700_000_000.0,
+                         dice=random.Random(1))
 
     def _send(self, connections, message):
         for connection in connections:
@@ -52,16 +55,22 @@ class Harness:
         return self.room.handle(connection, message if isinstance(message, (str, bytes)) else json.dumps(message))
 
     def hello(self, connection, name, p=None):
+        """Connect and say hello. What the connection was sent as a watcher is thrown away."""
         self.connect(connection)
+        self.sent.pop(connection, None)
         message = {"type": "hello", "v": 1, "appearance": {"name": name, "colour": "#2ee6ff"}}
         if p is not None:
             message["at"] = {"p": p, "yaw": 0}
         self.send(connection, message)
 
     def received(self, connection, type=None):
-        """Messages sent to a connection since the last call, optionally of one type."""
+        """Messages sent to a connection since the last call, optionally of one type.
+
+        The count of watchers changes whenever anyone connects, so it is left
+        out unless asked for by name.
+        """
         messages = self.sent.pop(connection, [])
-        return [m for m in messages if type is None or m["type"] == type]
+        return [m for m in messages if m["type"] == type or (type is None and m["type"] != "watchers")]
 
     def last_error(self, connection):
         errors = self.received(connection, "error")
@@ -76,7 +85,8 @@ def h():
 def test_first_visitor_is_welcomed_to_an_empty_room(h):
     h.hello("a", "Ada", [1, 0, 2])
     [welcome] = h.received("a")
-    assert welcome == {"type": "welcome", "v": 1, "you": 1, "p": [1.0, 0.0, 2.0], "yaw": 0.0, "people": []}
+    assert welcome == {"type": "welcome", "v": 1, "you": 1, "p": [1.0, 0.0, 2.0], "yaw": 0.0, "people": [],
+                       "watchers": 0}
 
 
 def test_second_visitor_sees_the_first_and_the_first_is_told(h):
@@ -102,14 +112,89 @@ def test_hello_outside_the_place_arrives_at_the_default_point(h):
     assert h.received("a")[0]["p"] == [0.0, 0.0, 0.0]
 
 
-def test_a_connection_that_has_not_said_hello_is_invisible_and_hears_nothing(h):
-    h.connect("watcher")
+# --- watchers: connections that have not said hello -----------------------------------
+
+def test_a_watcher_is_shown_who_is_here_without_names_or_their_own_colours(h):
+    h.hello("a", "Ada", [1, 0, 2])
+    h.connect("w")
+    [watching] = h.received("w")
+    assert watching["type"] == "watching" and watching["v"] == 1
+    [person] = watching["people"]
+    assert person["id"] == 1 and person["p"] == [1.0, 0.0, 2.0]
+    number = person["appearance"]["number"]
+    assert 1 <= number <= 999
+    assert person["appearance"]["name"] == f"Denizen {number}"
+    assert person["appearance"]["colour"] in room_module.protocol.WATCHER_COLOURS
+    assert "Ada" not in json.dumps(watching)
+
+
+def test_a_watcher_sees_people_arrive_move_and_leave(h):
+    h.connect("w")
+    h.received("w")
     h.hello("a", "Ada")
-    h.send("a", {"type": "say", "text": "anyone?"})
-    assert h.received("watcher") == []
+    [join] = h.received("w")
+    assert join["type"] == "join" and join["appearance"]["name"].startswith("Denizen ")
+    h.clock.advance(1)
+    h.send("a", {"type": "move", "p": [0, 0, 1], "yaw": 90})
+    assert h.received("w") == [{"type": "move", "id": 1, "p": [0.0, 0.0, 1.0], "yaw": 90.0}]
+    h.room.disconnect("a")
+    assert h.received("w") == [{"type": "leave", "id": 1}]
+
+
+def test_a_watcher_learns_that_something_was_said_but_not_what(h):
+    h.connect("w")
+    h.hello("a", "Ada")
+    h.received("w")
+    h.send("a", {"type": "say", "text": "the code is 1234"})
+    assert h.received("w") == [{"type": "say", "id": 1, "text": "…", "t": 1_700_000_000_000}]
+    assert h.received("a", "say")[0]["text"] == "the code is 1234"
+
+
+def test_a_watcher_is_invisible_and_nobody_is_told_it_came_or_went(h):
+    h.connect("w")
+    h.hello("a", "Ada")
     assert h.received("a", "welcome")[0]["people"] == []
-    h.room.disconnect("watcher")
-    assert h.received("a", "leave") == []
+    h.room.disconnect("w")
+    assert h.received("a") == []
+
+
+def test_denizens_are_told_how_many_are_watching(h):
+    h.hello("a", "Ada")
+    h.received("a", "watchers")
+    h.connect("w1")
+    h.connect("w2")
+    assert [m["n"] for m in h.received("a", "watchers")] == [1, 2]
+    h.room.disconnect("w1")
+    assert [m["n"] for m in h.received("a", "watchers")] == [1]
+    # A watcher who says hello is a watcher no longer, and is told the count on arriving.
+    h.send("w2", {"type": "hello", "v": 1})
+    assert [m["n"] for m in h.received("a", "watchers")] == [0]
+    assert h.received("w2", "welcome")[0]["watchers"] == 0
+    assert h.received("w2", "watchers") == []
+
+
+def test_watchers_are_not_told_how_many_are_watching(h):
+    h.connect("w1")
+    h.connect("w2")
+    assert h.received("w1", "watchers") == []
+
+
+def test_saying_hello_reveals_everyone_as_they_are(h):
+    h.hello("a", "Ada")
+    h.connect("w")
+    assert "Ada" not in json.dumps(h.received("w"))
+    h.send("w", {"type": "hello", "v": 1, "appearance": {"name": "Wim"}})
+    assert h.received("w", "welcome")[0]["people"][0]["appearance"] == {"name": "Ada", "colour": "#2ee6ff"}
+
+
+def test_a_denizen_gets_a_new_number_at_each_hello_and_no_two_present_share_one(h, monkeypatch):
+    monkeypatch.setattr(room_module.protocol, "MAX_DENIZEN_NUMBER", 3)
+    h.hello("a", "Ada")
+    h.hello("b", "Ben")
+    h.hello("c", "Cy")
+    h.connect("w")
+    numbers = [person["appearance"]["number"] for person in h.received("w")[0]["people"]]
+    assert sorted(numbers) == [1, 2, 3]
 
 
 def test_move_and_say_need_hello_first(h):

@@ -11,7 +11,9 @@ Client to server:
     {"type": "say",   "text": "..."}
 
 Server to client:
-    {"type": "welcome", "v": 1, "you": id, "people": [person, ...]}
+    {"type": "watching", "v": 1, "people": [person, ...]}
+    {"type": "welcome", "v": 1, "you": id, "people": [person, ...], "watchers": count}
+    {"type": "watchers", "n": count}
     {"type": "join",  "id": ..., "appearance": ..., "p": ..., "yaw": ...}
     {"type": "move",  "id": ..., "p": ..., "yaw": ...}
     {"type": "say",   "id": ..., "text": ..., "t": milliseconds since 1970}
@@ -19,6 +21,17 @@ Server to client:
     {"type": "error", "code": ..., "message": ...}
 
 Positions are in metres, the feet of the visitor, +Y up. Yaw is in degrees.
+
+Watchers and denizens. A connection that has not said hello is a watcher.
+It is sent "watching" as soon as it connects, and after that every join,
+move, leave and say, so that its page can show the place with people in
+it. But a watcher is told nobody's name, colour or words: each person is
+described to it as "Denizen 21" (a number drawn when that person said
+hello) in a colour the server picked, and whatever is said reaches it as
+"…". Nobody is told that a particular watcher exists, or where it is; the
+denizens are told only how many watchers there are ("watchers", and the
+count in "welcome"). Saying hello makes a watcher a denizen: "welcome"
+then gives it everyone as they really are.
 """
 
 import json
@@ -35,6 +48,12 @@ MAX_NAME_LENGTH = 24
 MAX_SAY_LENGTH = 280
 MAX_APPEARANCE_BYTES = 512
 DEFAULT_NAME = "Visitor"
+
+# What a watcher is shown in place of a denizen's name, words and colour.
+WATCHER_NAME = "Denizen {number}"
+WATCHER_SAY = "…"
+WATCHER_COLOURS = ("#2ee6ff", "#ff2e88", "#b06bff", "#3dff8e", "#ffb02e", "#f5f0e4")
+MAX_DENIZEN_NUMBER = 999
 
 COLOUR_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")
 

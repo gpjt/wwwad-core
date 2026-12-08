@@ -4,12 +4,13 @@
 // however it likes. It runs in a browser, and in Node 22+ for bots.
 //
 //   const net = wwwadConnect({ url: 'wss://example.org/ws' });
-//   net.on('status', ({ state }) => ...);   // 'connecting' | 'open' | 'present' | 'closed'
+//   net.on('status', ({ state }) => ...);   // 'connecting' | 'open' (a watcher) | 'present' (a denizen) | 'closed'
 //   net.on('join',  (person) => ...);       // someone is here: { id, appearance: { name, colour }, p: [x, y, z], yaw }
 //   net.on('move',  (person) => ...);       // the same object, with p and yaw updated
 //   net.on('leave', (person) => ...);
 //   net.on('say',   ({ person, text, t, mine }) => ...);
 //   net.on('error', ({ code, message }) => ...);
+//   net.on('watchers', ({ n }) => ...);     // how many are watching, told only to those who are present
 //
 //   net.enter({ name, colour }, { p: [x, y, z], yaw });   // become visible; safe to call before the socket is open
 //   net.move([x, y, z], yaw);                             // call as often as you like; at most ten a second are sent
@@ -19,10 +20,14 @@
 //
 // Positions are the feet, in metres, +Y up. Yaw is in degrees.
 //
-// The socket is opened straight away, before enter(), so that a page can tell
-// whether there is a server at all ('open') and offer a name box only if so.
-// If the server cannot be reached the status is 'closed' and nothing else
-// happens: the site carries on alone.
+// The socket is opened straight away, before enter(). Until enter() the
+// visitor is a watcher: the server tells them where people are, so the same
+// 'join', 'move' and 'leave' events arrive, but not who anyone is or what is
+// said. Each person is named "Denizen 21" or the like, in a colour the server
+// chose, and every 'say' has the text "…". Nobody is told about a watcher.
+// After enter() the visitor is a denizen: everyone "leaves" and "joins" again
+// as they really are. If the server cannot be reached the status is 'closed'
+// and nothing else happens: the site carries on alone.
 //
 // Everything that arrives is untrusted, including names and chat. This file
 // checks shapes and types; it does not escape anything. Put text on the page
@@ -53,6 +58,7 @@ function wwwadConnect(options) {
   const listeners = {};
   const people = new Map();                                // id -> person, everyone else who is present
   let socket = null, state = 'closed', you = null, me = null;
+  let watchers = 0, clearing = false;                      // how many are watching; and whether the 'leave' events now being sent are a clear-out and not people leaving
   let wanted = null;                                       // what enter() asked for, kept so a reconnect can ask again
   let latest = null, sent = null;                          // newest position from move(), and the last one sent
   let everOpened = false, failures = 0, retryTimer = null, sendTimer = null, finished = false;
@@ -71,8 +77,11 @@ function wwwadConnect(options) {
   }
 
   function forgetEveryone() {
+    clearing = true;
     for (const person of people.values()) emit('leave', person);
+    clearing = false;
     people.clear(); you = null; me = null; sent = null;
+    if (watchers) { watchers = 0; emit('watchers', { n: 0 }); }
   }
   function hello() {
     send({ type: 'hello', v: WWWAD_PROTOCOL, appearance: wanted.appearance, at: latest || wanted.at });
@@ -88,6 +97,15 @@ function wwwadConnect(options) {
       setState('present');
       emit('welcome', { you, p: isPosition(m.p) ? m.p : null, yaw: isNumber(m.yaw) ? m.yaw : 0, people: [...people.values()] });
       for (const person of people.values()) emit('join', person);
+      if (isNumber(m.watchers)) { watchers = m.watchers; emit('watchers', { n: watchers }); }
+    } else if (m.type === 'watching') {                    // who is here, as a watcher is shown them
+      if (you !== null) return;
+      forgetEveryone();
+      for (const each of Array.isArray(m.people) ? m.people : []) { const person = asPerson(each); if (person) people.set(person.id, person); }
+      emit('watching', { people: [...people.values()] });
+      for (const person of people.values()) emit('join', person);
+    } else if (m.type === 'watchers') {
+      if (isNumber(m.n)) { watchers = m.n; emit('watchers', { n: watchers }); }
     } else if (m.type === 'join') {
       const person = asPerson(m);
       if (person && person.id !== you && !people.has(person.id)) { people.set(person.id, person); emit('join', person); }
@@ -148,6 +166,8 @@ function wwwadConnect(options) {
     get state() { return state; },
     get you() { return you; },
     get people() { return [...people.values()]; },
+    get watchers() { return watchers; },
+    get clearing() { return clearing; },                   // true inside a 'leave' event that is the list being emptied (we left, joined, or lost the server)
     enter(appearance, at) {
       wanted = { appearance: appearance || {}, at: at || null }; latest = at || null; sent = null;
       if (you !== null) { drop(); forgetEveryone(); failures = 0; open(); }      // already present under another name: start again

@@ -75,6 +75,28 @@ def test_two_visitors_see_each_other_move_talk_and_leave():
     run_with_server(test)
 
 
+def test_a_watcher_sees_figures_but_no_names_or_words():
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect(url) as ada:
+            await say_hello(ada, "Ada", [0.6, 0, 58])
+            async with connect(url) as watcher:
+                watching = await receive(watcher, "watching")
+                [person] = watching["people"]
+                assert person["appearance"]["name"].startswith("Denizen ")
+                assert (await receive(ada, "watchers"))["n"] == 1
+
+                await ada.send(json.dumps({"type": "say", "text": "a secret"}))
+                said = await receive(watcher, "say")
+                assert (said["id"], said["text"]) == (person["id"], "…")
+
+                await ada.send(json.dumps({"type": "move", "p": [0.8, 0, 57.5], "yaw": 30}))
+                assert (await receive(watcher, "move"))["p"] == [0.8, 0.0, 57.5]
+            assert (await receive(ada, "watchers"))["n"] == 0
+
+    run_with_server(test)
+
+
 def test_errors_come_back_to_the_sender():
     async def test(port):
         async with connect(f"ws://127.0.0.1:{port}/ws") as socket:
@@ -89,6 +111,7 @@ def test_errors_come_back_to_the_sender():
 def test_an_oversized_frame_closes_the_connection():
     async def test(port):
         async with connect(f"ws://127.0.0.1:{port}/ws") as socket:
+            await receive(socket, "watching")
             await socket.send("x" * 100_000)
             with pytest.raises(ConnectionClosed):
                 await asyncio.wait_for(socket.recv(), timeout=2)

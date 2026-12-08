@@ -19,13 +19,13 @@ from websockets.datastructures import Headers
 from websockets.http11 import Response
 
 from . import protocol
-from .room import Room
+from .room import MAX_PEOPLE, MAX_WATCHERS, Room
 
 log = logging.getLogger(__name__)
 
-# Connections include people still on the title page, so this is higher than
-# the number of people a room will hold.
-MAX_CONNECTIONS = 200
+# Every connection starts as a watcher and may become a denizen, so the most
+# there can be is a full room and a full set of watchers.
+MAX_CONNECTIONS = MAX_PEOPLE + MAX_WATCHERS
 
 
 class Server:
@@ -51,7 +51,9 @@ class Server:
         """
         path = urlsplit(request.path).path
         if path == "/ws":
-            if self._open_connections >= MAX_CONNECTIONS:
+            # A new connection is a watcher. (While watchers are at their
+            # limit nobody new can say hello either: a limit to revisit.)
+            if self._open_connections >= MAX_CONNECTIONS or self.room.count_watchers() >= MAX_WATCHERS:
                 return connection.respond(http.HTTPStatus.SERVICE_UNAVAILABLE, "Too many connections\n")
             if not self._origin_allowed(request.headers):
                 return connection.respond(http.HTTPStatus.FORBIDDEN, "Origin not allowed\n")

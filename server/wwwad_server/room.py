@@ -9,6 +9,7 @@ writes to WebSockets. A connection can be any hashable object.
 import itertools
 import logging
 import math
+import random
 import time
 
 from . import protocol
@@ -17,6 +18,11 @@ from .protocol import ProtocolError
 log = logging.getLogger(__name__)
 
 MAX_PEOPLE = 50
+
+# Watchers (connections that have not said hello) are counted apart from the
+# people present. Both numbers are guesses until the server has been measured
+# under load.
+MAX_WATCHERS = 150
 
 # A client sends at most about 10 moves a second. Allow double that, and
 # quietly drop anything more.
@@ -58,13 +64,14 @@ class Allowance:
 class Connection:
     """What the room remembers about one WebSocket connection.
 
-    A connection that has not yet said hello is watching from the title page:
-    it has no id and nobody can see it.
+    A connection that has not yet said hello is a watcher: it has no id and
+    nobody can see it. Saying hello makes it a denizen.
     """
 
     def __init__(self, now):
         self.id = None
         self.appearance = None
+        self.disguise = None  # the appearance watchers are shown in place of the real one
         self.p = None
         self.yaw = 0.0
         self.moved_at = now
@@ -79,26 +86,39 @@ class Connection:
     def as_person(self):
         return {"id": self.id, "appearance": self.appearance, "p": self.p, "yaw": self.yaw}
 
+    def as_watched(self):
+        """This person as a watcher is told of them: no name, and not their own colour."""
+        return {"id": self.id, "appearance": self.disguise, "p": self.p, "yaw": self.yaw}
+
 
 class Room:
-    def __init__(self, place, send, clock=time.monotonic, wall_clock=time.time):
+    def __init__(self, place, send, clock=time.monotonic, wall_clock=time.time, dice=random):
         self.place = place
         self._send = send
         self._clock = clock            # seconds, for measuring intervals
         self._wall_clock = wall_clock  # seconds since 1970, for timestamps on chat
         self._connections = {}         # connection object -> Connection
         self._next_id = itertools.count(1)
+        self._dice = dice              # picks what watchers are shown; a test passes random.Random(seed)
 
     # --- connections coming and going ---------------------------------------------
 
     def connect(self, connection):
+        """A new connection starts as a watcher, and is shown who is here."""
         self._connections[connection] = Connection(self._clock())
+        people = [state.as_watched() for state in self._connections.values() if state.present]
+        self._send([connection], {"type": "watching", "v": protocol.VERSION, "people": people})
+        self._tell_watcher_count(self._present())
 
     def disconnect(self, connection):
         state = self._connections.pop(connection, None)
-        if state is not None and state.present:
+        if state is None:
+            return
+        if state.present:
             log.info("%s: %s (id %s) left", self.place.name, state.appearance["name"], state.id)
-            self._send(self._present(), {"type": "leave", "id": state.id})
+            self._send(self._everyone(), {"type": "leave", "id": state.id})
+        else:
+            self._tell_watcher_count(self._present())
 
     def handle(self, connection, raw):
         """Act on one frame from a connection.
@@ -129,6 +149,7 @@ class Room:
             p, yaw = list(arrival.p), arrival.yaw
 
         others = [other.as_person() for other in self._connections.values() if other.present]
+        state.disguise = self._new_disguise()
         state.id = next(self._next_id)
         state.appearance = appearance
         state.p = p
@@ -137,8 +158,12 @@ class Room:
         log.info("%s: %s (id %s) arrived", self.place.name, appearance["name"], state.id)
 
         self._send([connection], {"type": "welcome", "v": protocol.VERSION, "you": state.id,
-                                  "p": p, "yaw": yaw, "people": others})
+                                  "p": p, "yaw": yaw, "people": others,
+                                  "watchers": self.count_watchers()})
         self._send(self._present(except_for=connection), {"type": "join", **state.as_person()})
+        self._send(self._watchers(), {"type": "join", **state.as_watched()})
+        # One watcher fewer, now that this one has said hello.
+        self._tell_watcher_count(self._present(except_for=connection))
 
     def _on_move(self, connection, state, message):
         self._must_be_present(state)
@@ -160,7 +185,7 @@ class Room:
         state.p = p
         state.yaw = yaw
         state.moved_at = now
-        self._send(self._present(except_for=connection), {"type": "move", "id": state.id, "p": p, "yaw": yaw})
+        self._send(self._everyone(except_for=connection), {"type": "move", "id": state.id, "p": p, "yaw": yaw})
 
     def _on_say(self, connection, state, message):
         self._must_be_present(state)
@@ -169,8 +194,10 @@ class Room:
             raise ProtocolError("slow_down", "you are talking too fast; wait a moment")
         # Everyone hears everything, the speaker included: seeing your own
         # line come back is how you know it was sent.
-        self._send(self._present(), {"type": "say", "id": state.id, "text": text,
-                                     "t": int(self._wall_clock() * 1000)})
+        t = int(self._wall_clock() * 1000)
+        self._send(self._present(), {"type": "say", "id": state.id, "text": text, "t": t})
+        # Watchers learn that something was said, and by which figure, but not what.
+        self._send(self._watchers(), {"type": "say", "id": state.id, "text": protocol.WATCHER_SAY, "t": t})
 
     _handlers = {"hello": _on_hello, "move": _on_move, "say": _on_say}
 
@@ -185,5 +212,31 @@ class Room:
         return [connection for connection, state in self._connections.items()
                 if state.present and connection is not except_for]
 
+    def _watchers(self):
+        """The connections that have not said hello."""
+        return [connection for connection, state in self._connections.items() if not state.present]
+
+    def _everyone(self, except_for=None):
+        return [connection for connection in self._connections if connection is not except_for]
+
+    def _tell_watcher_count(self, connections):
+        self._send(connections, {"type": "watchers", "n": self.count_watchers()})
+
+    def _new_disguise(self):
+        """A number no one present has, and a colour, both drawn afresh at each hello.
+
+        They are random so that a watcher cannot follow one person from visit
+        to visit, or tell from the number who arrived first.
+        """
+        taken = {state.disguise["number"] for state in self._connections.values() if state.present}
+        number = self._dice.randint(1, protocol.MAX_DENIZEN_NUMBER)
+        while number in taken:
+            number = self._dice.randint(1, protocol.MAX_DENIZEN_NUMBER)
+        return {"name": protocol.WATCHER_NAME.format(number=number), "number": number,
+                "colour": self._dice.choice(protocol.WATCHER_COLOURS)}
+
     def count_present(self):
         return len(self._present())
+
+    def count_watchers(self):
+        return len(self._watchers())
