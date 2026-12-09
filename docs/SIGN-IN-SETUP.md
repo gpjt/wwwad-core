@@ -5,8 +5,14 @@ What Giles has to do at Google before sign-in (decision 21 in
 of it. Nothing here costs money or needs a billing account.
 
 Status: the sign-in code is built (9 December 2026) and tested against a
-stand-in for Google that the tests run. It has not yet been tried with the
-real Google: the first time will be when the steps below have been done.
+stand-in for Google that the tests run. Giles tried it with the real Google on a development server on 9 December
+2026, in desktop Chrome with one ordinary and one Incognito window: both
+began as watchers; each signed in and joined under a name of its own; the
+other window saw a nameless denizen become a named one; and on walking
+through the street's portal to Hainmoor each arrived a watcher, signed in
+there, and behaved the same. Signing out worked too, and an account that
+is not on the list came back a watcher and was told so. Not yet tried
+with the real Google: a phone, and a deployed site.
 
 What it rests on: the rules for clients and redirect addresses were checked
 that day against Google's help page "Manage OAuth Clients"
