@@ -221,8 +221,10 @@ ada@example.com
 6. Try an account that is not in the file. It should come back still a
    watcher, with a line saying that the account is not on the list. The
    server's log names the address Google reported.
-7. To sign out of a site, open `/auth/signout` on it. There is no button
-   for this yet.
+7. Reload the street. You should be a denizen at once, without being
+   asked, under the same name and colour.
+8. Press "You", beside Chat, then "Sign out". You should be a watcher
+   again, in the same spot.
 
 Staying signed in lasts 30 days on each site.
 
