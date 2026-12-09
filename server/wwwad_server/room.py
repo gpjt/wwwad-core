@@ -68,7 +68,8 @@ class Connection:
     nobody can see it. Saying hello makes it a denizen.
     """
 
-    def __init__(self, now):
+    def __init__(self, now, account=None):
+        self.account = account  # who signed in, from auth.py, or None: only someone signed in may say hello
         self.id = None
         self.appearance = None
         self.disguise = None  # the appearance watchers are shown in place of the real one
@@ -92,8 +93,10 @@ class Connection:
 
 
 class Room:
-    def __init__(self, place, send, clock=time.monotonic, wall_clock=time.time, dice=random):
+    def __init__(self, place, send, clock=time.monotonic, wall_clock=time.time, dice=random,
+                 offers_sign_in=False):
         self.place = place
+        self.offers_sign_in = offers_sign_in  # told to each page, so it knows whether to show a way to sign in
         self._send = send
         self._clock = clock            # seconds, for measuring intervals
         self._wall_clock = wall_clock  # seconds since 1970, for timestamps on chat
@@ -103,11 +106,18 @@ class Room:
 
     # --- connections coming and going ---------------------------------------------
 
-    def connect(self, connection):
-        """A new connection starts as a watcher, and is shown who is here."""
-        self._connections[connection] = Connection(self._clock())
+    def connect(self, connection, account=None):
+        """A new connection starts as a watcher, and is shown who is here.
+
+        ``account`` is who its browser signed in as (a dict with ``name``),
+        or None. The page is told, so that it can offer to join in or to
+        sign in.
+        """
+        self._connections[connection] = Connection(self._clock(), account)
         people = [state.as_watched() for state in self._connections.values() if state.present]
-        self._send([connection], {"type": "watching", "v": protocol.VERSION, "people": people})
+        self._send([connection], {"type": "watching", "v": protocol.VERSION, "people": people,
+                                  "sign_in": self.offers_sign_in,
+                                  "account": None if account is None else {"name": account["name"]}})
         self._tell_watcher_count(self._present())
 
     def disconnect(self, connection):
@@ -141,6 +151,8 @@ class Room:
     def _on_hello(self, connection, state, message):
         if state.present:
             raise ProtocolError("already_here", "hello was already sent on this connection")
+        if state.account is None:
+            raise ProtocolError("not_signed_in", "sign in first")
         appearance, p, yaw = protocol.check_hello(message)
         if len(self._present()) >= MAX_PEOPLE:
             raise ProtocolError("full", "this place is full")

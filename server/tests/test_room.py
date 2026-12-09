@@ -23,6 +23,10 @@ PLACE = Place(
 )
 
 
+# What auth.py hands the room for a connection whose browser has signed in.
+SIGNED_IN = {"sub": "1", "email": "zed@example.com", "name": "Zed"}
+
+
 class FakeClock:
     def __init__(self):
         self.now = 1000.0
@@ -47,8 +51,9 @@ class Harness:
         for connection in connections:
             self.sent.setdefault(connection, []).append(message)
 
-    def connect(self, connection):
-        self.room.connect(connection)
+    def connect(self, connection, account=SIGNED_IN):
+        """Open a connection. It is signed in unless the test says ``account=None``."""
+        self.room.connect(connection, account)
 
     def send(self, connection, message):
         """Deliver a message from a connection. Returns False if the room wants it closed."""
@@ -195,6 +200,26 @@ def test_a_denizen_gets_a_new_number_at_each_hello_and_no_two_present_share_one(
     h.connect("w")
     numbers = [person["appearance"]["number"] for person in h.received("w")[0]["people"]]
     assert sorted(numbers) == [1, 2, 3]
+
+
+def test_only_someone_signed_in_may_say_hello(h):
+    h.connect("w", account=None)
+    h.send("w", {"type": "hello", "v": 1, "appearance": {"name": "Mallory"}})
+    assert h.last_error("w") == "not_signed_in"
+    assert h.room.count_present() == 0
+    assert h.room.count_watchers() == 1
+
+
+def test_a_page_is_told_whether_it_is_signed_in_and_whether_it_could_be(h):
+    h.connect("w", account=None)
+    [watching] = h.received("w")
+    assert (watching["sign_in"], watching["account"]) == (False, None)
+
+    h.room.offers_sign_in = True
+    h.connect("a")
+    [watching] = h.received("a")
+    # Only the first name is passed on: the page has no use for the address.
+    assert (watching["sign_in"], watching["account"]) == (True, {"name": "Zed"})
 
 
 def test_move_and_say_need_hello_first(h):

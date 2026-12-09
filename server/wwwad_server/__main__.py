@@ -5,11 +5,15 @@ import asyncio
 import logging
 
 from .app import run
+from .auth import config_from_environment
 from .place import load_place
 
 
 def main():
-    parser = argparse.ArgumentParser(description="World-wide WAD presence and chat relay for one place.")
+    parser = argparse.ArgumentParser(
+        description="World-wide WAD presence and chat relay for one place.",
+        epilog="Sign-in is set up with environment variables (WWWAD_GOOGLE_CLIENT_ID and others): "
+               "see docs/SIGN-IN-SETUP.md. Without them every visitor is a watcher.")
     parser.add_argument("--place", required=True, help="the place's JSON description, e.g. scenes/amagasa/place.json")
     parser.add_argument("--page", help="the place's built web page, served at /, e.g. scenes/amagasa/dist/index.html")
     parser.add_argument("--host", default="127.0.0.1",
@@ -24,7 +28,11 @@ def main():
     # (200 OK)", which reads like a fault and is not one.
     logging.getLogger("websockets.server").setLevel(logging.WARNING)
     try:
-        asyncio.run(run(load_place(args.place), args.page, args.host, args.port, args.allow_origin))
+        sign_in = config_from_environment()
+    except ValueError as error:
+        parser.error(str(error))
+    try:
+        asyncio.run(run(load_place(args.place), args.page, args.host, args.port, args.allow_origin, sign_in))
     except KeyboardInterrupt:
         pass
 

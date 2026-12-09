@@ -4,10 +4,9 @@ What Giles has to do at Google before sign-in (decision 21 in
 `docs/DESIGN.md`) can be tried, and what to do with the keys that come out
 of it. Nothing here costs money or needs a billing account.
 
-Status: written on 9 December 2026, before the server's sign-in code. The
-parts marked **proposed** are names this document fixes in advance so that
-the Google side can be set up now; the code will be written to match, and
-this file corrected if anything has to change.
+Status: the sign-in code is built (9 December 2026) and tested against a
+stand-in for Google that the tests run. It has not yet been tried with the
+real Google: the first time will be when the steps below have been done.
 
 What it rests on: the rules for clients and redirect addresses were checked
 that day against Google's help page "Manage OAuth Clients"
@@ -29,11 +28,11 @@ Two projects, because "who can sign in at Google" is a setting of the
 project, not of the client, and Google's own advice is a separate project
 for production. The sign-in code is the same in both; only the keys differ.
 
-## The redirect address (proposed)
+## The redirect address
 
 After someone signs in, Google sends their browser back to an address on
 our server. Google compares it, character for character, with the ones
-registered for the client. Ours will be:
+registered for the client. Ours is:
 
 ```
 <the site's address>/auth/google/callback
@@ -146,8 +145,7 @@ Never put a client secret or a session secret in the repo, in a page, or in
 a conversation with Claude. The client ID is not secret (it appears in the
 address bar during sign-in), but it is simplest to keep it with the rest.
 
-Each server process will read these from its environment (**proposed**
-names):
+Each server process reads these from its environment:
 
 | Variable | What it is |
 |---|---|
@@ -155,6 +153,17 @@ names):
 | `WWWAD_GOOGLE_CLIENT_SECRET` | the client secret |
 | `WWWAD_SESSION_SECRET` | a random key of our own, which signs the cookie that says "this browser signed in" |
 | `WWWAD_ALLOWED_EMAILS` | the path of the file of allowed addresses |
+| `WWWAD_PUBLIC_URL` | deployed sites only: the site's own address, such as `https://amagasa.gilesthomas.com` |
+
+All of the first four, or none. With none, the site runs and every visitor
+is a watcher. With only some, the server refuses to start and says which
+are missing.
+
+`WWWAD_PUBLIC_URL` is how a server behind nginx knows its public address,
+to tell Google where to send people back, and that its cookies must be
+marked for `https` only. Without it the server uses the address the browser
+asked for, as plain `http`, which is right for development and wrong for a
+deployed site.
 
 Make a session secret with:
 
@@ -169,8 +178,10 @@ Where to keep them:
 
 - **Development**: a file outside the repo, for example
   `~/.config/wwwad/dev.env`, readable only by you (`chmod 600`), holding
-  `NAME=value` lines. How `npm run serve` picks it up will be written here
-  when it is built.
+  `NAME=value` lines. `npm run serve` reads that file if it exists (or the
+  one named by `WWWAD_ENV_FILE`) and gives all three servers the same
+  settings. One session secret for the three is fine: each site's cookie
+  has its own name and says which place it is for.
 - **Deployed**: one file for each site, for example
   `/etc/wwwad/amagasa.env`, owned by root and readable only by the user the
   server runs as. If systemd runs the server, name it with
@@ -178,7 +189,7 @@ Where to keep them:
 
 ## The list of allowed emails
 
-A plain text file for each site, outside the repo (**proposed** form):
+A plain text file for each site, outside the repo:
 
 ```
 # Friends who may join in at the street. One address to a line.
@@ -196,12 +207,24 @@ ada@example.com
 
 ## Checking it works
 
-To be filled in when the sign-in code exists. In outline: start the
-development servers with the dev keys, open `http://localhost:8765/`, press
-"Join in", sign in with a test-user account whose address is in the allowed
-file, and arrive back on the street as a denizen. Then try an account that
-is not in the file, which should come back still a watcher, with a line
-saying why.
+1. Put the dev keys, a session secret and the path of an allowed-emails
+   file holding your own address in `~/.config/wwwad/dev.env`.
+2. `npm run serve`. It should print "sign-in settings read from ...", and
+   not the warning that no sign-in is set up.
+3. Open http://127.0.0.1:8765/. You are a watcher, and the button at the
+   bottom left says "Sign in with Google".
+4. Press it and sign in with a test-user account that is in the file. You
+   should come back to the street where you stood, with the panel asking
+   for a name (your first name offered) and a colour. Press "Join in".
+5. Open the palace on :8766. You are a watcher there until you sign in
+   there too: each site keeps its own account of who has.
+6. Try an account that is not in the file. It should come back still a
+   watcher, with a line saying that the account is not on the list. The
+   server's log names the address Google reported.
+7. To sign out of a site, open `/auth/signout` on it. There is no button
+   for this yet.
+
+Staying signed in lasts 30 days on each site.
 
 ## If something goes wrong
 

@@ -11,6 +11,7 @@
 //   net.on('say',   ({ person, text, t, mine }) => ...);
 //   net.on('error', ({ code, message }) => ...);
 //   net.on('watchers', ({ n }) => ...);     // how many are watching, told only to those who are present
+//   net.on('watching', ({ people, account, signIn }) => ...);   // connected, as a watcher: see below
 //
 //   net.enter({ name, colour }, { p: [x, y, z], yaw });   // become visible; safe to call before the socket is open
 //   net.move([x, y, z], yaw);                             // call as often as you like; at most ten a second are sent
@@ -28,6 +29,15 @@
 // After enter() the visitor is a denizen: everyone "leaves" and "joins" again
 // as they really are. If the server cannot be reached the status is 'closed'
 // and nothing else happens: the site carries on alone.
+//
+// Only someone who has signed in to the site may enter(). Signing in is the
+// site's business and happens in the browser, outside this file: the server
+// knows who a connection is from the cookie sent when the socket opens. The
+// 'watching' event says how things stand: account is { name } (a first name,
+// to suggest as a display name) or null, and signIn is whether the site has a
+// way to sign in at all. enter() without an account gets the error
+// 'not_signed_in'. Outside a browser, pass the cookie yourself:
+//   wwwadConnect({ url, headers: { Cookie: '...' } })      // Node only
 //
 // Everything that arrives is untrusted, including names and chat. This file
 // checks shapes and types; it does not escape anything. Put text on the page
@@ -58,6 +68,7 @@ function wwwadConnect(options) {
   const listeners = {};
   const people = new Map();                                // id -> person, everyone else who is present
   let socket = null, state = 'closed', you = null, me = null;
+  let account = null, signIn = false;                      // who the server says we are signed in as, and whether this site has sign-in
   let watchers = 0, clearing = false;                      // how many are watching; and whether the 'leave' events now being sent are a clear-out and not people leaving
   let wanted = null;                                       // what enter() asked for, kept so a reconnect can ask again
   let latest = null, sent = null;                          // newest position from move(), and the last one sent
@@ -102,7 +113,9 @@ function wwwadConnect(options) {
       if (you !== null) return;
       forgetEveryone();
       for (const each of Array.isArray(m.people) ? m.people : []) { const person = asPerson(each); if (person) people.set(person.id, person); }
-      emit('watching', { people: [...people.values()] });
+      account = m.account && typeof m.account === 'object' ? { name: typeof m.account.name === 'string' ? m.account.name : '' } : null;
+      signIn = m.sign_in === true;
+      emit('watching', { people: [...people.values()], account, signIn });
       for (const person of people.values()) emit('join', person);
     } else if (m.type === 'watchers') {
       if (isNumber(m.n)) { watchers = m.n; emit('watchers', { n: watchers }); }
@@ -119,6 +132,7 @@ function wwwadConnect(options) {
       const person = people.get(m.id);
       if (person) { people.delete(m.id); emit('leave', person); }
     } else if (m.type === 'error') {
+      if (m.code === 'not_signed_in') wanted = null;       // do not ask again on every reconnect
       emit('error', { code: String(m.code), message: String(m.message) });
     }                                                      // anything else is from a newer server: ignore it
   }
@@ -128,7 +142,7 @@ function wwwadConnect(options) {
     clearTimeout(retryTimer);
     setState('connecting');
     let s;
-    try { s = new WS(url); } catch (err) { closed(null); return; }
+    try { s = options.headers ? new WS(url, { headers: options.headers }) : new WS(url); } catch (err) { closed(null); return; }
     socket = s;
     s.onopen = () => { if (s !== socket) return; everOpened = true; failures = 0; setState('open'); if (wanted) hello(); };
     s.onmessage = (event) => { if (s === socket) receive(event); };
@@ -167,6 +181,8 @@ function wwwadConnect(options) {
     get you() { return you; },
     get people() { return [...people.values()]; },
     get watchers() { return watchers; },
+    get account() { return account; },
+    get signIn() { return signIn; },
     get clearing() { return clearing; },                   // true inside a 'leave' event that is the list being emptied (we left, joined, or lost the server)
     enter(appearance, at) {
       wanted = { appearance: appearance || {}, at: at || null }; latest = at || null; sent = null;

@@ -7,6 +7,12 @@ const { startServer } = require('../../test/server.cjs');
 
 const PLACE = 'scenes/amagasa/place.json';
 const START = { p: [0.6, 0, 58], yaw: 0 };
+// Clients for people who have signed in to the site (as a bot would have to), or null for someone who has not. All the signing in is done
+// first and the clients are then made together, so that a test can listen to each from its very first event.
+async function clients(server, emails, options = {}) {
+  const cookies = await Promise.all(emails.map((email) => (email ? server.cookieFor(email) : null)));
+  return cookies.map((cookie) => wwwadConnect(Object.assign({ url: server.ws }, cookie ? { headers: { Cookie: cookie } } : {}, options)));
+}
 
 // Wait for the next event of one type, or for one that passes a test.
 function next(net, type, accept = () => true, ms = 5000) {
@@ -19,7 +25,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('two clients see each other arrive, move, talk and leave', async (t) => {
   const server = await startServer({ place: PLACE });
-  const ada = wwwadConnect({ url: server.ws }), ben = wwwadConnect({ url: server.ws });
+  const [ada, ben] = await clients(server, ['ada@example.com', 'ben@example.com']);
   t.after(async () => { ada.close(); ben.close(); await server.stop(); });
 
   await next(ada, 'status', (s) => s.state === 'open');
@@ -63,14 +69,15 @@ test('two clients see each other arrive, move, talk and leave', async (t) => {
 
 test('a watcher sees figures move, but no names and no words; a denizen is told how many watch', async (t) => {
   const server = await startServer({ place: PLACE });
-  const ada = wwwadConnect({ url: server.ws });
+  const [ada] = await clients(server, ['ada@example.com']);
   let wim;
   t.after(async () => { ada.close(); if (wim) wim.close(); await server.stop(); });
   const adaIn = next(ada, 'welcome'); ada.enter({ name: 'Ada', colour: '#2ee6ff' }, START); await adaIn;
   assert.equal(ada.watchers, 0);
 
   const counted = next(ada, 'watchers', (w) => w.n === 1);
-  wim = wwwadConnect({ url: server.ws });
+  const wimCookie = await server.cookieFor('cy@example.com');
+  wim = wwwadConnect({ url: server.ws, headers: { Cookie: wimCookie } });
   const seen = await next(wim, 'join');
   assert.match(seen.appearance.name, /^Denizen \d+$/);
   assert.equal(wim.state, 'open', 'a watcher is connected but not present');
@@ -97,9 +104,29 @@ test('a watcher sees figures move, but no names and no words; a denizen is told 
   await fewer;
 });
 
+test('only someone who has signed in to the site can enter', async (t) => {
+  const server = await startServer({ place: PLACE });
+  const [mallory, stranger, ada] = await clients(server, [null, 'mallory@example.com', 'ada@example.com']);
+  t.after(async () => { mallory.close(); stranger.close(); ada.close(); await server.stop(); });
+
+  const [told, unknown, known] = await Promise.all([next(mallory, 'watching'), next(stranger, 'watching'), next(ada, 'watching')]);
+  assert.deepEqual([told.account, told.signIn], [null, true], 'not signed in, at a site that has sign-in');
+  const refused = next(mallory, 'error');
+  mallory.enter({ name: 'Mallory' }, START);
+  assert.equal((await refused).code, 'not_signed_in');
+  assert.equal(mallory.state, 'open', 'still a watcher');
+
+  // Signed in at Google, but not on this site's list: the server gives no cookie, so they are a watcher too.
+  assert.equal(unknown.account, null);
+
+  // Someone on the list is told the first name Google gave, to suggest as a display name.
+  assert.deepEqual(known.account, { name: 'Ada' });
+  const welcome = next(ada, 'welcome'); ada.enter({ name: 'Countess' }, START); await welcome;
+});
+
 test('moves are sent at most about ten a second, and only when the position changes', async (t) => {
   const server = await startServer({ place: PLACE });
-  const ada = wwwadConnect({ url: server.ws }), ben = wwwadConnect({ url: server.ws });
+  const [ada, ben] = await clients(server, ['ada@example.com', 'ben@example.com']);
   t.after(async () => { ada.close(); ben.close(); await server.stop(); });
   const adaIn = next(ada, 'welcome'); ada.enter({ name: 'Ada' }, START); await adaIn;
   const benIn = next(ben, 'welcome'); ben.enter({ name: 'Ben' }, START); await benIn;
@@ -129,7 +156,7 @@ test('with no server the client reports closed, gives up quietly, and nothing th
 test('a client that loses the server comes back and is present again', async (t) => {
   let server = await startServer({ place: PLACE });
   const port = server.port;
-  const ada = wwwadConnect({ url: server.ws, retryBaseMs: 100, retryMaxMs: 400 }), ben = wwwadConnect({ url: server.ws, retryBaseMs: 100, retryMaxMs: 400 });
+  const [ada, ben] = await clients(server, ['ada@example.com', 'ben@example.com'], { retryBaseMs: 100, retryMaxMs: 400 });
   t.after(async () => { ada.close(); ben.close(); await server.stop(); });
   const adaIn = next(ada, 'welcome'); ada.enter({ name: 'Ada' }, START); await adaIn;
   const benIn = next(ada, 'join'); ben.enter({ name: 'Ben' }, START); await benIn;

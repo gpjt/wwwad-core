@@ -2,7 +2,10 @@
 
 import asyncio
 import json
+import os
+import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -10,6 +13,8 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
+import mock_google
+from wwwad_server import auth
 from wwwad_server.app import Server
 from wwwad_server.place import load_place
 
@@ -17,16 +22,45 @@ REPO = Path(__file__).resolve().parents[2]
 PLACE = load_place(REPO / "scenes" / "amagasa" / "place.json")
 
 
-def run_with_server(test, page_path=None, allowed_origins=()):
-    """Start a server on a free port, run ``await test(port)``, stop the server."""
+SESSION_SECRET = "a secret for the tests, long enough to pass"
+ALLOWED = ["ada@example.com", "ben@example.com"]
+
+
+def run_with_server(test, page_path=None, allowed_origins=(), allowed=ALLOWED):
+    """Start a server on a free port, run ``await test(port)``, stop the server.
+
+    The server has sign-in set up, with a stand-in for Google (mock_google.py)
+    and a list of allowed emails holding ``allowed``.
+    """
 
     async def main():
-        server = Server(PLACE, page_path, allowed_origins)
-        async with server.listen("127.0.0.1", 0) as listener:
-            port = listener.sockets[0].getsockname()[1]
-            await asyncio.wait_for(test(port), timeout=10)
+        google = mock_google.start()
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as allow_file:
+            allow_file.write("# friends\n" + "\n".join(allowed) + "\n")
+            allow_file.flush()
+            sign_in = auth.Config(mock_google.CLIENT_ID, mock_google.CLIENT_SECRET, SESSION_SECRET, allow_file.name,
+                                  auth_url=google.url + "/authorize", token_url=google.url + "/token")
+            server = Server(PLACE, page_path, allowed_origins, sign_in)
+            try:
+                async with server.listen("127.0.0.1", 0) as listener:
+                    port = listener.sockets[0].getsockname()[1]
+                    await asyncio.wait_for(test(port), timeout=10)
+            finally:
+                google.shutdown()
 
     asyncio.run(main())
+
+
+def session_cookie(email):
+    """The Cookie header of a browser that has signed in as ``email`` (as the server itself would have set it)."""
+    sessions = auth.Sessions(SESSION_SECRET, PLACE.name)
+    return f"{sessions.cookie_name}=" + sessions.make({"sub": "sub-" + email, "email": email, "name": email.split("@")[0].capitalize()})
+
+
+def connect_as(url, email="ada@example.com", **options):
+    """Open a WebSocket as someone who has signed in. ``email=None`` is someone who has not."""
+    headers = {} if email is None else {"Cookie": session_cookie(email)}
+    return connect(url, additional_headers=headers, **options)
 
 
 async def receive(socket, type):
@@ -48,11 +82,11 @@ async def say_hello(socket, name, p=None):
 def test_two_visitors_see_each_other_move_talk_and_leave():
     async def test(port):
         url = f"ws://127.0.0.1:{port}/ws"
-        async with connect(url) as ada:
+        async with connect_as(url) as ada:
             welcome = await say_hello(ada, "Ada", [0.6, 0, 58])
             assert welcome["people"] == []
 
-            async with connect(url) as ben:
+            async with connect_as(url) as ben:
                 welcome = await say_hello(ben, "Ben", [0.6, 0, 55])
                 assert [person["appearance"]["name"] for person in welcome["people"]] == ["Ada"]
                 joined = await receive(ada, "join")
@@ -78,9 +112,9 @@ def test_two_visitors_see_each_other_move_talk_and_leave():
 def test_a_watcher_sees_figures_but_no_names_or_words():
     async def test(port):
         url = f"ws://127.0.0.1:{port}/ws"
-        async with connect(url) as ada:
+        async with connect_as(url) as ada:
             await say_hello(ada, "Ada", [0.6, 0, 58])
-            async with connect(url) as watcher:
+            async with connect_as(url) as watcher:
                 watching = await receive(watcher, "watching")
                 [person] = watching["people"]
                 assert person["appearance"]["name"].startswith("Denizen ")
@@ -99,7 +133,7 @@ def test_a_watcher_sees_figures_but_no_names_or_words():
 
 def test_errors_come_back_to_the_sender():
     async def test(port):
-        async with connect(f"ws://127.0.0.1:{port}/ws") as socket:
+        async with connect_as(f"ws://127.0.0.1:{port}/ws") as socket:
             await socket.send("this is not json")
             assert (await receive(socket, "error"))["code"] == "bad_message"
             await socket.send(json.dumps({"type": "say", "text": "hi"}))
@@ -110,7 +144,7 @@ def test_errors_come_back_to_the_sender():
 
 def test_an_oversized_frame_closes_the_connection():
     async def test(port):
-        async with connect(f"ws://127.0.0.1:{port}/ws") as socket:
+        async with connect_as(f"ws://127.0.0.1:{port}/ws") as socket:
             await receive(socket, "watching")
             await socket.send("x" * 100_000)
             with pytest.raises(ConnectionClosed):
@@ -123,13 +157,13 @@ def test_a_page_on_another_site_cannot_open_a_websocket():
     async def test(port):
         url = f"ws://127.0.0.1:{port}/ws"
         with pytest.raises(InvalidStatus) as refused:
-            async with connect(url, origin="https://elsewhere.example"):
+            async with connect_as(url, origin="https://elsewhere.example"):
                 pass
         assert refused.value.response.status_code == 403
 
-        async with connect(url, origin=f"http://127.0.0.1:{port}") as socket:  # the page this server serves
+        async with connect_as(url, origin=f"http://127.0.0.1:{port}") as socket:  # the page this server serves
             await say_hello(socket, "Ada")
-        async with connect(url, origin="https://friend.example") as socket:    # listed with --allow-origin
+        async with connect_as(url, origin="https://friend.example") as socket:    # listed with --allow-origin
             await say_hello(socket, "Ben")
 
     run_with_server(test, allowed_origins=["https://friend.example"])
@@ -168,3 +202,198 @@ def test_without_a_page_the_root_is_not_found():
         assert status == 404
 
     run_with_server(test)
+
+
+# --- signing in ---------------------------------------------------------------------------
+
+class Browser:
+    """Just enough of a browser to sign in: it follows redirects and keeps cookies by name."""
+
+    def __init__(self, mock_user=None):
+        self.cookies = {} if mock_user is None else {"mock_user": mock_user}
+        self.opener = urllib.request.build_opener(_NoRedirect)
+
+    def get(self, url, stop_at=None):
+        """GET ``url``, following redirects. Returns the last address reached and every address on the way.
+
+        With ``stop_at``, stops before fetching an address that contains it, and returns that address.
+        """
+        seen = []
+        for _ in range(10):
+            if stop_at is not None and stop_at in url:
+                return url, seen
+            seen.append(url)
+            request = urllib.request.Request(url, headers={"Cookie": "; ".join(f"{k}={v}" for k, v in self.cookies.items())})
+            try:
+                response = self.opener.open(request, timeout=5)
+            except urllib.error.HTTPError as error:
+                response = error
+            for header in response.headers.get_all("Set-Cookie") or []:
+                name, _, value = header.split(";")[0].partition("=")
+                self.cookies[name] = value
+                self.last_set_cookie = header
+            location = response.headers.get("Location")
+            response.close()   # or the server waits ten seconds for this connection when the test stops it
+            if response.status != 302 or location is None:
+                return url, seen
+            url = urllib.parse.urljoin(url, location)
+        raise AssertionError("too many redirects: " + " -> ".join(seen))
+
+    def cookie_header(self):
+        return {"Cookie": "; ".join(f"{k}={v}" for k, v in self.cookies.items())}
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def test_signing_in_with_google_makes_a_visitor_someone_who_can_say_hello():
+    async def test(port):
+        site = f"http://127.0.0.1:{port}"
+        browser = Browser()
+        end, seen = await asyncio.to_thread(browser.get, site + "/auth/google/login?arrive=catwalk")
+        # To Google and back, ending on the page with the spot to appear at.
+        assert "/authorize?" in seen[1] and "/auth/google/callback?" in seen[2]
+        assert end == site + "/#arrive=catwalk&signin=ok"
+        assert "HttpOnly" in browser.last_set_cookie and "SameSite=Lax" in browser.last_set_cookie
+
+        async with connect(f"ws://127.0.0.1:{port}/ws", additional_headers=browser.cookie_header()) as socket:
+            watching = await receive(socket, "watching")
+            assert (watching["sign_in"], watching["account"]) == (True, {"name": "Ada"})
+            await say_hello(socket, "Countess")
+
+        # Signing out: the cookie goes, and with it the right to say hello.
+        await asyncio.to_thread(browser.get, site + "/auth/signout")
+        async with connect(f"ws://127.0.0.1:{port}/ws", additional_headers=browser.cookie_header()) as socket:
+            assert (await receive(socket, "watching"))["account"] is None
+
+    run_with_server(test)
+
+
+def test_someone_who_has_not_signed_in_can_watch_but_not_say_hello():
+    async def test(port):
+        async with connect_as(f"ws://127.0.0.1:{port}/ws", email=None) as socket:
+            watching = await receive(socket, "watching")
+            assert (watching["sign_in"], watching["account"]) == (True, None)
+            await socket.send(json.dumps({"type": "hello", "v": 1, "appearance": {"name": "Mallory"}}))
+            assert (await receive(socket, "error"))["code"] == "not_signed_in"
+
+    run_with_server(test)
+
+
+@pytest.mark.parametrize("mock_user, outcome", [
+    ("mallory@example.com", "refused"),       # a real Google account, but not on the list
+    ("unverified.ada@example.com", "refused"),  # an address Google has not verified
+    ("cancel", "failed"),                      # the visitor said no at Google
+])
+def test_a_sign_in_that_does_not_work_leaves_a_watcher(mock_user, outcome):
+    async def test(port):
+        site = f"http://127.0.0.1:{port}"
+        browser = Browser(mock_user)
+        end, _ = await asyncio.to_thread(browser.get, site + "/auth/google/login")
+        assert end == f"{site}/#signin={outcome}"
+        async with connect(f"ws://127.0.0.1:{port}/ws", additional_headers=browser.cookie_header()) as socket:
+            assert (await receive(socket, "watching"))["account"] is None
+
+    run_with_server(test, allowed=ALLOWED + ["unverified.ada@example.com"])
+
+
+def test_the_address_on_the_list_is_matched_whatever_its_case():
+    async def test(port):
+        end, _ = await asyncio.to_thread(Browser("Ada@Example.com").get, f"http://127.0.0.1:{port}/auth/google/login")
+        assert end.endswith("#signin=ok")
+
+    run_with_server(test)
+
+
+def test_a_callback_that_this_browser_did_not_start_is_refused():
+    async def test(port):
+        site = f"http://127.0.0.1:{port}"
+        # Someone begins a sign-in as themselves, stops before the last step, and gets the victim to follow that link.
+        # If it worked, the victim would be signed in as the attacker without knowing.
+        last_step, _ = await asyncio.to_thread(Browser("ada@example.com").get, site + "/auth/google/login", "/auth/google/callback")
+        assert "/auth/google/callback?code=" in last_step
+        victim = Browser()
+        end, _ = await asyncio.to_thread(victim.get, last_step)
+        assert end == site + "/#signin=failed"
+        assert not any(name.startswith("wwwad_session") and value for name, value in victim.cookies.items())
+
+    run_with_server(test)
+
+
+def test_someone_taken_off_the_list_is_a_watcher_from_their_next_connection(tmp_path):
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url, "ada@example.com") as socket:
+            assert (await receive(socket, "watching"))["account"] is not None
+        async with connect_as(url, "carol@example.com") as socket:   # a good cookie, for someone not on the list
+            assert (await receive(socket, "watching"))["account"] is None
+
+    run_with_server(test)
+
+
+def test_a_cookie_that_was_altered_or_made_elsewhere_counts_for_nothing():
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        good = session_cookie("ada@example.com")
+        name, _, value = good.partition("=")
+        body, _, signature = value.partition(".")
+        elsewhere = auth.Sessions("another site's secret, just as long as ours", PLACE.name)
+        other_place = auth.Sessions(SESSION_SECRET, "Some Other Place")
+        for bad in [f"{name}={body}x.{signature}", f"{name}={body}.", f"{name}=rubbish",
+                    f"{name}=" + elsewhere.make({"sub": "1", "email": "ada@example.com", "name": "Ada"}),
+                    f"{name}=" + other_place.make({"sub": "1", "email": "ada@example.com", "name": "Ada"})]:
+            async with connect(url, additional_headers={"Cookie": bad}) as socket:
+                assert (await receive(socket, "watching"))["account"] is None, bad
+
+    run_with_server(test)
+
+
+def test_a_session_runs_out():
+    now = [1_000_000.0]
+    sessions = auth.Sessions(SESSION_SECRET, PLACE.name, clock=lambda: now[0])
+    cookie = sessions.make({"sub": "1", "email": "ada@example.com", "name": "Ada"})
+    assert sessions.read(cookie)["email"] == "ada@example.com"
+    now[0] += auth.SESSION_SECONDS + 1
+    assert sessions.read(cookie) is None
+
+
+def test_the_allow_list_is_read_again_when_the_file_changes(tmp_path):
+    path = tmp_path / "allowed.txt"
+    path.write_text("# friends\n\nAda@Example.com\n")
+    allowed = auth.AllowList(str(path))
+    assert allowed.allows("ada@example.com") and not allowed.allows("ben@example.com")
+    path.write_text("ben@example.com\n")
+    os.utime(path, ns=(1, 1))   # make sure the change shows, however fast the test runs
+    assert allowed.allows("ben@example.com") and not allowed.allows("ada@example.com")
+    path.unlink()
+    assert not allowed.allows("ben@example.com")
+
+
+def test_sign_in_settings_come_from_the_environment_and_half_a_set_is_an_error():
+    assert auth.config_from_environment({}) is None
+    full = {"WWWAD_GOOGLE_CLIENT_ID": "id", "WWWAD_GOOGLE_CLIENT_SECRET": "secret",
+            "WWWAD_SESSION_SECRET": "x" * 40, "WWWAD_ALLOWED_EMAILS": "/tmp/allowed.txt"}
+    config = auth.config_from_environment(full)
+    assert (config.client_id, config.auth_url) == ("id", auth.GOOGLE_AUTH_URL)
+    with pytest.raises(ValueError, match="WWWAD_GOOGLE_CLIENT_SECRET"):
+        auth.config_from_environment({k: v for k, v in full.items() if k != "WWWAD_GOOGLE_CLIENT_SECRET"})
+    with pytest.raises(ValueError, match="too short"):
+        auth.config_from_environment({**full, "WWWAD_SESSION_SECRET": "short"})
+
+
+def test_a_site_with_no_sign_in_set_up_has_only_watchers():
+    async def main():
+        server = Server(PLACE)
+        async with server.listen("127.0.0.1", 0) as listener:
+            port = listener.sockets[0].getsockname()[1]
+            async with connect(f"ws://127.0.0.1:{port}/ws") as socket:
+                watching = await receive(socket, "watching")
+                assert (watching["sign_in"], watching["account"]) == (False, None)
+                await socket.send(json.dumps({"type": "hello", "v": 1}))
+                assert (await receive(socket, "error"))["code"] == "not_signed_in"
+            status, _, _ = await asyncio.to_thread(fetch, f"http://127.0.0.1:{port}/auth/google/login")
+            assert status == 404
+
+    asyncio.run(main())

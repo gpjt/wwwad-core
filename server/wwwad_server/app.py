@@ -5,6 +5,12 @@ One process serves one place:
     GET /      the place's page (a single self-contained HTML file), if given
     GET /ws    upgraded to a WebSocket that speaks the protocol in protocol.py
 
+and, if the site has sign-in set up (auth.py):
+
+    GET /auth/google/login      sends the browser to Google to sign in
+    GET /auth/google/callback   where Google sends it back
+    GET /auth/signout           forgets that this browser signed in
+
 Everything else is 404.
 """
 
@@ -12,13 +18,14 @@ import asyncio
 import http
 import json
 import logging
-from urllib.parse import urlsplit
+import time
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from websockets.asyncio.server import broadcast, serve
 from websockets.datastructures import Headers
 from websockets.http11 import Response
 
-from . import protocol
+from . import auth, protocol
 from .room import MAX_PEOPLE, MAX_WATCHERS, Room
 
 log = logging.getLogger(__name__)
@@ -29,11 +36,16 @@ MAX_CONNECTIONS = MAX_PEOPLE + MAX_WATCHERS
 
 
 class Server:
-    def __init__(self, place, page_path=None, allowed_origins=()):
+    def __init__(self, place, page_path=None, allowed_origins=(), sign_in=None):
+        """``sign_in`` is an auth.Config, or None for a site where everyone is a watcher."""
         self.place = place
         self.page_path = page_path
         self.allowed_origins = set(allowed_origins)
-        self.room = Room(place, self._send)
+        self.sign_in = sign_in
+        if sign_in is not None:
+            self.sessions = auth.Sessions(sign_in.session_secret, place.name)
+            self.allow_list = auth.AllowList(sign_in.allowed_emails_path)
+        self.room = Room(place, self._send, offers_sign_in=sign_in is not None)
         self._open_connections = 0
 
     def _send(self, connections, message):
@@ -43,13 +55,16 @@ class Server:
 
     # --- plain HTTP requests, and the check before a WebSocket is accepted ----------
 
-    def _process_request(self, connection, request):
+    async def _process_request(self, connection, request):
         """Called by the websockets library for every HTTP request.
 
         Returning a response answers the request as plain HTTP. Returning
         None lets the WebSocket handshake go ahead.
         """
-        path = urlsplit(request.path).path
+        url = urlsplit(request.path)
+        path = url.path
+        if self.sign_in is not None and path.startswith("/auth/"):
+            return await self._sign_in_request(path, parse_qs(url.query), request.headers)
         if path == "/ws":
             # A new connection is a watcher. (While watchers are at their
             # limit nobody new can say hello either: a limit to revisit.)
@@ -57,6 +72,9 @@ class Server:
                 return connection.respond(http.HTTPStatus.SERVICE_UNAVAILABLE, "Too many connections\n")
             if not self._origin_allowed(request.headers):
                 return connection.respond(http.HTTPStatus.FORBIDDEN, "Origin not allowed\n")
+            # Who this is, if their browser has signed in. The room is told
+            # when the connection opens (_handle_connection).
+            connection.account = self._account(request.headers)
             return None
         if path in ("/", "/index.html") and self.page_path is not None:
             return self._page_response()
@@ -91,11 +109,72 @@ class Server:
         })
         return Response(200, "OK", headers, body)
 
+    # --- signing in ---------------------------------------------------------------------
+
+    def _account(self, headers):
+        """The account of whoever sent these headers, or None if they are not signed in.
+
+        The list of allowed emails is checked every time, not only at
+        sign-in, so taking someone off it keeps them out from their next
+        connection on.
+        """
+        if self.sign_in is None:
+            return None
+        account = self.sessions.read(_cookies(headers).get(self.sessions.cookie_name))
+        if account is None or not self.allow_list.allows(account["email"]):
+            return None
+        return account
+
+    def _site_address(self, headers):
+        """Where this site is reached, for telling Google where to send people back."""
+        return self.sign_in.public_url or "http://" + headers.get("Host", "")
+
+    def _cookie(self, name, value, max_age):
+        """A Set-Cookie header value. HttpOnly keeps the cookie from the page's scripts."""
+        secure = "; Secure" if self.sign_in.public_url.startswith("https://") else ""
+        return f"{name}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}"
+
+    async def _sign_in_request(self, path, query, headers):
+        sessions = self.sessions
+        redirect_uri = self._site_address(headers) + auth.CALLBACK_PATH
+
+        if path == auth.LOGIN_PATH:
+            arrive = auth.clean_arrive(query.get("arrive", [""])[0])
+            state, state_cookie = sessions.make_state(arrive)
+            return _redirect(auth.login_url(self.sign_in, redirect_uri, state),
+                             [self._cookie(sessions.state_cookie_name, state_cookie, auth.STATE_SECONDS)])
+
+        if path == auth.SIGN_OUT_PATH:
+            return _redirect("/", [self._cookie(sessions.cookie_name, "", 0)])
+
+        if path == auth.CALLBACK_PATH:
+            # Whatever happens, the browser goes back to the page, which
+            # reads how it went from the address (see client/wwwad-links.js).
+            forget_state = self._cookie(sessions.state_cookie_name, "", 0)
+            arrive = ""
+            try:
+                arrive = sessions.check_state(_cookies(headers).get(sessions.state_cookie_name),
+                                              query.get("state", [None])[0])
+                if "code" not in query:  # the visitor said no at Google, or Google reported an error
+                    raise auth.SignInError("failed", "Google sent no code: " + query.get("error", ["no reason given"])[0])
+                # Asking Google takes a moment, so it is done on another
+                # thread and the server carries on with everyone else.
+                claims = await asyncio.to_thread(auth.fetch_identity, self.sign_in, query["code"][0], redirect_uri)
+                account = auth.account_from_claims(self.sign_in, claims, self.allow_list, time.time())
+            except auth.SignInError as error:
+                log.info("%s: sign-in %s: %s", self.place.name, error.reason, error.detail)
+                return _redirect(_page_address(arrive, error.reason), [forget_state])
+            log.info("%s: %s signed in", self.place.name, account["email"])
+            return _redirect(_page_address(arrive, "ok"),
+                             [forget_state, self._cookie(sessions.cookie_name, sessions.make(account), auth.SESSION_SECONDS)])
+
+        return Response(404, "Not Found", Headers(), b"Not found\n")
+
     # --- one WebSocket connection -----------------------------------------------------
 
     async def _handle_connection(self, connection):
         self._open_connections += 1
-        self.room.connect(connection)
+        self.room.connect(connection, getattr(connection, "account", None))
         try:
             async for raw in connection:
                 if not self.room.handle(connection, raw):
@@ -116,9 +195,36 @@ class Server:
         )
 
 
-async def run(place, page_path, host, port, allowed_origins=()):
+def _cookies(headers):
+    """The cookies a browser sent, as a dict."""
+    cookies = {}
+    for header in headers.get_all("Cookie"):
+        for part in header.split(";"):
+            name, _, value = part.strip().partition("=")
+            cookies[name] = value
+    return cookies
+
+
+def _redirect(location, set_cookies=()):
+    headers = Headers([("Location", location), ("Cache-Control", "no-store"), ("Content-Length", "0")])
+    for cookie in set_cookies:
+        headers["Set-Cookie"] = cookie  # setting a header again adds a second one
+    return Response(302, "Found", headers, b"")
+
+
+def _page_address(arrive, how_it_went):
+    """The page's address after a sign-in, saying where to appear and how it went."""
+    values = {"signin": how_it_went}
+    if arrive:
+        values = {"arrive": arrive, **values}
+    return "/#" + urlencode(values)
+
+
+async def run(place, page_path, host, port, allowed_origins=(), sign_in=None):
     """Serve one place until the process is stopped."""
-    server = Server(place, page_path, allowed_origins)
+    server = Server(place, page_path, allowed_origins, sign_in)
+    if sign_in is None:
+        log.warning("%s: no sign-in is set up, so every visitor is a watcher (see docs/SIGN-IN-SETUP.md)", place.name)
     async with server.listen(host, port) as listener:
         actual_host, actual_port = listener.sockets[0].getsockname()[:2]
         # The tests wait for this line, so keep its shape.

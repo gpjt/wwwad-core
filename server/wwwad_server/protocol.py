@@ -11,7 +11,9 @@ Client to server:
     {"type": "say",   "text": "..."}
 
 Server to client:
-    {"type": "watching", "v": 1, "people": [person, ...]}
+    {"type": "watching", "v": 1, "people": [person, ...],
+                         "sign_in": whether this site has a way to sign in,
+                         "account": {"name": first name} if signed in, else null}
     {"type": "welcome", "v": 1, "you": id, "people": [person, ...], "watchers": count}
     {"type": "watchers", "n": count}
     {"type": "join",  "id": ..., "appearance": ..., "p": ..., "yaw": ...}
@@ -32,6 +34,11 @@ hello) in a colour the server picked, and whatever is said reaches it as
 denizens are told only how many watchers there are ("watchers", and the
 count in "welcome"). Saying hello makes a watcher a denizen: "welcome"
 then gives it everyone as they really are.
+
+Only a connection whose browser has signed in (auth.py) may say hello. From
+any other it is refused with the error "not_signed_in". Signing in happens
+over plain HTTP, not in this protocol: the server knows who a connection is
+from the cookie its browser sent when it opened the WebSocket.
 """
 
 import json
