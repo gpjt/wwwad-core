@@ -4,14 +4,12 @@ How the street, the palace and the moor are put on the internet as
 `amagasa.gpjt.dev`, `palazzo.gpjt.dev` and
 `hainmoor.gpjt.dev`.
 
-Status: written on 10 December 2026 and **not yet carried out**. The server
-has never run behind a proxy. The files in `deploy/` have been read over
-and the systemd unit passes `systemd-analyze verify`. One thing was
-checked by hand against a local server: sent the `Host` and `Origin` a
-browser would send through the proxies, it accepts the WebSocket; sent a
-`Host` that a proxy has rewritten, it refuses with 403. Nothing else here
-has been tried on a real machine, and the nginx file has not been run
-through nginx: expect to correct this document the first time through.
+Status: **carried out by Giles on 10 December 2026**, on an Arch VM, by
+following this document; he reports that it went smoothly and that the
+sites are up. Which of the checks under "Checking it" he ran is not
+recorded here, and nothing has been measured. The same day the first
+person other than Giles, a friend, signed in and joined, and Giles showed
+him round.
 
 ## The shape of it
 
