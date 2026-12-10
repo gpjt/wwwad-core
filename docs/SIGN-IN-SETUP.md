@@ -102,7 +102,7 @@ registered for the client. Ours is:
 ## Part 2: the deployed sites
 
 Do this when the sites have their addresses. The examples assume
-`amagasa.gilesthomas.com`, `palace.gilesthomas.com` and
+`amagasa.gilesthomas.com`, `palazzo.gilesthomas.com` and
 `hainmoor.gilesthomas.com`; use whatever they turn out to be, exactly.
 
 1. **Make a second project**, `wwwad`, as in Part 1.
@@ -134,7 +134,7 @@ Do this when the sites have their addresses. The examples assume
 
    ```
    https://amagasa.gilesthomas.com/auth/google/callback
-   https://palace.gilesthomas.com/auth/google/callback
+   https://palazzo.gilesthomas.com/auth/google/callback
    https://hainmoor.gilesthomas.com/auth/google/callback
    ```
 

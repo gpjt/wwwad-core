@@ -1,0 +1,31 @@
+# One World-wide WAD site. Install as /etc/systemd/system/wwwad@.service and start one for each
+# site, named after its folder in scenes/:
+#
+#   systemctl enable --now wwwad@amagasa wwwad@palazzo wwwad@hainmoor
+#
+# Each reads its settings from /etc/wwwad/<name>.env. See docs/DEPLOY.md.
+
+[Unit]
+Description=World-wide WAD site: %i
+After=network.target
+
+[Service]
+User=wwwad
+Group=wwwad
+WorkingDirectory=/opt/wwwad
+# PORT and the WWWAD_ settings (the Google keys, the session secret, the list of allowed
+# emails, the site's public address).
+EnvironmentFile=/etc/wwwad/%i.env
+# It listens on 127.0.0.1 only, which is the default: nginx on this machine is the way in.
+ExecStart=/opt/wwwad/server/.venv/bin/wwwad-server --place scenes/%i/place.json --page scenes/%i/dist/index.html --port ${PORT}
+Restart=on-failure
+RestartSec=2
+
+# The server needs to read its own files and nothing else.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
