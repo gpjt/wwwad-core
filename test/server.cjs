@@ -1,5 +1,6 @@
 // Start the real Python server for a test, on a free port, and stop it afterwards.
-//   const server = await startServer({ place: 'scenes/amagasa/place.json', page: 'scenes/amagasa/dist/index.html' });
+//   const server = await startServer({ place: 'place.json', page: 'dist/index.html' });
+// `place` and `page` are paths, read from the folder the test was started in: a site that uses this from its own repo names its own files.
 //   server.port, server.http ('http://127.0.0.1:PORT/'), server.ws ('ws://127.0.0.1:PORT/ws'), await server.stop()
 // Pass { port } to ask for a particular port, for example to bring a server back where one was.
 //   await server.cookieFor('ada@example.com')   a Cookie header for someone signed in, for a client that is not a browser
@@ -47,8 +48,8 @@ async function startServer({ place, page, port = 0, quiet = true, allowed = ALLO
     Object.assign(env, { WWWAD_GOOGLE_CLIENT_ID: 'mock-client-id.apps.googleusercontent.com', WWWAD_GOOGLE_CLIENT_SECRET: 'mock-client-secret', WWWAD_SESSION_SECRET: SESSION_SECRET,
       WWWAD_ALLOWED_EMAILS: listFile, WWWAD_GOOGLE_AUTH_URL: google.match[1] + '/authorize', WWWAD_GOOGLE_TOKEN_URL: google.match[1] + '/token' });
   }
-  const args = ['run', '--project', path.join(REPO, 'server'), 'wwwad-server', '--place', path.resolve(REPO, place), '--port', String(port)];
-  if (page) args.push('--page', path.resolve(REPO, page));
+  const args = ['run', '--project', path.join(REPO, 'server'), 'wwwad-server', '--place', path.resolve(place), '--port', String(port)];
+  if (page) args.push('--page', path.resolve(page));
   let server;
   try { server = await listen('uv', args, { env }, /listening on (http:\/\/[^\s]+:(\d+)\/)/, quiet); } catch (err) { if (google) await google.stop(); throw err; }
   const http = server.match[1];

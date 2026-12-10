@@ -19,7 +19,7 @@ from wwwad_server.app import Server
 from wwwad_server.place import load_place
 
 REPO = Path(__file__).resolve().parents[2]
-PLACE = load_place(REPO / "scenes" / "amagasa" / "place.json")
+PLACE = load_place(REPO / "test" / "place.json")
 
 
 SESSION_SECRET = "a secret for the tests, long enough to pass"

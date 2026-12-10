@@ -1,0 +1,12 @@
+{
+  "name": "wwwad-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "World-wide WAD: the presence and chat server, the protocol client, and what a site needs to run them.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test:server": "cd server && uv run pytest -q",
+    "test:client": "node --test client/test/client.test.cjs",
+    "test": "npm run test:server && npm run test:client"
+  }
+}

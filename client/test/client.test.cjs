@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { wwwadConnect, wwwadCleanText, wwwadCleanName, wwwadCleanColour } = require('../wwwad.js');
 const { startServer } = require('../../test/server.cjs');
 
-const PLACE = 'scenes/amagasa/place.json';
+const PLACE = require('node:path').join(__dirname, '..', '..', 'test', 'place.json');
 const START = { p: [0.6, 0, 58], yaw: 0 };
 // Clients for people who have signed in to the site (as a bot would have to), or null for someone who has not. All the signing in is done
 // first and the clients are then made together, so that a test can listen to each from its very first event.

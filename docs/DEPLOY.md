@@ -1,5 +1,15 @@
 # Deploying the three sites
 
+> **Written for the first three sites.** This guide came here on 10
+> December 2026 from the `world-wide-wad` repository, where Giles's three
+> sites (the street, the palace and the moor) are built, and it still
+> describes them: `npm run serve`, `scenes/`, `/opt/wwwad` and the
+> `gpjt.dev` addresses are that repository's and those sites'. "Decision
+> 21" and the like refer to its `docs/DESIGN.md`. Someone setting up a
+> site of their own follows the same steps with their own names and
+> addresses. It will be rewritten for any site once a site built on this
+> repository has been deployed.
+
 How the street, the palace and the moor are put on the internet as
 `amagasa.gpjt.dev`, `palazzo.gpjt.dev` and
 `hainmoor.gpjt.dev`.

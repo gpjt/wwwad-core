@@ -1,0 +1,9 @@
+node_modules/
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+
+# keys and lists of people never belong in the repo (docs/SIGN-IN-SETUP.md)
+.env
+*.env
