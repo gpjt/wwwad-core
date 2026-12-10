@@ -10,7 +10,7 @@ and the systemd unit passes `systemd-analyze verify`. One thing was
 checked by hand against a local server: sent the `Host` and `Origin` a
 browser would send through the proxies, it accepts the WebSocket; sent a
 `Host` that a proxy has rewritten, it refuses with 403. Nothing else here
-has been tried on a real machine, and the nginx files have not been run
+has been tried on a real machine, and the nginx file has not been run
 through nginx: expect to correct this document the first time through.
 
 ## The shape of it
@@ -50,17 +50,25 @@ Both the front one and the VM's:
   may do; the VM's configuration sets an hour to be safe.
 
 The front nginx also redirects `http` to `https`. The VM's is in
-`deploy/nginx-wwwad.conf` and `deploy/nginx-wwwad-proxy.conf`.
+`deploy/nginx.conf`.
 
 ## Setting up the VM, once
 
-Any current Debian or Ubuntu will do. It needs `git`, `nginx`, Node 22 or
-later (only to build the pages) and `uv` (https://docs.astral.sh/uv/).
+The VM runs Arch Linux. It needs `git`, `nginx`, Node 22 or later (only
+to build the pages) and `uv`:
+
+```
+sudo pacman -S --needed git nginx nodejs npm uv
+sudo systemctl enable --now nginx
+```
+
+(On another distribution the steps are the same, apart from the package
+names and the `user` line at the top of `deploy/nginx.conf`.)
 
 1. **A user and the code.**
 
    ```
-   sudo useradd --system --home /opt/wwwad --shell /usr/sbin/nologin wwwad
+   sudo useradd --system --home /opt/wwwad --shell /usr/bin/nologin wwwad
    sudo git clone https://github.com/gpjt/world-wide-wad.git /opt/wwwad
    sudo chown -R wwwad:wwwad /opt/wwwad
    ```
@@ -123,10 +131,13 @@ later (only to build the pages) and `uv` (https://docs.astral.sh/uv/).
 5. **nginx on the VM.**
 
    ```
-   sudo cp /opt/wwwad/deploy/nginx-wwwad-proxy.conf /etc/nginx/wwwad-proxy.conf
-   sudo cp /opt/wwwad/deploy/nginx-wwwad.conf /etc/nginx/conf.d/wwwad.conf
+   sudo cp /etc/nginx/nginx.conf /etc/nginx/nginx.conf.orig
+   sudo cp /opt/wwwad/deploy/nginx.conf /etc/nginx/nginx.conf
    sudo nginx -t && sudo systemctl reload nginx
    ```
+
+   `deploy/nginx.conf` is the whole configuration in one file: it
+   replaces the one the package installed and includes nothing else.
 
 6. **The front nginx**: three sites, each passing everything to the VM's
    port 80 with the `Host` header and the WebSocket upgrade, as above.
