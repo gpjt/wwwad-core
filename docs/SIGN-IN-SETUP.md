@@ -102,8 +102,8 @@ registered for the client. Ours is:
 ## Part 2: the deployed sites
 
 Do this when the sites have their addresses. The examples assume
-`amagasa.gilesthomas.com`, `palazzo.gilesthomas.com` and
-`hainmoor.gilesthomas.com`; use whatever they turn out to be, exactly.
+`amagasa.gpjt.dev`, `palazzo.gpjt.dev` and
+`hainmoor.gpjt.dev`; use whatever they turn out to be, exactly.
 
 1. **Make a second project**, `wwwad`, as in Part 1.
 
@@ -122,7 +122,7 @@ Do this when the sites have their addresses. The examples assume
      without the app's name or logo, and limits an unverified app to 100
      users in all. Neither matters for a dozen friends.
    - Verifying the branding is optional and can wait. It needs proof that
-     you own `gilesthomas.com` (through Google Search Console), a home page
+     you own `gpjt.dev` (through Google Search Console), a home page
      and a privacy policy page on that domain.
 
    If you would rather not publish yet, leaving it in "Testing" and
@@ -133,13 +133,13 @@ Do this when the sites have their addresses. The examples assume
    JavaScript origins, and one redirect URI for each site:
 
    ```
-   https://amagasa.gilesthomas.com/auth/google/callback
-   https://palazzo.gilesthomas.com/auth/google/callback
-   https://hainmoor.gilesthomas.com/auth/google/callback
+   https://amagasa.gpjt.dev/auth/google/callback
+   https://palazzo.gpjt.dev/auth/google/callback
+   https://hainmoor.gpjt.dev/auth/google/callback
    ```
 
    They must be `https`, and match what the browser's address bar shows:
-   no wildcard such as `*.gilesthomas.com`, no trailing slash, no port.
+   no wildcard such as `*.gpjt.dev`, no trailing slash, no port.
    One client for all three is the simple choice. A client for each site
    is also possible, and would mean a leaked secret exposes one site only.
 
@@ -159,7 +159,7 @@ Each server process reads these from its environment:
 | `WWWAD_GOOGLE_CLIENT_SECRET` | the client secret |
 | `WWWAD_SESSION_SECRET` | a random key of our own, which signs the cookie that says "this browser signed in" |
 | `WWWAD_ALLOWED_EMAILS` | the path of the file of allowed addresses |
-| `WWWAD_PUBLIC_URL` | deployed sites only: the site's own address, such as `https://amagasa.gilesthomas.com` |
+| `WWWAD_PUBLIC_URL` | deployed sites only: the site's own address, such as `https://amagasa.gpjt.dev` |
 
 All of the first four, or none. With none, the site runs and every visitor
 is a watcher. With only some, the server refuses to start and says which

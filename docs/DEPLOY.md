@@ -1,8 +1,8 @@
 # Deploying the three sites
 
 How the street, the palace and the moor are put on the internet as
-`amagasa.gilesthomas.com`, `palazzo.gilesthomas.com` and
-`hainmoor.gilesthomas.com`.
+`amagasa.gpjt.dev`, `palazzo.gpjt.dev` and
+`hainmoor.gpjt.dev`.
 
 Status: written on 10 December 2026 and **not yet carried out**. The server
 has never run behind a proxy. The files in `deploy/` have been read over
@@ -87,7 +87,7 @@ later (only to build the pages) and `uv` (https://docs.astral.sh/uv/).
 
    ```
    PORT=8765
-   WWWAD_PUBLIC_URL=https://amagasa.gilesthomas.com
+   WWWAD_PUBLIC_URL=https://amagasa.gpjt.dev
    WWWAD_GOOGLE_CLIENT_ID=...
    WWWAD_GOOGLE_CLIENT_SECRET=...
    WWWAD_SESSION_SECRET=...
@@ -95,8 +95,8 @@ later (only to build the pages) and `uv` (https://docs.astral.sh/uv/).
    ```
 
    The palace is the same with `PORT=8766` and
-   `https://palazzo.gilesthomas.com`; the moor with `PORT=8767` and
-   `https://hainmoor.gilesthomas.com`. No trailing slash on the address.
+   `https://palazzo.gpjt.dev`; the moor with `PORT=8767` and
+   `https://hainmoor.gpjt.dev`. No trailing slash on the address.
    The Google keys are the deployed sites' client from Part 2 of
    `docs/SIGN-IN-SETUP.md`, the same in all three files. Give each site a
    session secret of its own. One `allowed.txt` can serve all three.
@@ -135,9 +135,9 @@ later (only to build the pages) and `uv` (https://docs.astral.sh/uv/).
    these (Part 2 of `docs/SIGN-IN-SETUP.md`):
 
    ```
-   https://amagasa.gilesthomas.com/auth/google/callback
-   https://palazzo.gilesthomas.com/auth/google/callback
-   https://hainmoor.gilesthomas.com/auth/google/callback
+   https://amagasa.gpjt.dev/auth/google/callback
+   https://palazzo.gpjt.dev/auth/google/callback
+   https://hainmoor.gpjt.dev/auth/google/callback
    ```
 
 ## Checking it
@@ -145,9 +145,9 @@ later (only to build the pages) and `uv` (https://docs.astral.sh/uv/).
 From anywhere:
 
 ```
-curl -s -o /dev/null -D - https://amagasa.gilesthomas.com/ | head -5          # 200, text/html
-curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' https://amagasa.gilesthomas.com/ | grep -i content-encoding     # gzip
-curl -s -o /dev/null -D - https://amagasa.gilesthomas.com/auth/google/login | grep -i '^location'    # accounts.google.com, with redirect_uri=https%3A%2F%2Famagasa...
+curl -s -o /dev/null -D - https://amagasa.gpjt.dev/ | head -5          # 200, text/html
+curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' https://amagasa.gpjt.dev/ | grep -i content-encoding     # gzip
+curl -s -o /dev/null -D - https://amagasa.gpjt.dev/auth/google/login | grep -i '^location'    # accounts.google.com, with redirect_uri=https%3A%2F%2Famagasa...
 ```
 
 (These make ordinary GET requests and print the headers. `curl -I` asks
