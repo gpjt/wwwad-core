@@ -13,21 +13,32 @@ This repository holds what a site needs whatever it looks like:
   allowed emails.
 - `client/wwwad.js` the protocol client: no rendering, no dependencies,
   runs in a browser and in Node.
+- `client/wwwad-chat.js` the chat box. It needs a page and the client, and
+  no scene.
+- `client/wwwad-visitors.js` other people, apart from how they look: who
+  is here, names over them, signing in and joining in, the chat box's
+  wiring. A site gives it a camera and a function that draws the list.
+- `client/wwwad-links.js` portal links: building one, reading the one
+  that brought a visitor, and what a site does when a visitor nears a
+  portal or goes into it.
 - `test/server.cjs` starts a real server for a test, signed in against a
   stand-in for Google (`server/tests/mock_google.py`).
 - `docs/SIGN-IN-SETUP.md` getting keys from Google.
 - `docs/DEPLOY.md` and `deploy/` how the first three sites are deployed,
   as an example.
 
-Code that touches a scene (other visitors, the chat box, portal links,
-walking) is not here yet. It lives in the `world-wide-wad` repository and
-comes across as the first site built on this one asks for it.
+The walking library and the browser test tools are not here. They live
+in the `world-wide-wad` repository and come across if a site built on
+this one asks for them.
 
 ## Status
 
 Begun on 10 December 2026 by moving the server and the client here from
-`world-wide-wad`, with their history. Nothing depends on this repository
-yet, and how a site should depend on it is not settled.
+`world-wide-wad`, with their history. The chat box, visitors and portal
+links were copied here on 11 December 2026 and adapted so that they do
+not assume walking. One site depends on this repository, Nerathis, by a
+git address in its `package.json`. The three page-side files have no
+tests of their own here: they are tested through Nerathis.
 
 ## Commands
 

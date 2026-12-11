@@ -24,18 +24,28 @@ repository is for and how it is to grow.
   server's own sign-in code has no test-only path, and must not gain one.
 - `client/wwwad.js`: the protocol client. No rendering, no dependencies;
   it must keep working in Node as well as in a browser.
+- `client/wwwad-chat.js`, `client/wwwad-visitors.js` and
+  `client/wwwad-links.js`: the chat box; other people apart from how they
+  look (and signing in and joining in); portal links. Copied from
+  `world-wide-wad` on 11 December 2026 at its commit `ba9bb7c`, then
+  adapted: people are eased in all three directions, and each carries a
+  speed along the ground and a rate of rise, so that a site whose
+  visitors do not walk can use them. They need a page, and a site's own
+  function to draw people. **They have no tests here**: they are tested
+  through Nerathis's browser tests. A browser test of a plain page in
+  this repository is still to be written.
 - `test/server.cjs`: starts a server for a test, with sign-in set up
   against the stand-in. Sites' own tests use it too. `test/place.json` is
   the tests' example place (it is Amagasa Street's).
 - `docs/DEPLOY.md`, `docs/SIGN-IN-SETUP.md` and `deploy/` still describe
   the first three sites; each says so at its top.
-- Not here yet: anything that touches a scene (visitors, the chat box,
-  portal links, walking, the browser test tools). Those are copied and
-  adapted from `world-wide-wad` as the first site built on this
-  repository, Nerathis, needs them. Do not move them across ahead of
-  need: finding their right shape is the point.
-- Nothing depends on this repository yet, and how a site depends on it is
-  not settled.
+- Not here: the walking library and the browser test tools. Those are
+  copied and adapted from `world-wide-wad` only when a site built on this
+  repository needs them. Do not move them across ahead of need: finding
+  their right shape is the point.
+- Nerathis depends on this repository, by a git address pinned to a
+  commit in its `package.json`. The three walking sites in
+  `world-wide-wad` do not yet: they still have their own copies.
 
 ## Commands
 
@@ -52,7 +62,8 @@ The server needs `uv`; the client tests need Node 22 or later.
   keep the two, the server, the client and their tests in step. Other
   people's sites depend on it: raise it with Giles first.
 - **Nothing here may assume a scene.** No rendering, no three.js, nothing
-  about how one moves. A site with its own controls, or a plain page with
+  about how one moves. (`wwwad-visitors.js` is handed a camera to place
+  names by; it does not load three.js.) A site with its own controls, or a plain page with
   chat, must be able to use all of it.
 - **Keys and people's addresses never go in the repo**: Google client
   secrets, session secrets, and the lists of allowed emails. They live in
