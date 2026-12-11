@@ -32,7 +32,7 @@
 //   const net = wwwadVisitors({
 //     url: wwwadServerUrl(),                // ws(s)://.../ws, or null to be here alone
 //     camera, view: canvas,                 // a three.js camera (see below), and the element the scene is drawn in
-//     me: () => [x, y, z, yawRadians],      // where the visitor is, and the way they face
+//     me: () => [x, y, z, yawRadians, pitchRadians],   // where the visitor is, and the way they face; the pitch (up from level) may be left out
 //     draw: (list) => howManyWereDrawn,     // draw these people; called with [] when there is no one
 //     headHeight: 2.36,                     // metres from a figure's position up to where its name goes, for a figure of scale 1
 //     dress(v, n) { v.coat = ... },         // optional: add what your figure needs to a new visitor; n is a number that stays the same for one person
@@ -53,7 +53,8 @@
 //   net.joined, net.present, net.name, net.colour, net.chat, net.client, net.visitors (a Map), net.drawn
 //
 // One visitor in the list: { id, name, colour, x, y, z, yaw (radians, the way
-// their camera looks), speed (metres a second along the ground), rise (metres
+// their camera looks), pitch (radians up from level; 0 from a site that
+// does not send it), speed (metres a second along the ground), rise (metres
 // a second upward; negative going down), ph (a phase that advances as they
 // move, for a stride or a tail), bob (metres, as they step), s and tall (so
 // that not everyone is the same size: draw the figure scaled s wide and
@@ -129,7 +130,7 @@ function wwwadVisitors(o) {
     el.className = 'wwwad-tag'; el.style.setProperty('--c', colour); el.style.display = 'none'; say.className = 'wwwad-said'; nm.className = 'wwwad-name'; nm.textContent = name;
     el.append(say, nm); o.labels.appendChild(el);
     const v = { id: person.id, person, name, colour, s: 0.95 + (n * 7 % 9) / 100, tall: 0.96 + (n * 5 % 10) / 100,
-      x: person.p[0], y: person.p[1], z: person.p[2], yaw: person.yaw * Math.PI / 180, speed: 0, rise: 0, bob: 0, ph: 0, el, say, sayUntil: 0 };
+      x: person.p[0], y: person.p[1], z: person.p[2], yaw: person.yaw * Math.PI / 180, pitch: (person.pitch || 0) * Math.PI / 180, speed: 0, rise: 0, bob: 0, ph: 0, el, say, sayUntil: 0 };
     if (o.dress) o.dress(v, n);
     visitors.set(person.id, v);
   }
@@ -146,7 +147,7 @@ function wwwadVisitors(o) {
   // Called every frame while in the place: tell the server where we are, ease everyone else toward where they were last seen, and place their names.
   net.frame = (dt) => {
     if (!net.client) return;
-    if (net.present) { const m = o.me(); net.client.move([m[0], m[1], m[2]], m[3] * 180 / Math.PI); }
+    if (net.present) { const m = o.me(); net.client.move([m[0], m[1], m[2]], m[3] * 180 / Math.PI, (m[4] || 0) * 180 / Math.PI); }
     if (!visitors.size) return;
     const k = dt > 0 ? 1 - Math.exp(-dt * 10) : 1, w = o.view.clientWidth, h = o.view.clientHeight, list = [], t = now();
     o.camera.updateMatrixWorld();
@@ -155,7 +156,7 @@ function wwwadVisitors(o) {
       const to = v.person.p, dx = to[0] - v.x, dy = to[1] - v.y, dz = to[2] - v.z, d = Math.hypot(dx, dz), far = Math.hypot(d, dy) > 6;     // further than that is a jump to another place, not a move
       const e = far ? 1 : k;
       v.x += dx * e; v.z += dz * e; v.y += dy * e;
-      let turn = v.person.yaw * Math.PI / 180 - v.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); v.yaw += turn * e;
+      let turn = v.person.yaw * Math.PI / 180 - v.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); v.yaw += turn * e; v.pitch += ((v.person.pitch || 0) * Math.PI / 180 - v.pitch) * e;
       const speed = far || dt <= 0 ? 0 : Math.min(6, d * k / dt), rise = far || dt <= 0 ? 0 : Math.max(-8, Math.min(8, dy * k / dt));
       v.speed += (speed - v.speed) * e; v.rise += (rise - v.rise) * e;     // smoothed again, since positions arrive in steps
       v.ph += Math.hypot(speed, rise) * dt * 3.4; v.bob = Math.abs(Math.sin(v.ph)) * 0.02 * Math.min(1, speed / 1.2);
@@ -193,7 +194,7 @@ function wwwadVisitors(o) {
     net.name = typedName() || 'Guest ' + (100 + Math.floor(Math.random() * 900));
     remember('wwwad.name', typedName()); remember('wwwad.colour', net.colour);
     const m = o.me();
-    net.client.enter({ name: net.name, colour: net.colour }, { p: [+m[0].toFixed(2), +m[1].toFixed(2), +m[2].toFixed(2)], yaw: +(m[3] * 180 / Math.PI).toFixed(1) });
+    net.client.enter({ name: net.name, colour: net.colour }, { p: [+m[0].toFixed(2), +m[1].toFixed(2), +m[2].toFixed(2)], yaw: +(m[3] * 180 / Math.PI).toFixed(1), pitch: +((m[4] || 0) * 180 / Math.PI).toFixed(1) });
   };
   net.leave = () => {
     if (!net.client || !net.wantIn) return;

@@ -101,12 +101,12 @@ def test_check_appearance_refuses_big_or_wrong_values():
 
 
 def test_check_hello():
-    message = {"type": "hello", "v": 1, "appearance": {"name": "Mika"}, "at": {"p": [1, 0, 2], "yaw": 90}}
-    assert protocol.check_hello(message) == ({"name": "Mika"}, [1.0, 0.0, 2.0], 90.0)
+    message = {"type": "hello", "v": 1, "appearance": {"name": "Mika"}, "at": {"p": [1, 0, 2], "yaw": 90, "pitch": -20}}
+    assert protocol.check_hello(message) == ({"name": "Mika"}, [1.0, 0.0, 2.0], 90.0, -20.0)
 
 
 def test_check_hello_without_a_position():
-    assert protocol.check_hello({"type": "hello", "v": 1}) == ({"name": protocol.DEFAULT_NAME}, None, 0.0)
+    assert protocol.check_hello({"type": "hello", "v": 1}) == ({"name": protocol.DEFAULT_NAME}, None, 0.0, 0.0)
 
 
 @pytest.mark.parametrize("version", [None, 0, 2, "1"])

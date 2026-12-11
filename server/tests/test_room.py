@@ -90,7 +90,7 @@ def h():
 def test_first_visitor_is_welcomed_to_an_empty_room(h):
     h.hello("a", "Ada", [1, 0, 2])
     [welcome] = h.received("a")
-    assert welcome == {"type": "welcome", "v": 1, "you": 1, "p": [1.0, 0.0, 2.0], "yaw": 0.0, "people": [],
+    assert welcome == {"type": "welcome", "v": 1, "you": 1, "p": [1.0, 0.0, 2.0], "yaw": 0.0, "pitch": 0.0, "people": [],
                        "watchers": 0}
 
 
@@ -101,10 +101,10 @@ def test_second_visitor_sees_the_first_and_the_first_is_told(h):
 
     [welcome] = h.received("b")
     assert welcome["you"] == 2
-    assert welcome["people"] == [{"id": 1, "appearance": {"name": "Ada", "colour": "#2ee6ff"}, "p": [1.0, 0.0, 2.0], "yaw": 0.0}]
+    assert welcome["people"] == [{"id": 1, "appearance": {"name": "Ada", "colour": "#2ee6ff"}, "p": [1.0, 0.0, 2.0], "yaw": 0.0, "pitch": 0.0}]
 
     [join] = h.received("a")
-    assert join == {"type": "join", "id": 2, "appearance": {"name": "Ben", "colour": "#2ee6ff"}, "p": [3.0, 0.0, 4.0], "yaw": 0.0}
+    assert join == {"type": "join", "id": 2, "appearance": {"name": "Ben", "colour": "#2ee6ff"}, "p": [3.0, 0.0, 4.0], "yaw": 0.0, "pitch": 0.0}
 
 
 def test_hello_without_a_position_arrives_at_the_default_point(h):
@@ -141,7 +141,7 @@ def test_a_watcher_sees_people_arrive_move_and_leave(h):
     assert join["type"] == "join" and join["appearance"]["name"].startswith("Denizen ")
     h.clock.advance(1)
     h.send("a", {"type": "move", "p": [0, 0, 1], "yaw": 90})
-    assert h.received("w") == [{"type": "move", "id": 1, "p": [0.0, 0.0, 1.0], "yaw": 90.0}]
+    assert h.received("w") == [{"type": "move", "id": 1, "p": [0.0, 0.0, 1.0], "yaw": 90.0, "pitch": 0.0}]
     h.room.disconnect("a")
     assert h.received("w") == [{"type": "leave", "id": 1}]
 
@@ -249,7 +249,7 @@ def test_moves_are_relayed_to_others_but_not_echoed(h):
     h.received("a"), h.received("b")
     h.clock.advance(0.1)
     h.send("a", {"type": "move", "p": [0.3, 0, 0.2], "yaw": 450})
-    assert h.received("b") == [{"type": "move", "id": 1, "p": [0.3, 0.0, 0.2], "yaw": 90.0}]
+    assert h.received("b") == [{"type": "move", "id": 1, "p": [0.3, 0.0, 0.2], "yaw": 90.0, "pitch": 0.0}]
     assert h.received("a") == []
 
 
@@ -397,3 +397,19 @@ def test_the_room_fills_up(h, monkeypatch):
     h.hello("c", "Cy")
     assert h.last_error("c") == "full"
     assert h.room.count_present() == 2
+
+
+def test_pitch_is_passed_on_and_held_within_straight_up_and_down(h):
+    h.hello("a", "Ada", p=[0, 0, 0])
+    h.hello("b", "Ben", p=[2, 0, 0])
+    h.received("a"), h.received("b")
+    h.clock.advance(1)
+    h.send("a", {"type": "move", "p": [0.1, 0, 0.1], "yaw": 0, "pitch": 35.5})
+    assert h.received("b") == [{"type": "move", "id": 1, "p": [0.1, 0.0, 0.1], "yaw": 0.0, "pitch": 35.5}]
+    h.clock.advance(1)
+    h.send("a", {"type": "move", "p": [0.2, 0, 0.1], "yaw": 0, "pitch": -400})
+    assert h.received("b")[0]["pitch"] == -90.0
+    h.clock.advance(1)
+    h.send("a", {"type": "move", "p": [0.3, 0, 0.1], "yaw": 0, "pitch": "up"})
+    assert h.received("a")[0]["code"] == "bad_message"
+    assert h.received("b") == []

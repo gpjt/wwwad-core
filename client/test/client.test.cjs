@@ -198,7 +198,7 @@ test('malformed and hostile messages from a server are ignored', async (t) => {
   assert.deepEqual(net.people[0].p, [0, 0, 0]);
 
   say({ type: 'join', id: 5, appearance: 'not an object', p: [1, 2, 3], yaw: 'north' });
-  assert.deepEqual(net.people[1], { id: 5, appearance: {}, p: [1, 2, 3], yaw: 0 });
+  assert.deepEqual(net.people[1], { id: 5, appearance: {}, p: [1, 2, 3], yaw: 0, pitch: 0 });
 });
 
 test('names, chat and colours from a server are cleaned before a page shows them', () => {

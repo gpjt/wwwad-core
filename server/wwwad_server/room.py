@@ -75,6 +75,7 @@ class Connection:
         self.disguise = None  # the appearance watchers are shown in place of the real one
         self.p = None
         self.yaw = 0.0
+        self.pitch = 0.0
         self.moved_at = now
         self.errors = 0
         self.moves = Allowance(MOVES_PER_SECOND, MOVE_BURST, now)
@@ -85,11 +86,11 @@ class Connection:
         return self.id is not None
 
     def as_person(self):
-        return {"id": self.id, "appearance": self.appearance, "p": self.p, "yaw": self.yaw}
+        return {"id": self.id, "appearance": self.appearance, "p": self.p, "yaw": self.yaw, "pitch": self.pitch}
 
     def as_watched(self):
         """This person as a watcher is told of them: no name, and not their own colour."""
-        return {"id": self.id, "appearance": self.disguise, "p": self.p, "yaw": self.yaw}
+        return {"id": self.id, "appearance": self.disguise, "p": self.p, "yaw": self.yaw, "pitch": self.pitch}
 
 
 class Room:
@@ -153,12 +154,12 @@ class Room:
             raise ProtocolError("already_here", "hello was already sent on this connection")
         if state.account is None:
             raise ProtocolError("not_signed_in", "sign in first")
-        appearance, p, yaw = protocol.check_hello(message)
+        appearance, p, yaw, pitch = protocol.check_hello(message)
         if len(self._present()) >= MAX_PEOPLE:
             raise ProtocolError("full", "this place is full")
         if p is None or not self.place.contains(p):
             arrival = self.place.default_arrival
-            p, yaw = list(arrival.p), arrival.yaw
+            p, yaw, pitch = list(arrival.p), arrival.yaw, 0.0
 
         others = [other.as_person() for other in self._connections.values() if other.present]
         state.disguise = self._new_disguise()
@@ -166,11 +167,12 @@ class Room:
         state.appearance = appearance
         state.p = p
         state.yaw = yaw
+        state.pitch = pitch
         state.moved_at = self._clock()
         log.info("%s: %s (id %s) arrived", self.place.name, appearance["name"], state.id)
 
         self._send([connection], {"type": "welcome", "v": protocol.VERSION, "you": state.id,
-                                  "p": p, "yaw": yaw, "people": others,
+                                  "p": p, "yaw": yaw, "pitch": pitch, "people": others,
                                   "watchers": self.count_watchers()})
         self._send(self._present(except_for=connection), {"type": "join", **state.as_person()})
         self._send(self._watchers(), {"type": "join", **state.as_watched()})
@@ -182,7 +184,7 @@ class Room:
         now = self._clock()
         if not state.moves.take(now):
             return  # too many moves: drop this one; the next one carries a newer position anyway
-        p, yaw = protocol.check_move(message)
+        p, yaw, pitch = protocol.check_move(message)
         if not self.place.contains(p):
             raise ProtocolError("out_of_bounds", "that position is outside this place")
 
@@ -196,8 +198,9 @@ class Room:
 
         state.p = p
         state.yaw = yaw
+        state.pitch = pitch
         state.moved_at = now
-        self._send(self._everyone(except_for=connection), {"type": "move", "id": state.id, "p": p, "yaw": yaw})
+        self._send(self._everyone(except_for=connection), {"type": "move", "id": state.id, "p": p, "yaw": yaw, "pitch": pitch})
 
     def _on_say(self, connection, state, message):
         self._must_be_present(state)

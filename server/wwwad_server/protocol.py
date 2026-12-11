@@ -6,8 +6,8 @@ came out of ``json.loads`` and either returns cleaned values or raises
 
 Client to server:
     {"type": "hello", "v": 1, "appearance": {"name": ..., "colour": ...},
-                      "at": {"p": [x, y, z], "yaw": degrees}}
-    {"type": "move",  "p": [x, y, z], "yaw": degrees}
+                      "at": {"p": [x, y, z], "yaw": degrees, "pitch": degrees}}
+    {"type": "move",  "p": [x, y, z], "yaw": degrees, "pitch": degrees}
     {"type": "say",   "text": "..."}
 
 Server to client:
@@ -16,13 +16,17 @@ Server to client:
                          "account": {"name": first name} if signed in, else null}
     {"type": "welcome", "v": 1, "you": id, "people": [person, ...], "watchers": count}
     {"type": "watchers", "n": count}
-    {"type": "join",  "id": ..., "appearance": ..., "p": ..., "yaw": ...}
-    {"type": "move",  "id": ..., "p": ..., "yaw": ...}
+    {"type": "join",  "id": ..., "appearance": ..., "p": ..., "yaw": ..., "pitch": ...}
+    {"type": "move",  "id": ..., "p": ..., "yaw": ..., "pitch": ...}
     {"type": "say",   "id": ..., "text": ..., "t": milliseconds since 1970}
     {"type": "leave", "id": ...}
     {"type": "error", "code": ..., "message": ...}
 
-Positions are in metres, the feet of the visitor, +Y up. Yaw is in degrees.
+Positions are in metres, +Y up: the feet of a visitor on foot, or whatever
+point of them a site whose visitors do not walk has chosen. Yaw is in
+degrees. Pitch is how far up (positive) or down they look, in degrees from
+level, -90 to 90. A client may leave pitch out, which means level; the
+server always sends it. A site whose figures only stand upright ignores it.
 
 Watchers and denizens. A connection that has not said hello is a watcher.
 It is sent "watching" as soon as it connects, and after that every join,
@@ -130,6 +134,13 @@ def check_yaw(value):
     return round((float(value) + 180.0) % 360.0 - 180.0, 2)
 
 
+def check_pitch(value):
+    """Return how far up or down someone looks, in degrees, held within -90 to 90."""
+    if not _is_number(value):
+        raise ProtocolError("bad_message", "pitch must be a number of degrees")
+    return round(max(-90.0, min(90.0, float(value))), 2)
+
+
 def check_appearance(value):
     """Return the appearance a visitor asked for, made safe to pass on.
 
@@ -158,7 +169,7 @@ def check_appearance(value):
 
 
 def check_hello(message):
-    """Return ``(appearance, position or None, yaw)`` from a hello message.
+    """Return ``(appearance, position or None, yaw, pitch)`` from a hello message.
 
     The position is None if the client did not say where it is; the room
     then puts the visitor at the place's default arrival point.
@@ -168,15 +179,15 @@ def check_hello(message):
     appearance = check_appearance(message.get("appearance"))
     at = message.get("at")
     if at is None:
-        return appearance, None, 0.0
+        return appearance, None, 0.0, 0.0
     if not isinstance(at, dict):
         raise ProtocolError("bad_message", "at must be an object with p and yaw")
-    return appearance, check_position(at.get("p")), check_yaw(at.get("yaw", 0))
+    return appearance, check_position(at.get("p")), check_yaw(at.get("yaw", 0)), check_pitch(at.get("pitch", 0))
 
 
 def check_move(message):
-    """Return ``(position, yaw)`` from a move message."""
-    return check_position(message.get("p")), check_yaw(message.get("yaw", 0))
+    """Return ``(position, yaw, pitch)`` from a move message."""
+    return check_position(message.get("p")), check_yaw(message.get("yaw", 0)), check_pitch(message.get("pitch", 0))
 
 
 def check_say(message):

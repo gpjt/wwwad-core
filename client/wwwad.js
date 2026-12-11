@@ -5,16 +5,16 @@
 //
 //   const net = wwwadConnect({ url: 'wss://example.org/ws' });
 //   net.on('status', ({ state }) => ...);   // 'connecting' | 'open' (a watcher) | 'present' (a denizen) | 'closed'
-//   net.on('join',  (person) => ...);       // someone is here: { id, appearance: { name, colour }, p: [x, y, z], yaw }
-//   net.on('move',  (person) => ...);       // the same object, with p and yaw updated
+//   net.on('join',  (person) => ...);       // someone is here: { id, appearance: { name, colour }, p: [x, y, z], yaw, pitch }
+//   net.on('move',  (person) => ...);       // the same object, with p, yaw and pitch updated
 //   net.on('leave', (person) => ...);
 //   net.on('say',   ({ person, text, t, mine }) => ...);
 //   net.on('error', ({ code, message }) => ...);
 //   net.on('watchers', ({ n }) => ...);     // how many are watching, told only to those who are present
 //   net.on('watching', ({ people, account, signIn }) => ...);   // connected, as a watcher: see below
 //
-//   net.enter({ name, colour }, { p: [x, y, z], yaw });   // become visible; safe to call before the socket is open
-//   net.move([x, y, z], yaw);                             // call as often as you like; at most ten a second are sent
+//   net.enter({ name, colour }, { p: [x, y, z], yaw, pitch });   // become visible; safe to call before the socket is open. pitch may be left out
+//   net.move([x, y, z], yaw, pitch);                      // call as often as you like; at most ten a second are sent. pitch (degrees up from level) may be left out
 //   net.say('hello');
 //   net.leave();                                          // stop being visible but keep watching for the server
 //   net.close();                                          // finished for good
@@ -84,7 +84,7 @@ function wwwadConnect(options) {
   function asPerson(m) {                                   // a person as the server describes them, or null if it makes no sense
     if (!m || !isId(m.id) || !isPosition(m.p)) return null;
     const a = m.appearance && typeof m.appearance === 'object' ? m.appearance : {};
-    return { id: m.id, appearance: a, p: m.p.slice(), yaw: isNumber(m.yaw) ? m.yaw : 0 };
+    return { id: m.id, appearance: a, p: m.p.slice(), yaw: isNumber(m.yaw) ? m.yaw : 0, pitch: isNumber(m.pitch) ? m.pitch : 0 };      // a server that knows nothing of pitch sends none: level
   }
 
   function forgetEveryone() {
@@ -106,7 +106,7 @@ function wwwadConnect(options) {
       you = m.you; me = { id: you, appearance: wanted ? wanted.appearance : {} };
       for (const each of Array.isArray(m.people) ? m.people : []) { const person = asPerson(each); if (person && person.id !== you) people.set(person.id, person); }
       setState('present');
-      emit('welcome', { you, p: isPosition(m.p) ? m.p : null, yaw: isNumber(m.yaw) ? m.yaw : 0, people: [...people.values()] });
+      emit('welcome', { you, p: isPosition(m.p) ? m.p : null, yaw: isNumber(m.yaw) ? m.yaw : 0, pitch: isNumber(m.pitch) ? m.pitch : 0, people: [...people.values()] });
       for (const person of people.values()) emit('join', person);
       if (isNumber(m.watchers)) { watchers = m.watchers; emit('watchers', { n: watchers }); }
     } else if (m.type === 'watching') {                    // who is here, as a watcher is shown them
@@ -124,7 +124,7 @@ function wwwadConnect(options) {
       if (person && person.id !== you && !people.has(person.id)) { people.set(person.id, person); emit('join', person); }
     } else if (m.type === 'move') {
       const person = people.get(m.id);
-      if (person && isPosition(m.p)) { person.p = m.p.slice(); if (isNumber(m.yaw)) person.yaw = m.yaw; emit('move', person); }
+      if (person && isPosition(m.p)) { person.p = m.p.slice(); if (isNumber(m.yaw)) person.yaw = m.yaw; if (isNumber(m.pitch)) person.pitch = m.pitch; emit('move', person); }
     } else if (m.type === 'say') {
       const person = m.id === you ? me : people.get(m.id);
       if (person && typeof m.text === 'string') emit('say', { person, text: m.text, t: isNumber(m.t) ? m.t : Date.now(), mine: m.id === you });
@@ -167,9 +167,9 @@ function wwwadConnect(options) {
 
   sendTimer = setInterval(() => {
     if (you === null || !latest) return;
-    if (sent && Math.abs(latest.p[0] - sent.p[0]) < 0.01 && Math.abs(latest.p[1] - sent.p[1]) < 0.01 && Math.abs(latest.p[2] - sent.p[2]) < 0.01 && Math.abs(latest.yaw - sent.yaw) < 0.5) return;
+    if (sent && Math.abs(latest.p[0] - sent.p[0]) < 0.01 && Math.abs(latest.p[1] - sent.p[1]) < 0.01 && Math.abs(latest.p[2] - sent.p[2]) < 0.01 && Math.abs(latest.yaw - sent.yaw) < 0.5 && Math.abs((latest.pitch || 0) - (sent.pitch || 0)) < 0.5) return;
     sent = latest;
-    send({ type: 'move', p: sent.p, yaw: sent.yaw });
+    send({ type: 'move', p: sent.p, yaw: sent.yaw, pitch: sent.pitch || 0 });
   }, sendEveryMs);
   if (sendTimer && sendTimer.unref) sendTimer.unref();     // in Node, do not keep the process alive for this
 
@@ -190,7 +190,7 @@ function wwwadConnect(options) {
       else if (socket && socket.readyState === 1) hello();
       else if (!socket) { failures = 0; open(); }
     },
-    move(p, yaw) { latest = { p: [+p[0].toFixed(2), +p[1].toFixed(2), +p[2].toFixed(2)], yaw: +yaw.toFixed(1) }; },
+    move(p, yaw, pitch) { latest = { p: [+p[0].toFixed(2), +p[1].toFixed(2), +p[2].toFixed(2)], yaw: +yaw.toFixed(1), pitch: +(pitch || 0).toFixed(1) }; },
     say(text) { if (you !== null) send({ type: 'say', text: String(text) }); return you !== null; },
     leave() {
       wanted = null; latest = null;

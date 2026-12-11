@@ -21,7 +21,14 @@ moor").
 - Units are metres. +Y is up. Eye height is about 1.66 m.
 - A position is `[x, y, z]` of the feet, plus `yaw` in degrees. Yaw 0 looks
   along −Z and positive yaw turns left, seen from above (the three.js
-  camera convention).
+  camera convention). A site whose visitors do not walk chooses its own
+  point: Nerathis sends the middle of the swimmer's body.
+- `pitch` is how far up (positive) or down a visitor looks, in degrees
+  from level, held within −90 to 90. Added on 11 December 2026 for
+  Nerathis, whose dolphins point where their visitors look. A client may
+  leave it out, which means level; core's server always sends it; a site
+  whose figures stand upright ignores it. A server from before that date
+  sends none, and core's client reads that as level.
 - A site publishes its **arrival points**: named spots where a visitor may
   appear. One is the default. They live in a small JSON file, the place
   file, which the server reads (`test/place.json` here is the street's,
@@ -58,8 +65,8 @@ Client to server:
 
 | type    | fields                                         | notes |
 |---------|------------------------------------------------|-------|
-| `hello` | `v`, `appearance {name, colour}`, `at {p, yaw}` | sent once, when the visitor walks in |
-| `move`  | `p [x,y,z]`, `yaw`                             | at most about 10 per second, only when changed |
+| `hello` | `v`, `appearance {name, colour}`, `at {p, yaw, pitch}` | sent once, when the visitor walks in |
+| `move`  | `p [x,y,z]`, `yaw`, `pitch`                    | at most about 10 per second, only when changed |
 | `say`   | `text`                                         | length-capped, rate-limited |
 
 Server to client:
@@ -67,10 +74,10 @@ Server to client:
 | type      | fields                                    | notes |
 |-----------|-------------------------------------------|-------|
 | `watching`| `v`, `people [...]`, `sign_in`, `account` | on connecting: who is here, as a watcher is shown them; whether the site has sign-in; and `{name}` if this browser has signed in, else null |
-| `welcome` | `v`, `you` (id), `p`, `yaw`, `people [...]`, `watchers` | the current room, and where the server put you |
+| `welcome` | `v`, `you` (id), `p`, `yaw`, `pitch`, `people [...]`, `watchers` | the current room, and where the server put you |
 | `watchers`| `n`                                       | how many are watching; only to denizens |
-| `join`    | `id`, `appearance`, `p`, `yaw`            | |
-| `move`    | `id`, `p`, `yaw`                          | not sent back to the mover |
+| `join`    | `id`, `appearance`, `p`, `yaw`, `pitch`   | |
+| `move`    | `id`, `p`, `yaw`, `pitch`                 | not sent back to the mover |
 | `say`     | `id`, `text`, `t`                         | sent to everyone, the speaker included |
 | `leave`   | `id`                                      | |
 | `error`   | `code`, `message`                         | only to the sender |
