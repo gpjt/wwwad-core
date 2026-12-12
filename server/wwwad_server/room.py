@@ -8,7 +8,6 @@ writes to WebSockets. A connection can be any hashable object.
 
 import itertools
 import logging
-import math
 import random
 import time
 
@@ -188,13 +187,14 @@ class Room:
         if not self.place.contains(p):
             raise ProtocolError("out_of_bounds", "that position is outside this place")
 
-        # Refuse a jump that is faster than anyone can run, unless it lands on
+        # Refuse a jump that is faster than anyone can go, unless it lands on
         # an arrival point, which is what a site's "go to a place" menu does.
-        # Height is left out: stairs and drops are the site's business.
-        distance = math.hypot(p[0] - state.p[0], p[2] - state.p[2])
+        # Whether height is part of the distance is the place's choice: on
+        # foot it is left out, since stairs and drops are the site's business.
+        distance = self.place.distance(state.p, p)
         allowed = self.place.max_speed * SPEED_SLACK * (now - state.moved_at) + DISTANCE_SLACK
         if distance > allowed and not self.place.near_arrival(p):
-            raise ProtocolError("too_fast", "that is further than you could have walked")
+            raise ProtocolError("too_fast", "that is further than you could have gone")
 
         state.p = p
         state.yaw = yaw

@@ -204,6 +204,7 @@ test('malformed and hostile messages from a server are ignored', async (t) => {
 test('names, chat and colours from a server are cleaned before a page shows them', () => {
   assert.equal(wwwadCleanText('  two\nlines\tand   gaps ', 280), 'two lines and gaps');
   assert.equal(wwwadCleanText('a\u0000b\u200bc\u202ed\u2066e', 280), 'abcde', 'control, invisible and direction-reversing characters go');
+  assert.equal(wwwadCleanText('evil\u0007\n\u200b  name \u202e x', 280), 'evil name x', 'taking a character out leaves no doubled space, as on the server');
   assert.equal(wwwadCleanText('<b>kept as text</b> & so on', 280), '<b>kept as text</b> & so on', 'markup is not removed: it is shown as text');
   assert.equal(wwwadCleanText('x'.repeat(500), 280).length, 280);
   for (const notText of [undefined, null, 7, {}, ['a']]) assert.equal(wwwadCleanText(notText, 280), '');

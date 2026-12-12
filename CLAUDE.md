@@ -31,9 +31,18 @@ repository is for and how it is to grow.
   adapted: people are eased in all three directions, and each carries a
   speed along the ground and a rate of rise, so that a site whose
   visitors do not walk can use them. They need a page, and a site's own
-  function to draw people. **They have no tests here**: they are tested
-  through Nerathis's browser tests. A browser test of a plain page in
-  this repository is still to be written.
+  function to draw people.
+- `test/page/`: the Plain, the least a site can be: a flat square seen
+  from above on a 2D canvas, visitors as discs, one portal. It is what
+  the three page-side files are tested against (`test/page.test.cjs`),
+  and the shortest example of a site using them. `build.cjs` joins it
+  into one page, as a site's build does. Keep it plain: it is not a
+  scene, and nothing in it should need three.js.
+- `test/page.test.cjs`: the page-side files in a headless browser. Alone
+  with no server; against a hostile server played by the test (markup in
+  names and chat, bad colours, nonsense messages); and against the real
+  server twice over, so that there is a portal to go through. Sites still
+  test their own use of this code in their own repositories.
 - `test/server.cjs`: starts a server for a test, with sign-in set up
   against the stand-in. Sites' own tests use it too. `test/place.json` is
   the tests' example place (it is Amagasa Street's).
@@ -50,10 +59,15 @@ repository is for and how it is to grow.
 ## Commands
 
 ```
-npm test              # test:server (pytest), then test:client (the client against the real server, in Node)
+npm install
+npx playwright install chromium     # once, for test:page; or set CHROME_PATH
+npm test              # test:server (pytest), test:client (the client against the real server, in Node), test:page (the page-side files in a browser); half a minute
+npm run plain         # build the Plain and serve it on http://127.0.0.1:8769/ (no sign-in: everyone watches)
 ```
 
-The server needs `uv`; the client tests need Node 22 or later.
+The server needs `uv`; the client tests need Node 22 or later. Playwright
+is a development dependency only: a site that depends on this repository
+does not get it.
 
 ## Rules for working here
 

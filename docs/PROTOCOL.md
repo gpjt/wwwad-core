@@ -19,10 +19,11 @@ moor").
 ## Conventions
 
 - Units are metres. +Y is up. Eye height is about 1.66 m.
-- A position is `[x, y, z]` of the feet, plus `yaw` in degrees. Yaw 0 looks
-  along −Z and positive yaw turns left, seen from above (the three.js
-  camera convention). A site whose visitors do not walk chooses its own
-  point: Nerathis sends the middle of the swimmer's body.
+- A position is `[x, y, z]`, plus `yaw` in degrees. For a visitor on foot
+  it is where their feet are. A site whose visitors do not walk chooses
+  its own point: Nerathis sends the middle of the swimmer's body. Yaw 0
+  looks along −Z and positive yaw turns left, seen from above (the
+  three.js camera convention).
 - `pitch` is how far up (positive) or down a visitor looks, in degrees
   from level, held within −90 to 90. Added on 11 December 2026 for
   Nerathis, whose dolphins point where their visitors look. A client may
@@ -33,7 +34,9 @@ moor").
   appear. One is the default. They live in a small JSON file, the place
   file, which the server reads (`test/place.json` here is the street's,
   kept as the tests' example). If the site has a menu of places, it must
-  list the same spots.
+  list the same spots. The place file also gives the box the place fits
+  in, the fastest a visitor can go, and optionally `"height_counts": true`
+  (see "Positions" below).
 - A portal link carries what it needs in the URL fragment, which never
   reaches a server:
   `https://palazzo.example/#arrive=quay&from=amagasa.example&name=Ada&colour=%23ff2e88`
@@ -113,8 +116,15 @@ How it behaves:
   jump faster than one and a half times the place's running speed, with
   2 m of slack for messages that arrive bunched, *unless it lands within
   1.5 m of an arrival point*. That exception exists because a site's
-  "go to a place" menu is a legitimate jump. Height is not checked, and
-  walls are not known to the server.
+  "go to a place" menu is a legitimate jump. Walls are not known to the
+  server. How far a move is, is measured along the ground only, unless
+  the place file says `"height_counts": true`, and then in all three
+  directions. On foot, height is left out because stairs, lifts and drops
+  are the site's business and a fall is faster than anyone runs. A place
+  whose visitors go up and down as freely as along (Nerathis) turns it
+  on; without it, a visitor there could go from the seabed to the surface
+  in one message. Added on 12 December 2026. It changes what one server
+  refuses and nothing on the wire.
 - Rate limits per connection: moves above 20 a second are dropped silently;
   chat allows five messages at once and then one every two seconds. A
   connection that draws 30 errors is closed. A place holds 50 people.

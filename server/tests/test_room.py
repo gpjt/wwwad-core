@@ -4,6 +4,7 @@ Connections here are just strings. FakeClock stands in for time, so the
 tests can say "half a second later" without waiting.
 """
 
+import dataclasses
 import json
 
 import pytest
@@ -41,10 +42,10 @@ class FakeClock:
 class Harness:
     """A room, plus a record of everything it sent to each connection."""
 
-    def __init__(self):
+    def __init__(self, place=PLACE):
         self.clock = FakeClock()
         self.sent = {}
-        self.room = Room(PLACE, self._send, clock=self.clock, wall_clock=lambda: 1_700_000_000.0,
+        self.room = Room(place, self._send, clock=self.clock, wall_clock=lambda: 1_700_000_000.0,
                          dice=random.Random(1))
 
     def _send(self, connections, message):
@@ -306,6 +307,37 @@ def test_after_a_refused_jump_the_visitor_is_believed_again_once_enough_time_has
     assert h.last_error("a") == "too_fast"
     h.clock.advance(10)  # long enough to have walked there
     h.send("a", {"type": "move", "p": [30, 0, 0], "yaw": 0})
+    assert h.last_error("a") is None
+
+
+def test_on_foot_height_is_not_part_of_how_far_a_move_is(h):
+    h.hello("a", "Ada")
+    h.clock.advance(0.1)
+    h.send("a", {"type": "move", "p": [0.3, 30, 0], "yaw": 0})  # a lift, a fall: the site's business
+    assert h.last_error("a") is None
+
+
+def test_where_height_counts_a_leap_upward_is_refused_like_any_other():
+    h = Harness(dataclasses.replace(PLACE, height_counts=True))
+    h.hello("a", "Ada")
+    h.hello("b", "Ben")
+    h.received("b")
+    h.clock.advance(0.1)
+    h.send("a", {"type": "move", "p": [0.3, 30, 0], "yaw": 0})
+    assert h.last_error("a") == "too_fast"
+    assert h.received("b", "move") == []
+    # Rising at an ordinary speed is fine: 0.5 m in a tenth of a second, as along the ground.
+    for step in range(1, 20):
+        h.clock.advance(0.1)
+        h.send("a", {"type": "move", "p": [0, step * 0.5, 0], "yaw": 0})
+    assert h.last_error("a") is None
+    # And a slanting move is measured along the slant: 6 m along and 8 m up is 10 m, too far for one second.
+    h.clock.advance(1.0)
+    h.send("a", {"type": "move", "p": [6, 17.5, 0], "yaw": 0})
+    assert h.last_error("a") == "too_fast"
+    # The menu's jump to an arrival point is still allowed.
+    h.clock.advance(0.1)
+    h.send("a", {"type": "move", "p": [0.2, 0, 89.5], "yaw": 180})
     assert h.last_error("a") is None
 
 

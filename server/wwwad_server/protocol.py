@@ -28,6 +28,11 @@ degrees. Pitch is how far up (positive) or down they look, in degrees from
 level, -90 to 90. A client may leave pitch out, which means level; the
 server always sends it. A site whose figures only stand upright ignores it.
 
+A move is refused ("too_fast") if it is further than anyone could have gone
+in the time, unless it lands on an arrival point. The distance is measured
+along the ground, or in all three directions if the place file says
+"height_counts": true (place.py).
+
 Watchers and denizens. A connection that has not said hello is a watcher.
 It is sent "watching" as soon as it connects, and after that every join,
 move, leave and say, so that its page can show the place with people in

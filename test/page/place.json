@@ -1,0 +1,9 @@
+{
+  "name": "The Plain",
+  "bounds": {"min": [-20, -5, -20], "max": [20, 25, 20]},
+  "max_speed": 5,
+  "arrivals": [
+    {"name": "Middle", "p": [0, 0, 0], "yaw": 0},
+    {"name": "Far side", "p": [12, 0, -8], "yaw": 90}
+  ]
+}

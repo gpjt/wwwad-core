@@ -23,6 +23,10 @@ This repository holds what a site needs whatever it looks like:
   portal or goes into it.
 - `test/server.cjs` starts a real server for a test, signed in against a
   stand-in for Google (`server/tests/mock_google.py`).
+- `test/page/` the Plain: the least a site can be, a flat square drawn on
+  a 2D canvas with visitors as discs and one portal. The page-side files
+  are tested against it (`test/page.test.cjs`), and `plain.js` in it is
+  the shortest example of a site that uses them.
 - `docs/SIGN-IN-SETUP.md` getting keys from Google.
 - `docs/DEPLOY.md` and `deploy/` how the first three sites are deployed,
   as an example.
@@ -37,20 +41,25 @@ Begun on 10 December 2026 by moving the server and the client here from
 `world-wide-wad`, with their history. The chat box, visitors and portal
 links were copied here on 11 December 2026 and adapted so that they do
 not assume walking. One site depends on this repository, Nerathis, by a
-git address in its `package.json`. The three page-side files have no
-tests of their own here: they are tested through Nerathis.
+git address in its `package.json`. Since 12 December 2026 the three
+page-side files have a browser test of their own here, and a place file
+may say that height counts when the server judges how far a move is.
 
 ## Commands
 
 ```
-npm test              # the server's tests (pytest), then the client against a real server (Node)
+npm install
+npx playwright install chromium     # once, for test:page; or set CHROME_PATH
+npm test              # the server's tests (pytest), the client against a real server (Node), the page-side files in a browser
 npm run test:server
 npm run test:client
+npm run test:page
+npm run plain         # the Plain, on http://127.0.0.1:8769/
 ```
 
 The server needs `uv` (https://docs.astral.sh/uv/), which fetches the
-rest. The client tests need Node 22 or later. There is nothing to install
-with npm.
+rest. The client tests need Node 22 or later. `npm install` fetches
+Playwright, for `test:page` only.
 
 To run a server by hand:
 

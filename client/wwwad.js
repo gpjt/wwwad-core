@@ -19,7 +19,8 @@
 //   net.leave();                                          // stop being visible but keep watching for the server
 //   net.close();                                          // finished for good
 //
-// Positions are the feet, in metres, +Y up. Yaw is in degrees.
+// Positions are in metres, +Y up: the feet of a visitor on foot, or whatever point of them a site whose visitors do not walk
+// has chosen. Yaw is in degrees.
 //
 // The socket is opened straight away, before enter(). Until enter() the
 // visitor is a watcher: the server tells them where people are, so the same
@@ -50,8 +51,10 @@ const WWWAD_PROTOCOL = 1;
 const WWWAD_NAME_LENGTH = 24, WWWAD_SAY_LENGTH = 280;       // the same limits as the server's
 
 // One line of ordinary characters: no control characters, no invisible ones, none that reverse the direction of the text around them.
+// White space becomes spaces first (a line break is in the range removed next, and words either side of one must not be joined);
+// runs of spaces are closed up last, since taking a character out can leave a space on each side of where it was.
 function wwwadCleanText(text, maxLength) {
-  return (typeof text === 'string' ? text : '').replace(/\s+/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, maxLength).trim();
+  return (typeof text === 'string' ? text : '').replace(/\s/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/ +/g, ' ').trim().slice(0, maxLength).trim();
 }
 function wwwadCleanName(name) { return wwwadCleanText(name, WWWAD_NAME_LENGTH) || 'Visitor'; }
 function wwwadCleanColour(colour, otherwise) {              // '#rrggbb' in lower case, or the fallback: safe to put in a style

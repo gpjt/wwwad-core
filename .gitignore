@@ -7,3 +7,6 @@ __pycache__/
 # keys and lists of people never belong in the repo (docs/SIGN-IN-SETUP.md)
 .env
 *.env
+
+# the plain test page, built by test/page/build.cjs
+test/page/dist/
