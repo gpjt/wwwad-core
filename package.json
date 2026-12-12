@@ -12,6 +12,6 @@
     "plain": "node test/page/build.cjs && uv run --project server wwwad-server --place test/page/place.json --page test/page/dist/index.html --port 8769"
   },
   "devDependencies": {
-    "playwright": "^1.65.2"
+    "playwright": "1.65.2"
   }
 }

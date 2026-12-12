@@ -31,9 +31,10 @@ This repository holds what a site needs whatever it looks like:
 - `docs/DEPLOY.md` and `deploy/` how the first three sites are deployed,
   as an example.
 
-The walking library and the browser test tools are not here. They live
-in the `world-wide-wad` repository and come across if a site built on
-this one asks for them.
+Walking is not here: nothing in this repository assumes how visitors
+move. Sites whose visitors go on foot use
+[wwwad-walk](https://github.com/gpjt/wwwad-walk). The browser test tools
+for 3D scenes are each site's own.
 
 ## Status
 

@@ -48,13 +48,13 @@ repository is for and how it is to grow.
   the tests' example place (it is Amagasa Street's).
 - `docs/DEPLOY.md`, `docs/SIGN-IN-SETUP.md` and `deploy/` still describe
   the first three sites; each says so at its top.
-- Not here: the walking library and the browser test tools. Those are
-  copied and adapted from `world-wide-wad` only when a site built on this
-  repository needs them. Do not move them across ahead of need: finding
-  their right shape is the point.
-- Nerathis depends on this repository, by a git address pinned to a
-  commit in its `package.json`. The three walking sites in
-  `world-wide-wad` do not yet: they still have their own copies.
+- Not here: walking, and the browser test tools for 3D scenes. Walking
+  is in a repository of its own, `wwwad-walk` (Giles, 12 December 2026),
+  because nothing here may assume how visitors move. The test tools are
+  copied and adapted by each site; do not move them here ahead of need.
+- Nerathis and Hainmoor depend on this repository, each by a git address
+  pinned to a commit in its `package.json`. The street and the palace,
+  still in `world-wide-wad`, do not yet: they have their own copies.
 
 ## Commands
 
