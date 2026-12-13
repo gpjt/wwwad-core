@@ -7,8 +7,12 @@
 > `gpjt.dev` addresses are that repository's and those sites'. "Decision
 > 21" and the like refer to its `docs/DESIGN.md`. Someone setting up a
 > site of their own follows the same steps with their own names and
-> addresses. It will be rewritten for any site once a site built on this
-> repository has been deployed.
+> addresses. It was to be rewritten for any site once a site built on this
+> repository had been deployed. Two now have been: Nerathis (12 December
+> 2026) and Hainmoor (reported 13 December 2026, since when the moor is no
+> longer in `world-wide-wad` and no `wwwad@hainmoor` runs). Until the
+> rewrite, the `docs/DEPLOY.md` of either of those repositories is the
+> closer model for a site built on this one.
 
 How the street, the palace and the moor are put on the internet as
 `amagasa.gpjt.dev`, `palazzo.gpjt.dev` and
