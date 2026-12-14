@@ -14,8 +14,8 @@ that all four work. **Nobody has yet followed this form of the note from
 top to bottom**, and nobody but Giles has deployed a site. The example
 service file is those four sites' with the name changed. The example
 nginx files are their VM's one file split in two, the common part and
-one site, joined by an `include`; **the split has not been through
-`nginx -t`**. Step 1 of "Installing a site" and the server's
+one site, joined by an `include`; Giles switched that VM to the split on
+14 December 2026 and reports that it went smoothly. Step 1 of "Installing a site" and the server's
 start command were rehearsed on a developer's machine on 14 December
 2026, from a fresh clone of `gpjt/nerathis` with no sign-in settings:
 the page was served. Facts about the server were read in
@@ -116,9 +116,10 @@ sudo mkdir /etc/wwwad
 ```
 
 The user needs a home folder that it can write to: `npm` and `uv` keep
-what they have fetched there. (On the machine this was drawn from, its
-home is the folder the first sites were installed in. The line above has
-not been run.)
+what they have fetched there, and `uv` may put a Python of its own
+there, which the server then runs from. So the home must not be under
+`/home`: the example service sets `ProtectHome=true`, which hides
+`/home` from the server. (The line above has not been run as written.)
 
 nginx, with a folder for the sites' files. `deploy/nginx.conf` is the
 whole configuration: it replaces the one the package installed. (On
