@@ -33,8 +33,16 @@ moor").
 - A site publishes its **arrival points**: named spots where a visitor may
   appear. One is the default. They live in a small JSON file, the place
   file, which the server reads (`test/place.json` here is the street's,
-  kept as the tests' example). If the site has a menu of places, it must
-  list the same spots. The place file also gives the box the place fits
+  kept as the tests' example). The page must know the same spots, so
+  that a link can name any of them. A site with a menu of places need
+  not put every one in it, and **whether the spots by its portals are in
+  the menu is a choice each site makes**: in the menu, every portal is
+  one press away and easy to find again; out of it, portals are found by
+  exploring, and a site with many portals keeps a short menu. Either
+  way the spot exists and has a name, because the site at the other end
+  of the portal asks for it. (Until 14 December 2026 this said that the
+  menu must list the same spots as the place file. The four `gpjt.dev`
+  sites now leave their portals out.) The place file also gives the box the place fits
   in, the fastest a visitor can go, and optionally `"height_counts": true`
   (see "Positions" below).
 - A portal link carries what it needs in the URL fragment, which never
