@@ -20,6 +20,9 @@ that opens the WebSocket, and ``Sessions.read`` turns it back into an account.
 
 Only ``fetch_identity`` talks to the network. Everything else here works on
 plain values, so the tests can call it directly.
+
+A bot is let in another way, since it has no browser to sign in with: the
+site's owner lists it, with a key, in a file (``BotList``, further down).
 """
 
 import base64
@@ -143,6 +146,86 @@ class AllowList:
         self._emails = {line.lower() for line in lines if line and not line.startswith("#")}
         self._read_at = changed_at
         log.info("read %d allowed email(s) from %s", len(self._emails), self.path)
+
+
+# --- the site's bots ------------------------------------------------------------------
+
+BOT_KEY_MIN_LENGTH = 32  # as long as a session secret must be; see docs/BOTS.md for how to make one
+
+
+class BotList:
+    """The bots that may join in at this site, from a plain text file.
+
+    A bot is a program, not a person in a browser, so it cannot sign in with
+    Google. The site's owner lets one in by giving it a name and a key here,
+    one bot to a line:
+
+        Echo: 3q2-7wEx...a-long-random-key
+
+    The name is the one everybody sees; the bot cannot choose another. The
+    key is a secret that the bot sends when it connects (app.py). Blank
+    lines and lines starting with # are ignored. The file is read again
+    whenever it has changed, so adding a bot, or shutting one out, needs no
+    restart.
+    """
+
+    def __init__(self, path):
+        self.path = path
+        self._names = {}      # key -> name
+        self._read_at = None  # the file's modification time when it was last read
+
+    def name_for(self, key):
+        """The name of the bot that has this key, or None."""
+        self._refresh()
+        found = None
+        # Compare with every key, in a way that takes the same time whether
+        # or not it matches, so that timing says nothing about the keys.
+        for known, name in self._names.items():
+            if hmac.compare_digest(known.encode(), key.encode()):
+                found = name
+        return found
+
+    def _refresh(self):
+        try:
+            changed_at = os.stat(self.path).st_mtime_ns
+        except OSError:
+            if self._read_at != "missing":
+                log.warning("the list of bots, %s, cannot be read: no bot can join in", self.path)
+            self._names, self._read_at = {}, "missing"
+            return
+        if changed_at == self._read_at:
+            return
+        names = {}
+        with open(self.path, encoding="utf-8") as file:
+            for number, line in enumerate(file, start=1):
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                # The key has no colon in it and the name might, so split at the last one.
+                name, colon, key = line.rpartition(":")
+                name, key = protocol.clean_text(name, protocol.MAX_NAME_LENGTH), key.strip()
+                # A line that is wrong is left out and said so, without printing the key.
+                if not colon or not name:
+                    log.warning("%s line %d: expected 'Name: key'; ignored", self.path, number)
+                elif len(key) < BOT_KEY_MIN_LENGTH or any(c.isspace() for c in key):
+                    log.warning("%s line %d: the key for %r is shorter than %d characters or has a space in it; ignored",
+                                self.path, number, name, BOT_KEY_MIN_LENGTH)
+                elif key in names:
+                    log.warning("%s line %d: %r has the same key as %r; ignored", self.path, number, name, names[key])
+                else:
+                    names[key] = name
+        self._names, self._read_at = names, changed_at
+        log.info("read %d bot(s) from %s", len(names), self.path)
+
+
+def bots_from_environment(environ=os.environ):
+    """The site's list of bots, if WWWAD_ALLOWED_BOTS names a file; otherwise None, and no bot can join in.
+
+    This is separate from the sign-in settings: a site may have bots, people
+    who sign in, both or neither.
+    """
+    path = environ.get("WWWAD_ALLOWED_BOTS", "").strip()
+    return BotList(path) if path else None
 
 
 # --- signed values: the session cookie and the state cookie ---------------------------

@@ -7,8 +7,9 @@
   "scripts": {
     "test:server": "cd server && uv run pytest -q",
     "test:client": "node --test client/test/client.test.cjs",
+    "test:bots": "node --test bots/test/echo.test.cjs",
     "test:page": "node test/page.test.cjs",
-    "test": "npm run test:server && npm run test:client && npm run test:page",
+    "test": "npm run test:server && npm run test:client && npm run test:bots && npm run test:page",
     "plain": "node test/page/build.cjs && uv run --project server wwwad-server --place test/page/place.json --page test/page/dist/index.html --port 8769"
   },
   "devDependencies": {

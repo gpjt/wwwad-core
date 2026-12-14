@@ -5,6 +5,9 @@ One process serves one place:
     GET /      the place's page (a single self-contained HTML file), if given
     GET /ws    upgraded to a WebSocket that speaks the protocol in protocol.py
 
+A bot that the site's owner has listed (auth.BotList) says which it is when it
+asks for /ws, with the header "Authorization: Bearer <its key>".
+
 and, if the site has sign-in set up (auth.py):
 
     GET /auth/google/login      sends the browser to Google to sign in
@@ -36,12 +39,16 @@ MAX_CONNECTIONS = MAX_PEOPLE + MAX_WATCHERS
 
 
 class Server:
-    def __init__(self, place, page_path=None, allowed_origins=(), sign_in=None):
-        """``sign_in`` is an auth.Config, or None for a site where everyone is a watcher."""
+    def __init__(self, place, page_path=None, allowed_origins=(), sign_in=None, bots=None):
+        """``sign_in`` is an auth.Config, or None for a site where no person can join in.
+
+        ``bots`` is an auth.BotList, or None for a site with no bots.
+        """
         self.place = place
         self.page_path = page_path
         self.allowed_origins = set(allowed_origins)
         self.sign_in = sign_in
+        self.bots = bots
         if sign_in is not None:
             self.sessions = auth.Sessions(sign_in.session_secret, place.name)
             self.allow_list = auth.AllowList(sign_in.allowed_emails_path)
@@ -72,9 +79,20 @@ class Server:
                 return connection.respond(http.HTTPStatus.SERVICE_UNAVAILABLE, "Too many connections\n")
             if not self._origin_allowed(request.headers):
                 return connection.respond(http.HTTPStatus.FORBIDDEN, "Origin not allowed\n")
-            # Who this is, if their browser has signed in. The room is told
-            # when the connection opens (_handle_connection).
-            connection.account = self._account(request.headers)
+            # Who this is: a bot with a key, or someone whose browser has
+            # signed in, or nobody in particular. The room is told when the
+            # connection opens (_handle_connection).
+            key = _bot_key(request.headers)
+            if key is None:
+                connection.account = self._account(request.headers)
+                return None
+            # A bot. A key that is not on the list is refused outright and
+            # not let in as a watcher, so that whoever runs the bot finds out.
+            name = self.bots.name_for(key) if self.bots is not None else None
+            if name is None:
+                log.warning("%s: a bot's key was not recognised", self.place.name)
+                return connection.respond(http.HTTPStatus.UNAUTHORIZED, "Bot key not recognised\n")
+            connection.account = {"name": name, "bot": True}
             return None
         if path in ("/", "/index.html") and self.page_path is not None:
             return self._page_response()
@@ -195,6 +213,18 @@ class Server:
         )
 
 
+def _bot_key(headers):
+    """The key a bot sent, from "Authorization: Bearer <key>", or None if there is no such header.
+
+    A page in a browser cannot set this header on a WebSocket, so nothing a
+    visitor's browser is talked into doing can pass for a bot.
+    """
+    scheme, _, key = (headers.get("Authorization") or "").partition(" ")
+    if scheme.lower() != "bearer" or not key.strip():
+        return None
+    return key.strip()
+
+
 def _cookies(headers):
     """The cookies a browser sent, as a dict."""
     cookies = {}
@@ -220,11 +250,13 @@ def _page_address(arrive, how_it_went):
     return "/#" + urlencode(values)
 
 
-async def run(place, page_path, host, port, allowed_origins=(), sign_in=None):
+async def run(place, page_path, host, port, allowed_origins=(), sign_in=None, bots=None):
     """Serve one place until the process is stopped."""
-    server = Server(place, page_path, allowed_origins, sign_in)
+    server = Server(place, page_path, allowed_origins, sign_in, bots)
     if sign_in is None:
         log.warning("%s: no sign-in is set up, so every visitor is a watcher (see docs/SIGN-IN-SETUP.md)", place.name)
+    if bots is not None:
+        log.info("%s: bots are let in by the keys in %s (see docs/BOTS.md)", place.name, bots.path)
     async with server.listen(host, port) as listener:
         actual_host, actual_port = listener.sockets[0].getsockname()[:2]
         # The tests wait for this line, so keep its shape.

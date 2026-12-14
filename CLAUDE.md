@@ -43,6 +43,15 @@ repository is for and how it is to grow.
   names and chat, bad colours, nonsense messages); and against the real
   server twice over, so that there is a portal to go through. Sites still
   test their own use of this code in their own repositories.
+- `bots/echo.cjs` and `docs/BOTS.md`: bots (decision 27 in the project's
+  design note, 14 December 2026). A bot is an ordinary client, let in by
+  a key in a file the site's owner keeps (`auth.BotList`,
+  `WWWAD_ALLOWED_BOTS`); the server enforces its name and marks it
+  `bot: true` to everyone. The echo bot is the example to copy: keep it
+  one plain file. **This is not a test-only way in, and must not be used
+  as one**: the tests sign people in through the stand-in for Google as
+  before, and use a bot's key only to test bots. Keys are secrets like
+  the others: never in a repository or a conversation.
 - `test/tools/`: the browser test tools that sites share (since 14
   December 2026; before that each site had a copy). `browser.cjs` is the
   helper (which site, start a browser, serve a page offline, collect

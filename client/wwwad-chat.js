@@ -47,6 +47,8 @@ const WWWAD_CHAT_CSS = `
 :where(.wwwad-chat) .wwwad-line { flex: none; max-width: 100%; box-sizing: border-box; padding: 4px 10px; border-radius: 12px; background: var(--wwwad-panel, rgba(20, 20, 24, 0.72));
   font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 :where(.wwwad-chat) .wwwad-line b { font-weight: 700; margin-right: 0.45em; }
+:where(.wwwad-chat) .wwwad-line .wwwad-bot { margin: 0 0.5em 0 -0.1em; padding: 0 0.4em; border-radius: 4px; font-size: 0.72em; font-weight: 700; letter-spacing: 0.06em; vertical-align: 0.08em;
+  background: var(--wwwad-text, #f4f4f4); color: var(--wwwad-bot-text, #16161a); }
 :where(.wwwad-chat) .wwwad-line.sys { color: var(--wwwad-dim, rgba(244, 244, 244, 0.75)); font-size: 12.5px; }
 :where(.wwwad-chat:not(.open)) .wwwad-line.old { display: none; }
 :where(.wwwad-chat) .wwwad-form { display: none; gap: 6px; width: 100%; margin: 0; pointer-events: auto; }
@@ -86,6 +88,7 @@ function wwwadChat(options) {
     const el = make('div', who ? 'wwwad-line' : 'wwwad-line sys');
     if (who) {
       const name = make('b', '', el); name.textContent = wwwadCleanName(who.appearance && who.appearance.name); name.style.color = wwwadCleanColour(who.appearance && who.appearance.colour);
+      if (who.bot) { const mark = make('span', 'wwwad-bot', el); mark.textContent = 'BOT'; }      // what a program says is marked as such: an element of its own, so that no name can imitate it
       el.appendChild(document.createTextNode(wwwadCleanText(text, WWWAD_SAY_LENGTH)));
     } else el.textContent = text;
     log.appendChild(el);

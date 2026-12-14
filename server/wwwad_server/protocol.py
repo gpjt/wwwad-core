@@ -48,6 +48,15 @@ Only a connection whose browser has signed in (auth.py) may say hello. From
 any other it is refused with the error "not_signed_in". Signing in happens
 over plain HTTP, not in this protocol: the server knows who a connection is
 from the cookie its browser sent when it opened the WebSocket.
+
+Bots. A bot is a program that the site's owner has let in (auth.BotList). It
+speaks this protocol as anyone does, and may say hello without a browser
+having signed in: it sends its key when it opens the WebSocket, in the
+header "Authorization: Bearer <key>". Two things differ. Its name is the one
+its owner gave it, whatever its hello asks for. And everywhere a person is
+described (in "watching", "welcome" and "join") a bot has "bot": true beside
+its id, for watchers as well as denizens; a person has no such field. A bot
+counts as one of the people in the place.
 """
 
 import json

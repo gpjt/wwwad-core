@@ -179,7 +179,9 @@ Each site on a machine needs a port of its own.
    what goes in `allowed.txt` are in `docs/SIGN-IN-SETUP.md`. Leave all
    four out and the site runs with every visitor a watcher; give only
    some and the server refuses to start, and says which are missing.
-   Never put this file in a repository.
+   Never put this file in a repository. One more line,
+   `WWWAD_ALLOWED_BOTS=<a file>`, lets the bots listed in that file join
+   in: `docs/BOTS.md`.
 
    ```
    sudo chown -R root:wwwad /etc/wwwad

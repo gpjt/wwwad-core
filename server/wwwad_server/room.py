@@ -69,6 +69,7 @@ class Connection:
 
     def __init__(self, now, account=None):
         self.account = account  # who signed in, from auth.py, or None: only someone signed in may say hello
+        self.bot = bool(account and account.get("bot"))  # a program the site's owner has let in, not a person
         self.id = None
         self.appearance = None
         self.disguise = None  # the appearance watchers are shown in place of the real one
@@ -85,11 +86,19 @@ class Connection:
         return self.id is not None
 
     def as_person(self):
-        return {"id": self.id, "appearance": self.appearance, "p": self.p, "yaw": self.yaw, "pitch": self.pitch}
+        return {"id": self.id, "appearance": self.appearance, "p": self.p, "yaw": self.yaw, "pitch": self.pitch, **self._bot_mark()}
 
     def as_watched(self):
-        """This person as a watcher is told of them: no name, and not their own colour."""
-        return {"id": self.id, "appearance": self.disguise, "p": self.p, "yaw": self.yaw, "pitch": self.pitch}
+        """This person as a watcher is told of them: no name, and not their own colour.
+
+        A watcher is still told which figures are bots: that is not private,
+        and nobody should take a program for a person.
+        """
+        return {"id": self.id, "appearance": self.disguise, "p": self.p, "yaw": self.yaw, "pitch": self.pitch, **self._bot_mark()}
+
+    def _bot_mark(self):
+        # Only bots carry the mark, so what is sent about a person is as it always was.
+        return {"bot": True} if self.bot else {}
 
 
 class Room:
@@ -154,6 +163,10 @@ class Room:
         if state.account is None:
             raise ProtocolError("not_signed_in", "sign in first")
         appearance, p, yaw, pitch = protocol.check_hello(message)
+        if state.bot:
+            # A bot goes by the name its owner gave it in the list of bots,
+            # whatever it asks for. The colour is still its own choice.
+            appearance = {**appearance, "name": state.account["name"]}
         if len(self._present()) >= MAX_PEOPLE:
             raise ProtocolError("full", "this place is full")
         if p is None or not self.place.contains(p):
@@ -168,7 +181,7 @@ class Room:
         state.yaw = yaw
         state.pitch = pitch
         state.moved_at = self._clock()
-        log.info("%s: %s (id %s) arrived", self.place.name, appearance["name"], state.id)
+        log.info("%s: %s%s (id %s) arrived", self.place.name, "the bot " if state.bot else "", appearance["name"], state.id)
 
         self._send([connection], {"type": "welcome", "v": protocol.VERSION, "you": state.id,
                                   "p": p, "yaw": yaw, "pitch": pitch, "people": others,

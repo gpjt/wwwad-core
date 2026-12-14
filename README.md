@@ -23,6 +23,9 @@ This repository holds what a site needs whatever it looks like:
   portal or goes into it.
 - `test/server.cjs` starts a real server for a test, signed in against a
   stand-in for Google (`server/tests/mock_google.py`).
+- `bots/echo.cjs` the smallest bot: it stands where it is told and
+  repeats what is said to it. `docs/BOTS.md` says how a site's owner
+  lets a bot in, what visitors see, and how to write one.
 - `test/tools/` what a site's own browser tests can use: `prod.cjs`,
   `fail.cjs`, `shot.cjs`, and `browser.cjs` for tests a site writes
   itself. `docs/TESTING.md` says how, and what a page must provide.
@@ -76,6 +79,7 @@ npx playwright install chromium     # once, for test:page; or set CHROME_PATH
 npm test              # the server's tests (pytest), the client against a real server (Node), the page-side files in a browser
 npm run test:server
 npm run test:client
+npm run test:bots
 npm run test:page
 npm run plain         # the Plain, on http://127.0.0.1:8769/
 ```

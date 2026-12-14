@@ -85,12 +85,19 @@
 //   --wwwad-bubble-text  its text
 // ===========================================================================
 
+// The mark that says a visitor is a bot, for beside its name wherever that is shown. Text in a box, not a picture or an emoji,
+// so that it needs no font that a device might lack. The chat box makes the same mark beside what a bot says (wwwad-chat.js).
+// Its colours: --wwwad-text behind, --wwwad-bot-text for the letters.
+function wwwadBotMark() { const mark = document.createElement('span'); mark.className = 'wwwad-bot'; mark.textContent = 'BOT'; return mark; }
+
 const WWWAD_SWATCHES = ['#2ee6ff', '#ff2e88', '#b06bff', '#3dff8e', '#ffb02e', '#f5f0e4'];
 
 const WWWAD_VISITORS_CSS = `
 :where(.wwwad-labels) { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 :where(.wwwad-tag) { position: absolute; left: 0; top: 0; display: grid; justify-items: center; gap: 3px; white-space: nowrap; will-change: transform; transform-origin: 50% 100%; }
 :where(.wwwad-tag) .wwwad-name { font-size: 12.5px; font-weight: 600; line-height: 1.5; padding: 0 8px; border-radius: 999px; background: var(--wwwad-panel, rgba(20, 20, 24, 0.72)); border: 1px solid var(--c, var(--wwwad-edge, rgba(244, 244, 244, 0.25))); }
+:where(.wwwad-bot) { display: inline-block; margin-left: 0.5em; padding: 0 0.4em; border-radius: 4px; font-size: 0.72em; font-weight: 700; letter-spacing: 0.06em; line-height: 1.5; vertical-align: 0.08em;
+  background: var(--wwwad-text, #f4f4f4); color: var(--wwwad-bot-text, #16161a); }
 :where(.wwwad-tag) .wwwad-said { max-width: 15rem; white-space: normal; text-align: center; font-size: 13px; line-height: 1.35; padding: 4px 10px; border-radius: 12px; background: var(--wwwad-bubble, rgba(244, 244, 244, 0.94)); color: var(--wwwad-bubble-text, #16161a);
   overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
 :where(.wwwad-tag) .wwwad-said:empty { display: none; }
@@ -128,8 +135,9 @@ function wwwadVisitors(o) {
     const name = wwwadCleanName(person.appearance.name), colour = wwwadCleanColour(person.appearance.colour);
     const el = document.createElement('div'), say = document.createElement('span'), nm = document.createElement('span');
     el.className = 'wwwad-tag'; el.style.setProperty('--c', colour); el.style.display = 'none'; say.className = 'wwwad-said'; nm.className = 'wwwad-name'; nm.textContent = name;
+    if (person.bot) nm.appendChild(wwwadBotMark());         // "BOT" beside the name of a program: an element of its own, so that no name can imitate it
     el.append(say, nm); o.labels.appendChild(el);
-    const v = { id: person.id, person, name, colour, s: 0.95 + (n * 7 % 9) / 100, tall: 0.96 + (n * 5 % 10) / 100,
+    const v = { id: person.id, person, name, colour, bot: person.bot === true, s: 0.95 + (n * 7 % 9) / 100, tall: 0.96 + (n * 5 % 10) / 100,
       x: person.p[0], y: person.p[1], z: person.p[2], yaw: person.yaw * Math.PI / 180, pitch: (person.pitch || 0) * Math.PI / 180, speed: 0, rise: 0, bob: 0, ph: 0, el, say, sayUntil: 0 };
     if (o.dress) o.dress(v, n);
     visitors.set(person.id, v);

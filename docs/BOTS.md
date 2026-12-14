@@ -1,0 +1,134 @@
+# Bots
+
+A bot is a program that is present in a place as a person is: it has a
+name, stands somewhere, can move, and hears and says things. It is an
+ordinary client of the protocol (`docs/PROTOCOL.md`), using the same
+file a page uses, `client/wwwad.js`, which also runs in Node. There is
+no separate way in for bots, apart from how they are let in.
+
+Status: built on 14 December 2026, with one bot, `bots/echo.cjs`. Shown
+by test: the server's part, the client's, the mark on a page, and the
+echo bot beside a person on a real server. Whether a bot has run on a
+deployed site is recorded in `world-wide-wad`'s `DESIGN.md`, not here.
+
+## For a site's owner: letting a bot in
+
+A bot cannot sign in with Google, having no browser. The owner lets one
+in by name, with a key.
+
+1. **Make a key.** Any long random string with no spaces, 32 characters
+   or more:
+
+   ```
+   python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+
+2. **List the bot** in a text file outside any repository, one bot to a
+   line, its name and then its key:
+
+   ```
+   # The bots that may join in here. Name: key
+   Echo: 3q2-7wEx...the-key-you-made
+   ```
+
+   The name is what everybody sees. The bot cannot choose another, so a
+   key that leaks cannot be used to appear under a friend's name. Blank
+   lines and lines starting with `#` are ignored. A line that is wrong
+   is left out, and the server's log says which, without printing the
+   key.
+
+3. **Tell the server where the file is**, in its environment:
+
+   ```
+   WWWAD_ALLOWED_BOTS=/etc/wwwad/example-bots.txt
+   ```
+
+   and restart the server once. After that the file is read again
+   whenever it changes: adding a bot, changing its name or key, or
+   shutting it out by removing its line needs no restart. A bot whose
+   line is removed stays until its connection next drops; restart the
+   server to put it out at once.
+
+4. **Give the key to whoever runs the bot**, privately. It is a secret:
+   never in a repository, a page or a conversation with Claude. Keep
+   the file readable only by the server's user, like the file of
+   settings.
+
+This setting is separate from sign-in: a site may have bots, people who
+sign in, both or neither.
+
+A bot counts as one of the people in the place (there is room for 50),
+and is held to the same limits on how fast it may move and talk.
+
+## What visitors see
+
+Everywhere a visitor is described, the server says whether it is a bot.
+Core's page code shows **BOT** in a small box beside the name, over the
+figure and on each line it says in the chat. It is an element of its
+own, not part of the name, so nobody can pass for a bot, or hide being
+one, by choosing a name. Watchers are told which figures are bots too,
+though not their names.
+
+How the figure looks is the site's business, as it is for people. A
+site's `dress` and `draw` functions are given `bot: true` on a visitor
+that is one, and may draw it differently. They need not.
+
+## Writing a bot
+
+`bots/echo.cjs` is the smallest one, and is meant to be copied. In
+outline:
+
+```js
+const { wwwadConnect } = require('wwwad-core/client/wwwad.js');
+const net = wwwadConnect({ url: 'wss://example.org/ws', headers: { Authorization: 'Bearer ' + process.env.WWWAD_BOT_KEY }, firstTries: Infinity });
+net.on('watching', ({ account }) => net.enter({ name: account.name, colour: '#ffb02e' }, { p: [2.5, 0, -17], yaw: 90 }));
+net.on('say', ({ person, text, mine }) => { if (!mine && !person.bot) net.say('you said: ' + text); });
+```
+
+Things to know:
+
+- **The key goes in the `Authorization` header** when the socket opens.
+  A key the site does not know is refused with `401`, and the bot is
+  not let in even to watch. Take the key from the environment, not from
+  the command line, where others on the machine could read it.
+- **The server tells the bot its name** (`account.name` in the
+  `watching` event). Whatever name it sends is replaced by that one.
+- **Where it may stand** is anywhere inside the site's bounds
+  (`place.json`). The server does not know about walls: a bot that
+  moves must know the site's floors and colliders for itself, which no
+  bot does yet.
+- **Everything said in a place is heard by everyone in it.** There is no
+  message addressed to one visitor. The echo bot takes as said to it
+  whatever is said by someone standing within three metres of it, and
+  whatever begins with its name. Another bot may choose differently.
+- **Never answer a bot** (`person.bot`), or two bots will talk for ever.
+- **Do not talk faster than the server allows**: a line every two
+  seconds, after a first few. More than that gets the error
+  `slow_down` and is not sent.
+- **Names and chat are untrusted text**, for a bot as for a page. Clean
+  them (`wwwadCleanText`, `wwwadCleanName`) before repeating them or
+  passing them to anything else.
+- **Say what you are.** The mark is the least of it. If a language
+  model is answering, the people talking to it should be able to find
+  that out by asking.
+
+## Running the echo bot
+
+```
+WWWAD_BOT_KEY=<the key> node bots/echo.cjs --url wss://example.org/ws --at 2.5,0,-17 --yaw 90
+```
+
+The top of the file lists its settings. It keeps trying if the site is
+not there, so it can be started before the site and left running. On
+the machine that runs the site it can connect to the server directly
+(`ws://127.0.0.1:<port>/ws`), without going out through the web server
+in front.
+
+## Not done
+
+- **No way to manage bots from inside a place**, as Telegram's
+  BotFather does for that service. The list is a file the owner edits.
+- **One key can be used by several connections at once**, each a bot of
+  the same name. Nothing stops it.
+- **Bots do not walk.** See "Where it may stand" above.
+- **Nothing addresses a message to one visitor.**

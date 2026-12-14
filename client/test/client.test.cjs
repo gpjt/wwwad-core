@@ -124,6 +124,31 @@ test('only someone who has signed in to the site can enter', async (t) => {
   const welcome = next(ada, 'welcome'); ada.enter({ name: 'Countess' }, START); await welcome;
 });
 
+test('a bot gets in with its key, goes by the name its owner gave it, and is marked as a bot to people and to watchers', async (t) => {
+  const KEY = 'a-key-for-a-bot-in-the-tests-long-enough';
+  const server = await startServer({ place: PLACE, bots: { Echo: KEY } });
+  const [ada, watcher] = await clients(server, ['ada@example.com', null]);
+  const bot = wwwadConnect({ url: server.ws, headers: { Authorization: 'Bearer ' + KEY } });
+  const botWatching = next(bot, 'watching');              // listened for from the start: it comes as soon as the bot connects
+  const stranger = wwwadConnect({ url: server.ws, headers: { Authorization: 'Bearer not-the-key-but-just-as-long-as-it-is' }, firstTries: 1 });
+  t.after(async () => { ada.close(); watcher.close(); bot.close(); stranger.close(); await server.stop(); });
+
+  const adaIn = next(ada, 'welcome'); ada.enter({ name: 'Ada', colour: '#2ee6ff' }, START); await adaIn;
+  assert.deepEqual((await botWatching).account, { name: 'Echo' }, 'the server tells the bot which bot its key makes it');
+  const adaSees = next(ada, 'join', (p) => p.bot), watcherSees = next(watcher, 'join', (p) => p.bot), botIn = next(bot, 'welcome');
+  bot.enter({ name: 'Ada', colour: '#3dff8e' }, { p: [2, 0, 56], yaw: 0 });      // it asks for a person's name, and does not get it
+  assert.deepEqual((await botIn).people.map((p) => [p.appearance.name, p.bot]), [['Ada', false]]);
+  assert.equal((await adaSees).appearance.name, 'Echo');
+  assert.match((await watcherSees).appearance.name, /^Denizen \d+$/, 'a watcher is told it is a bot, and still not its name');
+
+  const heard = next(ada, 'say'); bot.say('hello from a program');
+  const said = await heard;
+  assert.deepEqual([said.person.appearance.name, said.person.bot, said.text], ['Echo', true, 'hello from a program']);
+
+  await pause(600);
+  assert.equal(stranger.state, 'closed', 'a key that is not on the list is not let in, even to watch');
+});
+
 test('moves are sent at most about ten a second, and only when the position changes', async (t) => {
   const server = await startServer({ place: PLACE });
   const [ada, ben] = await clients(server, ['ada@example.com', 'ben@example.com']);
@@ -197,8 +222,8 @@ test('malformed and hostile messages from a server are ignored', async (t) => {
   assert.deepEqual(events, [], 'none of those produced an event');
   assert.deepEqual(net.people[0].p, [0, 0, 0]);
 
-  say({ type: 'join', id: 5, appearance: 'not an object', p: [1, 2, 3], yaw: 'north' });
-  assert.deepEqual(net.people[1], { id: 5, appearance: {}, p: [1, 2, 3], yaw: 0, pitch: 0 });
+  say({ type: 'join', id: 5, appearance: 'not an object', p: [1, 2, 3], yaw: 'north', bot: 'yes' });
+  assert.deepEqual(net.people[1], { id: 5, appearance: {}, p: [1, 2, 3], yaw: 0, pitch: 0, bot: false });       // and nothing but a true from the server makes a bot: not 'yes', not 1
 });
 
 test('names, chat and colours from a server are cleaned before a page shows them', () => {

@@ -397,3 +397,80 @@ def test_a_site_with_no_sign_in_set_up_has_only_watchers():
             assert status == 404
 
     asyncio.run(main())
+
+
+# --- bots -----------------------------------------------------------------------------
+
+BOT_KEY = "k" * 40
+
+
+def run_with_bots(test, lines, sign_in=None):
+    """Start a server whose list of bots holds ``lines``, run ``await test(port)``, stop it."""
+
+    async def main():
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as bots_file:
+            bots_file.write("\n".join(lines) + "\n")
+            bots_file.flush()
+            server = Server(PLACE, bots=auth.BotList(bots_file.name))
+            async with server.listen("127.0.0.1", 0) as listener:
+                await asyncio.wait_for(test(listener.sockets[0].getsockname()[1]), timeout=10)
+
+    asyncio.run(main())
+
+
+def test_a_bot_with_a_key_on_the_list_can_say_hello_under_the_name_on_the_list():
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect(url, additional_headers={"Authorization": "Bearer " + BOT_KEY}) as bot, connect(url) as watcher:
+            watching = await receive(bot, "watching")
+            assert watching["account"] == {"name": "Echo"}
+            await say_hello(bot, "Somebody Else")
+            joined = await receive(watcher, "join")
+            assert joined["bot"] is True
+
+    run_with_bots(test, ["# the street's bots", "Echo: " + BOT_KEY])
+
+
+@pytest.mark.parametrize("header", ["Bearer " + "w" * 40, "Bearer short", "Bearer " + BOT_KEY + "x"])
+def test_a_key_that_is_not_on_the_list_is_refused_and_not_let_in_as_a_watcher(header):
+    async def test(port):
+        with pytest.raises(InvalidStatus) as refused:
+            async with connect(f"ws://127.0.0.1:{port}/ws", additional_headers={"Authorization": header}):
+                pass
+        assert refused.value.response.status_code == 401
+
+    run_with_bots(test, ["Echo: " + BOT_KEY])
+
+
+def test_a_site_with_no_list_of_bots_refuses_every_key():
+    async def main():
+        server = Server(PLACE)
+        async with server.listen("127.0.0.1", 0) as listener:
+            port = listener.sockets[0].getsockname()[1]
+            with pytest.raises(InvalidStatus) as refused:
+                async with connect(f"ws://127.0.0.1:{port}/ws", additional_headers={"Authorization": "Bearer " + BOT_KEY}):
+                    pass
+            assert refused.value.response.status_code == 401
+
+    asyncio.run(main())
+
+
+def test_the_list_of_bots_is_read_again_when_it_changes_and_bad_lines_are_left_out(tmp_path, caplog):
+    path = tmp_path / "allowed-bots.txt"
+    good, other = "g" * 40, "o" * 40
+    path.write_text(f"# bots\n\nEcho: {good}\nNo key here\nShorty: abc\nTwin: {good}\n  The  Cook : {other}\n")
+    bots = auth.BotList(str(path))
+    with caplog.at_level("WARNING"):
+        assert (bots.name_for(good), bots.name_for(other), bots.name_for("abc"), bots.name_for("nothing")) == ("Echo", "The Cook", None, None)
+    assert good not in caplog.text and "abc" not in caplog.text.replace("abcdef", "")   # a warning never prints a key
+    path.write_text(f"Echo: {other}\n")
+    os.utime(path, ns=(1, 1))   # make sure the change shows, however fast the test runs
+    assert (bots.name_for(good), bots.name_for(other)) == (None, "Echo")
+    path.unlink()
+    assert bots.name_for(other) is None
+
+
+def test_the_list_of_bots_is_named_by_the_environment_and_is_separate_from_sign_in():
+    assert auth.bots_from_environment({}) is None
+    assert auth.bots_from_environment({"WWWAD_ALLOWED_BOTS": " /etc/wwwad/bots.txt "}).path == "/etc/wwwad/bots.txt"
+    assert auth.config_from_environment({"WWWAD_ALLOWED_BOTS": "/etc/wwwad/bots.txt"}) is None

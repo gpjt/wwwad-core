@@ -5,7 +5,8 @@
 //
 //   const net = wwwadConnect({ url: 'wss://example.org/ws' });
 //   net.on('status', ({ state }) => ...);   // 'connecting' | 'open' (a watcher) | 'present' (a denizen) | 'closed'
-//   net.on('join',  (person) => ...);       // someone is here: { id, appearance: { name, colour }, p: [x, y, z], yaw, pitch }
+//   net.on('join',  (person) => ...);       // someone is here: { id, appearance: { name, colour }, p: [x, y, z], yaw, pitch, bot }
+//                                           // bot is true for a program the site's owner has let in, false for a person
 //   net.on('move',  (person) => ...);       // the same object, with p, yaw and pitch updated
 //   net.on('leave', (person) => ...);
 //   net.on('say',   ({ person, text, t, mine }) => ...);
@@ -39,6 +40,11 @@
 // way to sign in at all. enter() without an account gets the error
 // 'not_signed_in'. Outside a browser, pass the cookie yourself:
 //   wwwadConnect({ url, headers: { Cookie: '...' } })      // Node only
+//
+// A bot does not sign in. The site's owner gives it a key, and it sends that
+// when it connects; then it may enter(), under the name the owner gave it:
+//   wwwadConnect({ url, headers: { Authorization: 'Bearer ' + key } })      // Node only
+// docs/BOTS.md has the rest, and bots/echo.mjs is a small one to copy.
 //
 // Everything that arrives is untrusted, including names and chat. This file
 // checks shapes and types; it does not escape anything. Put text on the page
@@ -87,7 +93,8 @@ function wwwadConnect(options) {
   function asPerson(m) {                                   // a person as the server describes them, or null if it makes no sense
     if (!m || !isId(m.id) || !isPosition(m.p)) return null;
     const a = m.appearance && typeof m.appearance === 'object' ? m.appearance : {};
-    return { id: m.id, appearance: a, p: m.p.slice(), yaw: isNumber(m.yaw) ? m.yaw : 0, pitch: isNumber(m.pitch) ? m.pitch : 0 };      // a server that knows nothing of pitch sends none: level
+    return { id: m.id, appearance: a, p: m.p.slice(), yaw: isNumber(m.yaw) ? m.yaw : 0, pitch: isNumber(m.pitch) ? m.pitch : 0,      // a server that knows nothing of pitch sends none: level
+      bot: m.bot === true };                               // only the server can say this: it is beside the appearance, not in it, and a person's hello cannot set it
   }
 
   function forgetEveryone() {

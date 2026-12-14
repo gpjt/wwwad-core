@@ -445,3 +445,48 @@ def test_pitch_is_passed_on_and_held_within_straight_up_and_down(h):
     h.send("a", {"type": "move", "p": [0.3, 0, 0.1], "yaw": 0, "pitch": "up"})
     assert h.received("a")[0]["code"] == "bad_message"
     assert h.received("b") == []
+
+
+# --- bots -----------------------------------------------------------------------------
+
+# What app.py hands the room for a connection that sent a key from the site's list of bots.
+A_BOT = {"name": "Echo", "bot": True}
+
+
+def test_a_bot_goes_by_the_name_its_owner_gave_it_and_is_marked_as_a_bot_to_everyone():
+    h = Harness()
+    h.connect("watcher", account=None)
+    h.hello("ada", "Ada")
+    h.connect("bot", account=A_BOT)
+    for connection in ("watcher", "ada", "bot"):
+        h.sent.pop(connection, None)
+    h.send("bot", {"type": "hello", "v": 1, "appearance": {"name": "Ada", "colour": "#3dff8e"}, "at": {"p": [1, 0, 2], "yaw": 90}})
+
+    # The denizen is told its real name, which is the owner's and not the one it asked for; the watcher is not.
+    [joined] = [m for m in h.sent["ada"] if m["type"] == "join"]
+    assert (joined["appearance"], joined["bot"]) == ({"name": "Echo", "colour": "#3dff8e"}, True)
+    [watched] = [m for m in h.sent["watcher"] if m["type"] == "join"]
+    assert watched["bot"] is True and watched["appearance"]["name"].startswith("Denizen ")
+    # The bot is welcomed like anyone, and the person already there is not marked.
+    [welcome] = [m for m in h.sent["bot"] if m["type"] == "welcome"]
+    assert [(p["appearance"]["name"], "bot" in p) for p in welcome["people"]] == [("Ada", False)]
+
+    # Someone who arrives later is told too, in both of the lists a newcomer gets.
+    h.connect("ben")
+    [watching] = [m for m in h.sent["ben"] if m["type"] == "watching"]
+    assert sorted("bot" in p for p in watching["people"]) == [False, True]
+    h.send("ben", {"type": "hello", "v": 1, "appearance": {"name": "Ben", "colour": "#2ee6ff"}})
+    [welcome] = [m for m in h.sent["ben"] if m["type"] == "welcome"]
+    assert {p["appearance"]["name"]: p.get("bot", False) for p in welcome["people"]} == {"Ada": False, "Echo": True}
+
+
+def test_a_bot_counts_as_one_of_the_people_and_what_it_says_is_heard_like_anything_else():
+    h = Harness()
+    h.hello("ada", "Ada")
+    h.connect("bot", account=A_BOT)
+    h.send("bot", {"type": "hello", "v": 1, "appearance": {"name": "x", "colour": "#3dff8e"}})
+    assert h.room.count_present() == 2
+    h.sent.clear()
+    h.send("bot", {"type": "say", "text": "Ada: hello"})
+    [said] = [m for m in h.sent["ada"] if m["type"] == "say"]
+    assert said["text"] == "Ada: hello"

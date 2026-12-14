@@ -91,7 +91,8 @@ async function hostile(browser, file) {
 }
 
 async function real(browser, file) {
-  const here = await startServer({ place: PLACE, page: file }), there = await startServer({ place: PLACE, page: file });      // the same place twice: a portal needs somewhere to lead
+  const BOT_KEY = 'a-key-for-the-bot-in-the-page-test';
+  const here = await startServer({ place: PLACE, page: file, bots: { Echo: BOT_KEY } }), there = await startServer({ place: PLACE, page: file });      // the same place twice: a portal needs somewhere to lead
   const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
   await asUser(context, 'ada@example.com');
   await context.addInitScript((portal) => { window.__PLAIN_TEST__ = { portal }; }, ':' + there.port + '/');
@@ -150,6 +151,20 @@ async function real(browser, file) {
   check('her own line comes back to her, and the box has closed', (await until(page, () => [...document.querySelectorAll('#chat .wwwad-line')].some((l) => l.textContent === 'Ada Lovelacewasd hello Ben'))) && !(await page.evaluate(() => window.__plain.net.chat.isOpen)), await lines(page));
   for (let i = 0; i < 7; i++) { await page.keyboard.press('Enter'); await page.keyboard.type('again ' + i); await page.keyboard.press('Enter'); }
   check('talking too fast, she is told that a line was not sent', await until(page, () => [...document.querySelectorAll('#chat .wwwad-line')].some((l) => /talking too fast/.test(l.textContent))), await lines(page));
+
+  console.log('--- a bot');
+  const bot = wwwadConnect({ url: here.ws, headers: { Authorization: 'Bearer ' + BOT_KEY } });
+  bot.on('watching', () => bot.enter({ name: '<i>Ada Lovelace</i>', colour: '#ffb02e' }, { p: [2, 0, 2], yaw: 0 }));
+  const marks = () => page.evaluate(() => ({
+    over: [...document.querySelectorAll('#labels .wwwad-tag')].map((t) => [t.querySelector('.wwwad-name').firstChild.textContent, [...t.querySelectorAll('.wwwad-name > .wwwad-bot')].map((m) => m.textContent).join()]),
+    chat: [...document.querySelectorAll('#chat .wwwad-line')].filter((l) => l.querySelector('.wwwad-bot')).map((l) => [l.querySelector('b').textContent, l.querySelector('.wwwad-bot').textContent, l.lastChild.textContent]),
+    figure: [...window.__plain.net.visitors.values()].map((v) => [v.name, v.bot]) }));
+  check('a bot is shown under the name its owner gave it, with BOT beside the name, and nobody else is marked', (await until(page, () => !!document.querySelector('#labels .wwwad-bot'))) && JSON.stringify((await marks()).over) === JSON.stringify([['<b>Ben</b>', ''], ['Echo', 'BOT']]), await marks());
+  check('the site is told which of its visitors are bots, to draw them as it likes', JSON.stringify((await marks()).figure.sort()) === JSON.stringify([['<b>Ben</b>', false], ['Echo', true]]), (await marks()).figure);
+  bot.say('Ada: hello <i>Ben</i>');
+  check('what a bot says is marked in the chat too, and is text like anything else', (await until(page, () => !!document.querySelector('#chat .wwwad-line .wwwad-bot'))) && JSON.stringify((await marks()).chat) === JSON.stringify([['Echo', 'BOT', 'Ada: hello <i>Ben</i>']]) && await page.evaluate(() => document.querySelectorAll('#chat i, #labels i').length === 0), (await marks()).chat);
+  bot.close();
+  check('and it leaves like anyone', await until(page, () => !document.querySelector('#labels .wwwad-bot')), await marks());
 
   console.log('--- a second browser, watching');
   const other = await browser.newContext({ viewport: { width: 700, height: 600 } }), page2 = await other.newPage(), errs2 = [];

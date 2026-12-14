@@ -90,7 +90,7 @@ Server to client:
 | `watching`| `v`, `people [...]`, `sign_in`, `account` | on connecting: who is here, as a watcher is shown them; whether the site has sign-in; and `{name}` if this browser has signed in, else null |
 | `welcome` | `v`, `you` (id), `p`, `yaw`, `pitch`, `people [...]`, `watchers` | the current room, and where the server put you |
 | `watchers`| `n`                                       | how many are watching; only to denizens |
-| `join`    | `id`, `appearance`, `p`, `yaw`, `pitch`   | |
+| `join`    | `id`, `appearance`, `p`, `yaw`, `pitch`, and `bot: true` for a bot | the same fields describe each of `people` in `watching` and `welcome` |
 | `move`    | `id`, `p`, `yaw`, `pitch`                 | not sent back to the mover |
 | `say`     | `id`, `text`, `t`                         | sent to everyone, the speaker included |
 | `leave`   | `id`                                      | |
@@ -111,6 +111,22 @@ How it behaves:
   21). The server knows from the cookie sent when the WebSocket opened;
   signing in itself is plain HTTP and not part of this protocol. From
   anyone else, hello is refused with `not_signed_in`.
+- **Bots** (added 14 December 2026; decision 27 in `world-wide-wad`'s
+  design note; `docs/BOTS.md`). A bot is a program that the site's owner
+  has let in, by a name and a key in a file the server reads. It speaks
+  this protocol as anyone does, and may say hello without a browser
+  having signed in: it sends its key when it opens the WebSocket, in the
+  header `Authorization: Bearer <key>`, which a page in a browser cannot
+  set. A key the server does not know is refused with HTTP 401. Two
+  things differ for a bot. Its name is the one its owner gave it,
+  whatever its hello asks for (`account` in `watching` tells it the
+  name). And wherever a person is described, a bot has `bot: true`
+  beside its `id`, for watchers as well as denizens; a person has no
+  such field, and a client must take anything but `true` as "not a
+  bot". The field is outside `appearance` because appearance is the
+  visitor's own choice and this is not. A server from before that date
+  sends no such field and lets no bot in; a client from before it
+  ignores the field. A bot counts as one of the people in the place.
 - Saying hello makes a watcher a denizen. `welcome` lists everyone as they
   really are; the client forgets the figures it was shown as a watcher.
 - Denizens get `watchers` whenever the count changes. A place holds 150
