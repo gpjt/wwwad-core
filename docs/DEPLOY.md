@@ -1,125 +1,163 @@
-# Deploying the three sites
+# Deploying a site built on wwwad-core
 
-> **Written for the first three sites.** This guide came here on 10
-> December 2026 from the `world-wide-wad` repository, where Giles's three
-> sites (the street, the palace and the moor) are built, and it still
-> describes them: `npm run serve`, `scenes/`, `/opt/wwwad` and the
-> `gpjt.dev` addresses are that repository's and those sites'. "Decision
-> 21" and the like refer to its `docs/DESIGN.md`. Someone setting up a
-> site of their own follows the same steps with their own names and
-> addresses. It was to be rewritten for any site once a site built on this
-> repository had been deployed. Two now have been: Nerathis (12 December
-> 2026) and Hainmoor (reported 13 December 2026, since when the moor is no
-> longer in `world-wide-wad` and no `wwwad@hainmoor` runs). Until the
-> rewrite, the `docs/DEPLOY.md` of either of those repositories is the
-> closer model for a site built on this one.
+How to put a World-wide WAD site on the internet: what has to run, what
+the web server in front of it must do, and the steps, with example
+files in `deploy/`.
 
-How the street, the palace and the moor are put on the internet as
-`amagasa.gpjt.dev`, `palazzo.gpjt.dev` and
-`hainmoor.gpjt.dev`.
+Status: rewritten on 14 December 2026 for any site. It was first written
+for three sites built in one repository, and was followed in that form by
+Giles on 10 December 2026. What is here now is drawn from what was done
+since: four sites (`gpjt/amagasa`, `gpjt/palazzo`, `gpjt/hainmoor`,
+`gpjt/nerathis`) each deployed from a repository of its own between 12
+and 14 December 2026, by the `docs/DEPLOY.md` in each. Giles reports
+that all four work. **Nobody has yet followed this form of the note from
+top to bottom**, and nobody but Giles has deployed a site. The example
+service file is those four sites' with the name changed; the example
+nginx file is their VM's with the sites changed, and has not been
+through `nginx -t` since. Step 1 of "Installing a site" and the server's
+start command were rehearsed on a developer's machine on 14 December
+2026, from a fresh clone of `gpjt/nerathis` with no sign-in settings:
+the page was served. Facts about the server were read in
+`server/wwwad_server/`.
 
-Status: **carried out by Giles on 10 December 2026**, on an Arch VM, by
-following this document; he reports that it went smoothly and that the
-sites are up. Which of the checks under "Checking it" he ran is not
-recorded here, and nothing has been measured. The same day the first
-person other than Giles, a friend, signed in and joined, and Giles showed
-him round.
+## What a deployed site is
 
-## The shape of it
+One process, `wwwad-server` from this repository, given two files:
+
+- `place.json`: what the server is told about the place (its name, its
+  bounds, how fast a visitor may go, where visitors may arrive).
+- the site's page, one HTML file.
+
+That process serves the page at `/`, the WebSocket at `/ws`, and, when
+sign-in is set up, `/auth/google/login`, `/auth/google/callback` and
+`/auth/signout`. It keeps nothing on disk, and listens on `127.0.0.1`
+unless told otherwise.
+
+In front of it goes a web server that ends TLS and passes everything
+on. The page and the server that speaks to it come from the same
+process, so they cannot get out of step.
 
 ```
-browser ── https ──▶ front nginx (the Proxmox host: TLS, Let's Encrypt)
-                         │ http, Host header unchanged
+browser ── https ──▶ web server (TLS, the site's name)
+                         │ http to 127.0.0.1:<port>, Host header unchanged
                          ▼
-                     nginx on the VM (port 80: gzip, one server block a site)
-                         │ http to 127.0.0.1
-          ┌──────────────┼──────────────┐
-          ▼              ▼              ▼
-     wwwad@amagasa  wwwad@palazzo  wwwad@hainmoor
-       port 8765      port 8766      port 8767
+                     wwwad-server --place place.json --page dist/index.html
 ```
 
-- One VM runs all three sites. Each is its own process with its own
-  settings, so moving one to a machine of its own later is a change to
-  nginx and nothing else.
-- Each server process serves its page as well as its WebSocket and its
-  sign-in addresses. A site is one HTML file, and nginx gains little by
-  serving it; this way the page and the server that speaks to it cannot
-  get out of step.
-- The servers listen on `127.0.0.1` only. The VM's nginx is the way in.
+Several sites can share a machine: one process and one port each, and
+one name each at the web server. A site moves to another machine by
+changing where the web server passes its name.
 
-## What each nginx must do
+## What the web server in front must do
 
-Both the front one and the VM's:
+Every web server on the way, if there is more than one:
 
-- **Pass the `Host` header unchanged** (`proxy_set_header Host $host;`). A
-  server refuses a WebSocket opened by a page whose address does not match
-  the `Host` it was asked for.
+- **Pass the `Host` header unchanged** (in nginx:
+  `proxy_set_header Host $host;`). The server refuses, with `403`, a
+  WebSocket opened by a page whose address does not match the `Host` it
+  was asked for. (A page served from somewhere else needs
+  `--allow-origin https://that.address` on the server.)
 - **Pass the WebSocket upgrade** for `/ws`: HTTP 1.1, with the `Upgrade`
   and `Connection` headers.
 - **Not time out a quiet connection too soon.** The server pings every 20
-  seconds (the `websockets` library's default), so the default 60 seconds
-  may do; the VM's configuration sets an hour to be safe.
+  seconds (the `websockets` library's default), so nginx's default of 60
+  seconds may do; the example sets an hour to be safe.
+- **Serve the site over `https`**, and redirect `http` to it. Google
+  sends nobody back to a plain `http` address other than `localhost`.
+- **Compress**, if it can. The server sends the page as it is; the four
+  sites' pages are a few hundred kilobytes of script.
 
-The front nginx also redirects `http` to `https`. The VM's is in
-`deploy/nginx.conf`.
+`deploy/nginx.conf` is an example that does all but TLS, which in the
+deployment it came from is done by another nginx in front.
 
-## Setting up the VM, once
+## What the site's repository must hold
 
-The VM runs Arch Linux. It needs `git`, `nginx`, Node 22 or later (only
-to build the pages) and `uv`:
+These steps assume a site built the way the four are. `gpjt/nerathis` is
+the smallest to copy from.
+
+- `package.json` with this repository as a git dependency pinned to a
+  commit, so that `npm ci` puts the server and the client files in
+  `node_modules/wwwad-core`. Under npm 12 that needs `allow-git=all` in
+  the site's `.npmrc`.
+- A build (`npm run build`) that joins core's client files and the
+  site's own into `dist/index.html`.
+- `place.json`.
+
+None of that is required by the server: any way of getting this
+repository's `server/` folder, a `place.json` and a page onto the
+machine will do.
+
+**Portals must lead to real addresses.** The four sites build with
+`WWWAD_SITES=deploy/sites.json`, a file in each that lists the deployed
+address of every site it links to; without it their portals lead to
+ports on whatever host the page came from, which is right only on a
+developer's machine. That is those sites' own arrangement, not this
+repository's, and whether it stays is an open question in
+`world-wide-wad`'s design note.
+
+## Setting up the machine, once
+
+It needs `git`, Node 22 or later (only to fetch and build), `uv` (which
+fetches Python and the server's one dependency) and a web server. On
+Arch Linux, with nginx:
 
 ```
 sudo pacman -S --needed git nginx nodejs npm uv
 sudo systemctl enable --now nginx
 ```
 
-(On another distribution the steps are the same, apart from the package
-names and the `user` line at the top of `deploy/nginx.conf`.)
+A user for the servers to run as, and a folder for settings:
 
-1. **A user and the code.**
+```
+sudo useradd --system --shell /usr/bin/nologin wwwad
+sudo mkdir /etc/wwwad
+```
 
-   ```
-   sudo useradd --system --home /opt/wwwad --shell /usr/bin/nologin wwwad
-   sudo git clone https://github.com/gpjt/world-wide-wad.git /opt/wwwad
-   sudo chown -R wwwad:wwwad /opt/wwwad
-   ```
+## Installing a site
 
-   (If the repo is private, that address will ask for a login: use a
-   deploy key, or copy the code over another way.)
+The examples are for a site called `example`, in a repository
+`github.com/you/example`, served at `https://example.org` on port 8765.
+Each site on a machine needs a port of its own.
 
-2. **Build the pages for deployment, and install the server.** Run these as
-   `wwwad` (`sudo -u wwwad -H bash`, then `cd /opt/wwwad`):
+1. **The code, the page and the server.**
 
    ```
-   WWWAD_SITES=deploy/sites.json npm run build
-   uv sync --project server --no-dev
+   sudo git clone https://github.com/you/example.git /opt/example
+   sudo chown -R wwwad:wwwad /opt/example
    ```
 
-   `WWWAD_SITES=deploy/sites.json` is what makes the portals lead to the
-   real addresses. Without it they lead to ports 8765 to 8767 of whatever
-   host the page came from, which is right only on a developer's machine.
-   `uv sync` makes `server/.venv`, with the `wwwad-server` command in it.
+   Then as `wwwad`:
 
-3. **Settings, one file a site.** Make `/etc/wwwad/`, and in it
-   `amagasa.env`, `palazzo.env` and `hainmoor.env`, named after the
-   folders in `scenes/` as the addresses are. For the street:
+   ```
+   sudo -u wwwad -H bash
+   cd /opt/example
+   npm ci --omit=dev
+   npm run build
+   uv sync --project node_modules/wwwad-core/server --no-dev
+   exit
+   ```
+
+   `uv sync` makes `node_modules/wwwad-core/server/.venv`, with the
+   `wwwad-server` command in it. (The four sites' build line is
+   `WWWAD_SITES=deploy/sites.json npm run build`: see above.)
+
+2. **Settings.** Make `/etc/wwwad/example.env`:
 
    ```
    PORT=8765
-   WWWAD_PUBLIC_URL=https://amagasa.gpjt.dev
+   WWWAD_PUBLIC_URL=https://example.org
    WWWAD_GOOGLE_CLIENT_ID=...
    WWWAD_GOOGLE_CLIENT_SECRET=...
    WWWAD_SESSION_SECRET=...
    WWWAD_ALLOWED_EMAILS=/etc/wwwad/allowed.txt
    ```
 
-   The palace is the same with `PORT=8766` and
-   `https://palazzo.gpjt.dev`; the moor with `PORT=8767` and
-   `https://hainmoor.gpjt.dev`. No trailing slash on the address.
-   The Google keys are the deployed sites' client from Part 2 of
-   `docs/SIGN-IN-SETUP.md`, the same in all three files. Give each site a
-   session secret of its own. One `allowed.txt` can serve all three.
+   No trailing slash on the address. The four lines after it are
+   sign-in: where the keys come from, how to make a session secret and
+   what goes in `allowed.txt` are in `docs/SIGN-IN-SETUP.md`. Leave all
+   four out and the site runs with every visitor a watcher; give only
+   some and the server refuses to start, and says which are missing.
+   Never put this file in a repository.
 
    ```
    sudo chown -R root:wwwad /etc/wwwad
@@ -127,40 +165,36 @@ names and the `user` line at the top of `deploy/nginx.conf`.)
    sudo chmod 640 /etc/wwwad/*
    ```
 
-4. **The services.**
+3. **The service.** `deploy/site.service` here is written for a site
+   called `example` in `/opt/example`. For that site:
 
    ```
-   sudo cp /opt/wwwad/deploy/wwwad@.service /etc/systemd/system/
+   sudo cp /opt/example/node_modules/wwwad-core/deploy/site.service /etc/systemd/system/example.service
    sudo systemctl daemon-reload
-   sudo systemctl enable --now wwwad@amagasa wwwad@palazzo wwwad@hainmoor
-   systemctl status 'wwwad@*'
-   sudo journalctl -u wwwad@amagasa -n 20
+   sudo systemctl enable --now example
+   sudo journalctl -u example -n 20
    ```
 
-   Each log should say `listening on http://127.0.0.1:876x/` and should
-   not carry the warning that no sign-in is set up.
+   For a site of another name, change the name throughout the file
+   first; the top of the file gives the command. (The four sites each
+   keep their own in `deploy/<name>.service`.) The log should say
+   `listening on http://127.0.0.1:8765/`, and should not carry the
+   warning that no sign-in is set up, unless none is. `journalctl` needs
+   `sudo`: the service's records are not shown to other users.
 
-5. **nginx on the VM.**
+4. **The web server.** Give it the site's name, passed to the port, as
+   under "What the web server in front must do". With nginx as in
+   `deploy/nginx.conf`, that is one `server` block more, and then:
 
    ```
-   sudo cp /etc/nginx/nginx.conf /etc/nginx/nginx.conf.orig
-   sudo cp /opt/wwwad/deploy/nginx.conf /etc/nginx/nginx.conf
    sudo nginx -t && sudo systemctl reload nginx
    ```
 
-   `deploy/nginx.conf` is the whole configuration in one file: it
-   replaces the one the package installed and includes nothing else.
-
-6. **The front nginx**: three sites, each passing everything to the VM's
-   port 80 with the `Host` header and the WebSocket upgrade, as above.
-
-7. **Google.** The deployed client's redirect addresses must be exactly
-   these (Part 2 of `docs/SIGN-IN-SETUP.md`):
+5. **Google**, if there is sign-in: the client's redirect addresses must
+   include exactly
 
    ```
-   https://amagasa.gpjt.dev/auth/google/callback
-   https://palazzo.gpjt.dev/auth/google/callback
-   https://hainmoor.gpjt.dev/auth/google/callback
+   https://example.org/auth/google/callback
    ```
 
 ## Checking it
@@ -168,58 +202,70 @@ names and the `user` line at the top of `deploy/nginx.conf`.)
 From anywhere:
 
 ```
-curl -s -o /dev/null -D - https://amagasa.gpjt.dev/ | head -5          # 200, text/html
-curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' https://amagasa.gpjt.dev/ | grep -i content-encoding     # gzip
-curl -s -o /dev/null -D - https://amagasa.gpjt.dev/auth/google/login | grep -i '^location'    # accounts.google.com, with redirect_uri=https%3A%2F%2Famagasa...
+curl -s -o /dev/null -D - https://example.org/ | head -5          # 200, text/html
+curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' https://example.org/ | grep -i content-encoding     # gzip
+curl -s -o /dev/null -D - https://example.org/auth/google/login | grep -i '^location'    # accounts.google.com, with redirect_uri=https%3A%2F%2Fexample.org...
 ```
 
 (These make ordinary GET requests and print the headers. `curl -I` asks
 with HEAD, which the server does not answer.)
 
 The last one matters: if `redirect_uri` there starts `http%3A` or names
-`127.0.0.1`, `WWWAD_PUBLIC_URL` is not reaching that server.
+`127.0.0.1`, `WWWAD_PUBLIC_URL` is not reaching the server.
 
-Then in a browser, for each site:
+Then in a browser:
 
-1. The page loads and you are walking, a watcher, with "Sign in with
-   Google" at the bottom left. If that button is missing, the WebSocket is
-   not getting through: look for `403` in the browser's network panel (the
-   `Host` header is being changed on the way) or a failed upgrade.
+1. The page loads and you are a watcher, with "Sign in with Google"
+   offered. If that button is missing, the WebSocket is not getting
+   through: look for `403` in the browser's network panel (the `Host`
+   header is being changed on the way) or a failed upgrade.
 2. Sign in, join in, and see yourself from a second browser.
-3. Stand still for two minutes and check that you are still there in the
+3. Stay still for two minutes and check that you are still there in the
    second browser: that is the proxy timeouts.
-4. Walk through each portal. The label should name the real host, and you
+4. Go through each portal. Its label should name the real host, and you
    should arrive at the other site.
 5. On a phone: sign in, and check the chat box sits above the keyboard.
 
 ## Updating
 
-As `wwwad`, in `/opt/wwwad`:
+As `wwwad`, in `/opt/example`:
 
 ```
 git pull
-WWWAD_SITES=deploy/sites.json npm run build
-uv sync --project server --no-dev
+npm ci --omit=dev
+npm run build
+uv sync --project node_modules/wwwad-core/server --no-dev
 ```
 
-then `sudo systemctl restart 'wwwad@*'`.
+then:
 
-A page change needs only the build: the server reads the page from disk
-for each request. A restart drops every connection. Pages reconnect by
-themselves within a few seconds and denizens rejoin without being asked,
-but everyone sees everyone else vanish and come back.
+```
+sudo systemctl restart example
+```
 
-Adding or removing a friend is an edit to `/etc/wwwad/allowed.txt`, with no
-restart.
+`npm ci` empties `node_modules` and fills it again, which takes the
+server's `.venv` with it; that is why `uv sync` is run every time, and
+why the service is restarted afterwards. When only the site's own page
+has changed (`package.json` and `place.json` untouched), `git pull` and
+the build are enough, with no restart: the server reads the page from
+disk for each request.
 
-## Not done yet
+A restart drops every connection. Pages reconnect by themselves within a
+few seconds and denizens rejoin without being asked, but everyone sees
+everyone else vanish and come back.
 
-- **No limit on connections from one address.** The servers do not read
-  `X-Forwarded-For`, so they see every visitor as `127.0.0.1`. nginx's
-  `limit_conn` on the front proxy is the simple stopgap.
+Adding or removing a friend is an edit to the file of allowed emails,
+with no restart.
+
+## Not done
+
+- **No limit on connections from one address.** The server does not read
+  `X-Forwarded-For`, so behind a web server it sees every visitor as
+  `127.0.0.1`. nginx's `limit_conn` in front is the simple stopgap.
 - **The page is sent whole on every visit.** It is marked `no-cache` and
-  has no `ETag`, so a returning browser downloads it again (compressed).
+  has no `ETag`, so a returning browser downloads it again.
 - **No monitoring** beyond `systemctl status` and the journal.
-- **Nothing backs anything up, and nothing needs to be**: the servers keep
-  no state on disk. The settings files and `allowed.txt` are the only
-  things on the VM that are not in the repo.
+- **Nothing backs anything up, and nothing needs to be**: the server
+  keeps no state on disk. The settings file and the list of allowed
+  emails are the only things on the machine that are not in a
+  repository.

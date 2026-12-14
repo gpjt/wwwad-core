@@ -1,0 +1,39 @@
+# A World-wide WAD site as a systemd service: an example to copy and edit.
+#
+# It is written for a site called "example", checked out at /opt/example, built as the guide
+# describes (docs/DEPLOY.md here), run by a user called wwwad, with its settings in
+# /etc/wwwad/example.env. To make one for a site of another name:
+#
+#   sed 's/example/yourname/g' site.service > yourname.service
+#
+# then install it as /etc/systemd/system/yourname.service and:
+#
+#   systemctl daemon-reload
+#   systemctl enable --now yourname
+
+[Unit]
+Description=World-wide WAD site: example
+After=network.target
+
+[Service]
+User=wwwad
+Group=wwwad
+WorkingDirectory=/opt/example
+# PORT and the WWWAD_ settings (the Google keys, the session secret, the list of allowed
+# emails, the site's public address). Without the WWWAD_ ones the site still runs, and
+# every visitor is a watcher.
+EnvironmentFile=/etc/wwwad/example.env
+# The server is wwwad-core's, which `npm ci` puts in node_modules and `uv sync` installs there.
+# It listens on 127.0.0.1 only, which is the default: a web server on this machine is the way in.
+ExecStart=/opt/example/node_modules/wwwad-core/server/.venv/bin/wwwad-server --place place.json --page dist/index.html --port ${PORT}
+Restart=on-failure
+RestartSec=2
+
+# The server needs to read its own files and nothing else.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

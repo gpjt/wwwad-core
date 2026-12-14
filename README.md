@@ -32,9 +32,10 @@ This repository holds what a site needs whatever it looks like:
   a 2D canvas with visitors as discs and one portal. The page-side files
   are tested against it (`test/page.test.cjs`), and `plain.js` in it is
   the shortest example of a site that uses them.
-- `docs/SIGN-IN-SETUP.md` getting keys from Google.
-- `docs/DEPLOY.md` and `deploy/` how the first three sites are deployed,
-  as an example.
+- `docs/DEPLOY.md` putting a site on the internet, with an example
+  service file and nginx configuration in `deploy/`.
+- `docs/SIGN-IN-SETUP.md` getting keys from Google, for a site whose
+  owner wants visitors to be able to join in.
 
 Walking is not here: nothing in this repository assumes how visitors
 move. Sites whose visitors go on foot use

@@ -61,8 +61,15 @@ repository is for and how it is to grow.
 - `test/server.cjs`: starts a server for a test, with sign-in set up
   against the stand-in. Sites' own tests use it too. `test/place.json` is
   the tests' example place (it is Amagasa Street's).
-- `docs/DEPLOY.md`, `docs/SIGN-IN-SETUP.md` and `deploy/` still describe
-  the first three sites; each says so at its top.
+- `docs/DEPLOY.md`, `docs/SIGN-IN-SETUP.md` and `deploy/`: for the owner
+  of any site, with `example.org` and a site called `example` (rewritten
+  14 December 2026; before that they described Giles's first three
+  sites). `deploy/site.service` and `deploy/nginx.conf` are examples to
+  copy: nothing runs from them. The VM that Giles's four sites run on is
+  described in `world-wide-wad` (`docs/DEPLOY.md`, `deploy/nginx.conf`),
+  and each site's own steps in its repository. Each guide's status
+  paragraph says what has been carried out and what has not: keep that
+  true, and put every command in a command block.
 - Not here: walking, and the browser test tools for 3D scenes. Walking
   is in a repository of its own, `wwwad-walk` (Giles, 12 December 2026),
   because nothing here may assume how visitors move. The test tools are
