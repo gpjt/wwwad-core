@@ -9,7 +9,7 @@ The message formats are also described at the top of
 differ. A change to either is a design decision: keep this file, that one,
 the server, the client and their tests in step.
 
-This text was moved here on 10 December 2026 from `docs/DESIGN.md` in the
+This text was moved here on 10 December 2026 from the design note (now `DESIGN.md`) in the
 `world-wide-wad` repository, where the reasons for these choices are
 recorded as numbered decisions. "Decision 19" and the like below refer to
 that note. The examples name the three sites built there: Amagasa Street

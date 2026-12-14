@@ -1,6 +1,6 @@
 """World-wide WAD presence and chat relay.
 
-The server relays; it does not simulate. See docs/DESIGN.md.
+The server relays; it does not simulate. See docs/PROTOCOL.md, and DESIGN.md in the world-wide-wad repository for why.
 
     protocol.py  what a valid message looks like, and the limits
     place.py     what the server knows about one place (its size, arrival points)

@@ -5,7 +5,7 @@ protocol client, and the documents that say what a site must do. Sites are
 built in other repositories and depend on this one.
 
 Read `docs/PROTOCOL.md` before changing anything. The reasons behind it,
-and every design decision so far, are in `docs/DESIGN.md` of the
+and every design decision so far, are in `DESIGN.md` of the
 `world-wide-wad` repository (usually checked out beside this one), which
 is still where decisions are recorded. Decision 23 there says what this
 repository is for and how it is to grow.
@@ -64,10 +64,12 @@ repository is for and how it is to grow.
 - `docs/DEPLOY.md`, `docs/SIGN-IN-SETUP.md` and `deploy/`: for the owner
   of any site, with `example.org` and a site called `example` (rewritten
   14 December 2026; before that they described Giles's first three
-  sites). `deploy/site.service` and `deploy/nginx.conf` are examples to
-  copy: nothing runs from them. The VM that Giles's four sites run on is
-  described in `world-wide-wad` (`docs/DEPLOY.md`, `deploy/nginx.conf`),
-  and each site's own steps in its repository. Each guide's status
+  sites). `deploy/nginx.conf` is the common part of a machine's nginx
+  configuration, meant to be installed as it is; `deploy/nginx-site.conf`
+  and `deploy/site.service` are examples a site copies and keeps its own
+  form of. Each site's own steps are in its repository. What describes
+  only Giles's own machine is in no repository (decision 24 in
+  `world-wide-wad`'s design note), and must not creep in here. Each guide's status
   paragraph says what has been carried out and what has not: keep that
   true, and put every command in a command block.
 - Not here: walking, and the browser test tools for 3D scenes. Walking

@@ -111,9 +111,14 @@ sudo systemctl enable --now nginx
 A user for the servers to run as, and a folder for settings:
 
 ```
-sudo useradd --system --shell /usr/bin/nologin wwwad
+sudo useradd --system --create-home --home-dir /var/lib/wwwad --shell /usr/bin/nologin wwwad
 sudo mkdir /etc/wwwad
 ```
+
+The user needs a home folder that it can write to: `npm` and `uv` keep
+what they have fetched there. (On the machine this was drawn from, its
+home is the folder the first sites were installed in. The line above has
+not been run.)
 
 nginx, with a folder for the sites' files. `deploy/nginx.conf` is the
 whole configuration: it replaces the one the package installed. (On
