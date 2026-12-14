@@ -12,9 +12,10 @@ since: four sites (`gpjt/amagasa`, `gpjt/palazzo`, `gpjt/hainmoor`,
 and 14 December 2026, by the `docs/DEPLOY.md` in each. Giles reports
 that all four work. **Nobody has yet followed this form of the note from
 top to bottom**, and nobody but Giles has deployed a site. The example
-service file is those four sites' with the name changed; the example
-nginx file is their VM's with the sites changed, and has not been
-through `nginx -t` since. Step 1 of "Installing a site" and the server's
+service file is those four sites' with the name changed. The example
+nginx files are their VM's one file split in two, the common part and
+one site, joined by an `include`; **the split has not been through
+`nginx -t`**. Step 1 of "Installing a site" and the server's
 start command were rehearsed on a developer's machine on 14 December
 2026, from a fresh clone of `gpjt/nerathis` with no sign-in settings:
 the page was served. Facts about the server were read in
@@ -67,8 +68,9 @@ Every web server on the way, if there is more than one:
 - **Compress**, if it can. The server sends the page as it is; the four
   sites' pages are a few hundred kilobytes of script.
 
-`deploy/nginx.conf` is an example that does all but TLS, which in the
-deployment it came from is done by another nginx in front.
+`deploy/nginx.conf` does all but TLS, which in the deployment it came
+from is done by another web server in front. It holds no site: each
+site adds a file of its own, like `deploy/nginx-site.conf`.
 
 ## What the site's repository must hold
 
@@ -112,6 +114,20 @@ A user for the servers to run as, and a folder for settings:
 sudo useradd --system --shell /usr/bin/nologin wwwad
 sudo mkdir /etc/wwwad
 ```
+
+nginx, with a folder for the sites' files. `deploy/nginx.conf` is the
+whole configuration: it replaces the one the package installed. (On
+Debian and Ubuntu change its `user` line, as the file says.) It can be
+fetched by itself:
+
+```
+sudo cp /etc/nginx/nginx.conf /etc/nginx/nginx.conf.orig
+sudo curl -fsS -o /etc/nginx/nginx.conf https://raw.githubusercontent.com/gpjt/wwwad-core/main/deploy/nginx.conf
+sudo mkdir -p /etc/nginx/wwwad
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Until a site is added, nginx answers nothing.
 
 ## Installing a site
 
@@ -183,10 +199,13 @@ Each site on a machine needs a port of its own.
    `sudo`: the service's records are not shown to other users.
 
 4. **The web server.** Give it the site's name, passed to the port, as
-   under "What the web server in front must do". With nginx as in
-   `deploy/nginx.conf`, that is one `server` block more, and then:
+   under "What the web server in front must do". With nginx set up as
+   above, that is one file, like `deploy/nginx-site.conf` here with the
+   site's name and port. A site should keep its own in its repository
+   (the four keep it as `deploy/nginx.conf`):
 
    ```
+   sudo cp /opt/example/deploy/nginx.conf /etc/nginx/wwwad/example.conf
    sudo nginx -t && sudo systemctl reload nginx
    ```
 
