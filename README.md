@@ -39,8 +39,8 @@ This repository holds what a site needs whatever it looks like:
 
 Walking is not here: nothing in this repository assumes how visitors
 move. Sites whose visitors go on foot use
-[wwwad-walk](https://github.com/gpjt/wwwad-walk). The browser test tools
-for 3D scenes are each site's own.
+[wwwad-walk](https://github.com/gpjt/wwwad-walk), which also has the
+browser test tools for walking sites, built on the ones here.
 
 ## Sign-in
 
@@ -62,8 +62,9 @@ do it.
 Begun on 10 December 2026 by moving the server and the client here from
 `world-wide-wad`, with their history. The chat box, visitors and portal
 links were copied here on 11 December 2026 and adapted so that they do
-not assume walking. One site depends on this repository, Nerathis, by a
-git address in its `package.json`. Since 12 December 2026 the three
+not assume walking. Four sites depend on this repository, each by a git
+address in its `package.json`: `gpjt/amagasa`, `gpjt/palazzo`,
+`gpjt/hainmoor` and `gpjt/nerathis`, all deployed. Since 12 December 2026 the three
 page-side files have a browser test of their own here, and a place file
 may say that height counts when the server judges how far a move is.
 
