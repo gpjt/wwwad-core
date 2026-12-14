@@ -134,7 +134,7 @@ names and the `user` line at the top of `deploy/nginx.conf`.)
    sudo systemctl daemon-reload
    sudo systemctl enable --now wwwad@amagasa wwwad@palazzo wwwad@hainmoor
    systemctl status 'wwwad@*'
-   journalctl -u wwwad@amagasa -n 20
+   sudo journalctl -u wwwad@amagasa -n 20
    ```
 
    Each log should say `listening on http://127.0.0.1:876x/` and should
