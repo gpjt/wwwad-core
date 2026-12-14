@@ -42,6 +42,21 @@ move. Sites whose visitors go on foot use
 [wwwad-walk](https://github.com/gpjt/wwwad-walk). The browser test tools
 for 3D scenes are each site's own.
 
+## Sign-in
+
+A site runs with no sign-in at all, and then every visitor is a watcher:
+they see the place and each other, and cannot be seen by name or speak.
+For visitors to join in, the site's owner sets up sign-in with Google
+and a list of who is allowed (`docs/SIGN-IN-SETUP.md`).
+
+**Google is the only way to sign in that is supported for now.** That is
+a starting point, chosen to get sites up and running, and not a view
+that every site should use it: how a site's visitors sign in ought to be
+its owner's choice. If you want something else, please open an issue on
+this repository (https://github.com/gpjt/wwwad-core/issues), or add your
+voice to one that is already there. That is what will tell us when to
+do it.
+
 ## Status
 
 Begun on 10 December 2026 by moving the server and the client here from

@@ -10,6 +10,14 @@ is what lets the people on a site's list join in under a name. Why it
 works this way is decision 21 in the design note of
 `gpjt/world-wide-wad`.
 
+**Google is the only way to sign in that is supported for now.** That is
+a starting point, chosen to get sites up and running, and not a view
+that every site should use it: how a site's visitors sign in ought to be
+its owner's choice. If you want something else, please open an issue on
+this repository (https://github.com/gpjt/wwwad-core/issues), or add your
+voice to one that is already there. That is what will tell us when to
+do it.
+
 Status: rewritten on 14 December 2026 for any site; before that it was
 written for three sites of Giles's and named them throughout. The steps
 are the ones he followed: Part 1 on 9 December 2026, Part 2 by 10
