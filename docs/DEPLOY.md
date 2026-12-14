@@ -119,7 +119,11 @@ The user needs a home folder that it can write to: `npm` and `uv` keep
 what they have fetched there, and `uv` may put a Python of its own
 there, which the server then runs from. So the home must not be under
 `/home`: the example service sets `ProtectHome=true`, which hides
-`/home` from the server. (The line above has not been run as written.)
+`/home` from the server. (The line above has not been run as written.
+On the machine this guide was drawn from, the user existed already and
+was moved to `/var/lib/wwwad` on 14 December 2026; all four sites were
+then installed afresh from that home by the "Updating" steps, and
+worked.)
 
 nginx, with a folder for the sites' files. `deploy/nginx.conf` is the
 whole configuration: it replaces the one the package installed. (On
