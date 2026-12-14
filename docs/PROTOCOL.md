@@ -62,8 +62,11 @@ moor").
   `arrive` from the address bar.
 - A portal's target is written once in the scene's source, like a link in a
   page. It is an ordinary URL, or `:8766/` meaning "this host, that port"
-  for sites served side by side from one machine while they are built (the
-  street is on 8765, the palace on 8766 and the moor on 8767).
+  for sites served side by side from one machine while they are built.
+  (The four `gpjt.dev` sites used that form by default until 14 December
+  2026. They now write each other's real addresses and nothing else, so
+  a page built on a developer's machine links to the deployed sites;
+  the short form is still understood, and tests use it.)
 - A site should show where a portal leads (its host name at least) before the
   visitor steps through, as a browser shows a link target.
 

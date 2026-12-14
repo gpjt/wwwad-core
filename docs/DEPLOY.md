@@ -89,13 +89,10 @@ None of that is required by the server: any way of getting this
 repository's `server/` folder, a `place.json` and a page onto the
 machine will do.
 
-**Portals must lead to real addresses.** The four sites build with
-`WWWAD_SITES=deploy/sites.json`, a file in each that lists the deployed
-address of every site it links to; without it their portals lead to
-ports on whatever host the page came from, which is right only on a
-developer's machine. That is those sites' own arrangement, not this
-repository's, and whether it stays is an open question in
-`world-wide-wad`'s design note.
+**Portals are links, and lead where they say.** The four sites write
+the other sites' real addresses in their source, as a page writes a
+link's; nothing about the build or the machine changes where a portal
+leads.
 
 ## Setting up the machine, once
 
@@ -164,8 +161,7 @@ Each site on a machine needs a port of its own.
    ```
 
    `uv sync` makes `node_modules/wwwad-core/server/.venv`, with the
-   `wwwad-server` command in it. (The four sites' build line is
-   `WWWAD_SITES=deploy/sites.json npm run build`: see above.)
+   `wwwad-server` command in it.
 
 2. **Settings.** Make `/etc/wwwad/example.env`:
 
