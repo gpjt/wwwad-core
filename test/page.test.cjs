@@ -6,7 +6,7 @@
 //      being seen, talking, a watcher's view, changing name, the portal and the Back button, signing out
 //   node test/page.test.cjs          (npm run test:page)
 const path = require('path');
-const { chromium } = require('playwright');
+const { launch } = require('./tools/browser.cjs');       // the tools that sites' tests share: here, only how a browser is started
 const { startServer, asUser } = require('./server.cjs');
 const { buildPage } = require('./page/build.cjs');
 const { wwwadConnect } = require('../client/wwwad.js');
@@ -208,7 +208,7 @@ async function real(browser, file) {
 
 (async () => {
   const file = buildPage();
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, headless: true, args: ['--no-sandbox'] });
+  const browser = await launch(['--no-sandbox']);       // no 3D here, so none of the flags for software WebGL
   try { await alone(browser, file); await hostile(browser, file); await real(browser, file); }
   catch (err) { console.error(err); fails.push('the test itself failed: ' + err.message); }
   await browser.close();

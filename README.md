@@ -23,6 +23,11 @@ This repository holds what a site needs whatever it looks like:
   portal or goes into it.
 - `test/server.cjs` starts a real server for a test, signed in against a
   stand-in for Google (`server/tests/mock_google.py`).
+- `test/tools/` what a site's own browser tests can use: `prod.cjs`,
+  `fail.cjs`, `shot.cjs`, and `browser.cjs` for tests a site writes
+  itself. `docs/TESTING.md` says how, and what a page must provide.
+- `scripts/serve.cjs` runs a site on a developer's machine, from that
+  site's folder.
 - `test/page/` the Plain: the least a site can be, a flat square drawn on
   a 2D canvas with visitors as discs and one portal. The page-side files
   are tested against it (`test/page.test.cjs`), and `plain.js` in it is

@@ -43,6 +43,21 @@ repository is for and how it is to grow.
   names and chat, bad colours, nonsense messages); and against the real
   server twice over, so that there is a portal to go through. Sites still
   test their own use of this code in their own repositories.
+- `test/tools/`: the browser test tools that sites share (since 14
+  December 2026; before that each site had a copy). `browser.cjs` is the
+  helper (which site, start a browser, serve a page offline, collect
+  errors, report); `prod.cjs` the page as published; `fail.cjs` what it
+  says when it cannot start; `shot.cjs` pictures and expectations. They
+  run from a site's folder and read its `test/site.cjs`. Nothing in them
+  may assume how visitors move: tools for walking are `wwwad-walk`'s,
+  built on these. `docs/TESTING.md` lists what the tools need of a page.
+  **That list is an interface**: changing what a tool touches in a page
+  changes every site's tests, so change the note with it and try the
+  change in each site before pinning. They answer requests for three.js
+  from the site's `node_modules`; that is as near as this repository
+  comes to rendering, and nothing in `client/` may follow it.
+- `scripts/serve.cjs`: runs a site locally from the site's folder (each
+  site had a copy of this too).
 - `test/server.cjs`: starts a server for a test, with sign-in set up
   against the stand-in. Sites' own tests use it too. `test/place.json` is
   the tests' example place (it is Amagasa Street's).
