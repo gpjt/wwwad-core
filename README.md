@@ -71,6 +71,22 @@ address in its `package.json`: `gpjt/amagasa`, `gpjt/palazzo`,
 page-side files have a browser test of their own here, and a place file
 may say that height counts when the server judges how far a move is.
 
+## Depending on this
+
+A site depends on this repository by a git address pinned to a commit:
+
+```
+npm install "git+https://github.com/gpjt/wwwad-core.git#<commit>"
+```
+
+Under npm 12 the site needs `allow-git=all` in its `.npmrc`. No GitHub
+account or SSH key is needed: the repository is public. npm records the
+address in the site's `package.json` as `github:gpjt/wwwad-core#<commit>`
+and in its lock file as an SSH address, and fetches over HTTPS all the
+same (tried on 15 December 2026 with npm 11.8, a clean cache and SSH
+made to fail). To move to a newer core, run the same line with the new
+commit.
+
 ## Commands
 
 ```
