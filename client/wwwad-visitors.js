@@ -51,6 +51,7 @@
 //   net.returning                           // [x, y, z, yawRadians] where they stood before leaving to sign in, or null: put them back there
 //   net.account, net.signIn                 // who the server says they are ({ name } or null), and whether the site has sign-in
 //   net.joined, net.present, net.name, net.colour, net.chat, net.client, net.visitors (a Map), net.drawn
+//   net.showPosition(true); net.positionShown   // the readout of where they stand: see "Where am I" below
 //
 // One visitor in the list: { id, name, colour, x, y, z, yaw (radians, the way
 // their camera looks), pitch (radians up from level; 0 from a site that
@@ -71,6 +72,13 @@
 // class "wwwad-who" and two buttons, and shown when "Join in" is pressed.
 // `chat` is the chat box's container. document.body.dataset.net is "on" for a
 // denizen, "watch" for a watcher, and "off" when there is no server.
+//
+// Where am I: a small line of numbers at the top of the page, "12.3, 0, -8.1 yaw 270": where the visitor is, as
+// me() gives it, in the place's metres, and the way they face in the protocol's degrees (0 looks along -Z, positive
+// turns left). It is for someone building the site, or placing a bot in it, and is off unless asked for. A denizen
+// turns it on with "Show my position" in the You panel. Anyone, joined in or not, server or none, can add
+// position=on to the page's address after the # (https://example.org/#position=on) and position=off to be rid of
+// it; the line has Copy and Hide buttons of its own. The choice is remembered in this browser, for this site.
 //
 // Everything said, and every name, is untrusted: it may come from a hostile
 // visitor, a hostile server, or a hostile link. All of it is cleaned
@@ -104,6 +112,13 @@ const WWWAD_VISITORS_CSS = `
 :where(.wwwad-who) { box-sizing: border-box; max-width: 100%; pointer-events: auto; padding: 12px 14px; border-radius: 14px; background: var(--wwwad-panel, rgba(20, 20, 24, 0.72)); border: 1px solid var(--wwwad-edge, rgba(244, 244, 244, 0.25)); }
 :where(.wwwad-who) .wwwad-who-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 :where(.wwwad-chat.open) .wwwad-me { display: none; }
+:where(.wwwad-who) .wwwad-who-where { display: flex; align-items: center; gap: 0.5em; margin: 8px 0 6px; font-size: 13px; color: var(--wwwad-dim, rgba(244, 244, 244, 0.75)); cursor: pointer; }
+:where(.wwwad-who) .wwwad-who-where[hidden] { display: none; }
+:where(.wwwad-where) { position: fixed; top: 56px; left: 50%; transform: translateX(-50%); z-index: 1; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); box-sizing: border-box; padding: 4px 6px 4px 12px;
+  border-radius: 999px; background: var(--wwwad-panel, rgba(20, 20, 24, 0.72)); color: var(--wwwad-text, #f4f4f4); font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+:where(.wwwad-where[hidden]) { display: none; }
+:where(.wwwad-where) span { -webkit-user-select: text; user-select: text; }
+:where(.wwwad-where) button { font: 600 12px system-ui, sans-serif; color: inherit; cursor: pointer; padding: 3px 9px; border-radius: 999px; background: none; border: 1px solid var(--wwwad-edge, rgba(244, 244, 244, 0.25)); }
 `;
 
 // The address of this site's server, from <meta name="wwwad-server" content="/ws">: ws(s)://this-host/ws. Null means there is none
@@ -127,6 +142,32 @@ function wwwadVisitors(o) {
 
   if (!document.getElementById('wwwad-visitors-css')) { const style = document.createElement('style'); style.id = 'wwwad-visitors-css'; style.textContent = WWWAD_VISITORS_CSS; document.head.appendChild(style); }
   o.labels.classList.add('wwwad-labels');
+
+  // --- where am I: the visitor's own position, in numbers, for someone building the site or placing a bot ----------
+  const where = { el: null, text: null, tick: null, last: -1 };
+  const whereNow = () => {                                 // "12.3, 0, -8.1 yaw 270": metres, and the protocol's degrees
+    const m = o.me(), n = (v) => String(+(+v).toFixed(1) || 0), yaw = Math.round(((m[3] * 180 / Math.PI) % 360 + 360) % 360) % 360;
+    return n(m[0]) + ', ' + n(m[1]) + ', ' + n(m[2]) + ' yaw ' + yaw;
+  };
+  net.positionShown = false;
+  net.showPosition = (on) => {
+    net.positionShown = !!on; remember('wwwad.where', on ? '1' : '');
+    if (on && !where.el) {
+      const el = where.el = document.createElement('div'); el.className = 'wwwad-where'; el.setAttribute('aria-label', 'Your position');
+      where.text = document.createElement('span'); el.appendChild(where.text);
+      const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'wwwad-where-copy'; copy.textContent = 'Copy'; el.appendChild(copy);
+      const hide = document.createElement('button'); hide.type = 'button'; hide.className = 'wwwad-where-hide'; hide.textContent = 'Hide'; el.appendChild(hide);
+      copy.addEventListener('click', () => {               // where copying is not allowed the numbers can still be selected by hand
+        const done = (word) => { copy.textContent = word; setTimeout(() => { copy.textContent = 'Copy'; }, 1200); };
+        try { navigator.clipboard.writeText(where.text.textContent).then(() => done('Copied'), () => done('Select it')); } catch (err) { done('Select it'); }
+      });
+      hide.addEventListener('click', () => net.showPosition(false));
+      document.body.appendChild(el);
+    }
+    if (where.el) where.el.hidden = !on;
+    if (where.tick) where.tick.checked = !!on;
+    if (on) { where.last = -1; where.text.textContent = whereNow(); }
+  };
 
   // --- people coming and going -------------------------------------------------------
   function join(person) {
@@ -154,6 +195,7 @@ function wwwadVisitors(o) {
 
   // Called every frame while in the place: tell the server where we are, ease everyone else toward where they were last seen, and place their names.
   net.frame = (dt) => {
+    if (net.positionShown && now() - where.last > 0.15) { where.last = now(); const text = whereNow(); if (text !== where.text.textContent) where.text.textContent = text; }
     if (!net.client) return;
     if (net.present) { const m = o.me(); net.client.move([m[0], m[1], m[2]], m[3] * 180 / Math.PI, (m[4] || 0) * 180 / Math.PI); }
     if (!visitors.size) return;
@@ -222,6 +264,10 @@ function wwwadVisitors(o) {
       row.appendChild(b);
     });
 
+    // The readout of where they stand: the page's address can ask for it or send it away; otherwise as it was left last time.
+    const asked = new URLSearchParams(location.hash.replace(/^#/, '')).get('position');
+    if (asked === 'on' || asked === 'off') net.showPosition(asked === 'on'); else if (remember('wwwad.where') === '1') net.showPosition(true);
+
     if (!net.url) return;
     net.client = wwwadConnect({ url: net.url });
     const chatOptions = o.chatOptions || {};
@@ -232,6 +278,9 @@ function wwwadVisitors(o) {
     const JOIN = o.joinLabel || 'Join in', SIGN_IN = o.signInLabel || 'Sign in with Google';
     const who = o.who, joinBtn = button(SIGN_IN, net.chat.foot);
     joinBtn.classList.add('wwwad-join'); who.classList.add('wwwad-who'); who.hidden = true; o.chat.appendChild(who);
+    const whereRow = document.createElement('label'); whereRow.className = 'wwwad-who-where'; whereRow.hidden = true; who.appendChild(whereRow);      // only in the You panel: someone joining in for the first time is not asked about it
+    where.tick = document.createElement('input'); where.tick.type = 'checkbox'; where.tick.checked = net.positionShown; whereRow.appendChild(where.tick); whereRow.appendChild(document.createTextNode('Show my position'));
+    where.tick.addEventListener('change', () => net.showPosition(where.tick.checked));
     const buttons = document.createElement('div'); buttons.className = 'wwwad-who-buttons'; who.appendChild(buttons);
     const goBtn = button(JOIN, buttons), cancelBtn = button('Not now', buttons), outBtn = button('Sign out', buttons), meBtn = button('You', net.chat.foot);
     goBtn.classList.add('wwwad-go'); outBtn.classList.add('wwwad-out'); meBtn.classList.add('wwwad-me'); meBtn.setAttribute('aria-label', 'Your name and colour');
@@ -243,7 +292,7 @@ function wwwadVisitors(o) {
     const openJoin = () => {
       if (chatOptions.onOpen) chatOptions.onOpen();
       if (!box.value && net.account) box.value = wwwadCleanText(net.account.name, WWWAD_NAME_LENGTH);
-      goBtn.textContent = net.present ? 'Change' : JOIN; cancelBtn.textContent = net.present ? 'Cancel' : 'Not now'; outBtn.hidden = !net.account;
+      goBtn.textContent = net.present ? 'Change' : JOIN; cancelBtn.textContent = net.present ? 'Cancel' : 'Not now'; outBtn.hidden = !net.account; whereRow.hidden = !net.present;
       who.hidden = false; offer(); box.focus({ preventScroll: true }); box.select();
     };
     // Signing in leaves this page for the site's server, then Google, then back here. Remember where they stood, for when the page loads again.

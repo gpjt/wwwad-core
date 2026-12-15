@@ -18,6 +18,8 @@ This repository holds what a site needs whatever it looks like:
 - `client/wwwad-visitors.js` other people, apart from how they look: who
   is here, names over them, signing in and joining in, the chat box's
   wiring. A site gives it a camera and a function that draws the list.
+  Also an optional readout of where the visitor stands, for someone
+  building a site or placing a bot (`#position=on`).
 - `client/wwwad-links.js` portal links: building one, reading the one
   that brought a visitor, and what a site does when a visitor nears a
   portal or goes into it.

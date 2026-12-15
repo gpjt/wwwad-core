@@ -95,8 +95,15 @@ Things to know:
   `watching` event). Whatever name it sends is replaced by that one.
 - **Where it may stand** is anywhere inside the site's bounds
   (`place.json`). The server does not know about walls: a bot that
-  moves must know the site's floors and colliders for itself, which no
-  bot does yet.
+  moves must be given a route that a visitor could walk, or know the
+  site's floors and colliders for itself, which no bot does yet.
+- **To find the numbers for a spot**, go and stand on it. Open the
+  site with `#position=on` after its address
+  (`https://example.org/#position=on`), or, once joined in, tick "Show
+  my position" in the You panel. A line at the top of the page gives
+  where you stand and the way you face, as `x, y, z yaw degrees`, in
+  the form `--at` and `--yaw` take. It works without signing in.
+  `#position=off`, or the line's own Hide button, puts it away.
 - **Everything said in a place is heard by everyone in it.** There is no
   message addressed to one visitor. The echo bot takes as said to it
   whatever is said by someone standing within three metres of it, and

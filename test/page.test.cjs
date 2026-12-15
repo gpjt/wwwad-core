@@ -40,6 +40,24 @@ async function alone(browser, file) {
   check('nothing of the chat or of joining in is shown', await page.evaluate(() => getComputedStyle(document.getElementById('chat')).display === 'none' && document.getElementById('who').hidden));
   await page.focus('#view'); await page.keyboard.down('ArrowLeft'); await sleep(500); await page.keyboard.up('ArrowLeft');
   check('and the visitor can still move', await page.evaluate(() => window.__plain.me.x < 11.5), await page.evaluate(() => window.__plain.me));
+  check('nothing says where they are, since nobody asked', await page.evaluate(() => !document.querySelector('.wwwad-where')));
+
+  // The readout of where the visitor stands, asked for in the page's address: it needs no server and no sign-in.
+  const visit = async (hash) => { await page.goto('about:blank'); await page.goto(FAKE + hash); await ready(page); };      // by way of an empty page, or a change of # alone would not load the page afresh
+  const where = () => page.evaluate(() => { const el = document.querySelector('.wwwad-where'); return el && !el.hidden ? el.querySelector('span').textContent : null; });
+  await visit('#arrive=far-side&position=on');
+  check('asked for in the address, it gives the place they arrived at and the way they face, in the protocol\'s degrees', (await where()) === '12, 0, -8 yaw 90', await where());
+  await page.focus('#view'); await page.keyboard.down('ArrowLeft'); await sleep(500); await page.keyboard.up('ArrowLeft'); await sleep(300);
+  const moved = await where(), at = await page.evaluate(() => window.__plain.me);
+  check('it follows them as they move, to a tenth of a metre', moved === (+at.x.toFixed(1)) + ', 0, -8 yaw ' + Math.round(((at.yaw * 180 / Math.PI) % 360 + 360) % 360) % 360 && at.x < 11.5, { moved, at });
+  await visit('#arrive=far-side');
+  check('it is remembered: the same page without the request still shows it', (await where()) === '12, 0, -8 yaw 90', await where());
+  await page.click('.wwwad-where .wwwad-where-hide');
+  check('Hide puts it away', (await where()) === null);
+  await visit('#arrive=far-side');
+  check('and it stays away', (await where()) === null);
+  await visit('#position=on'); const back = await where(); await visit('#position=off');
+  check('the address can bring it back and send it away again', back === '0, 0, 0 yaw 0' && (await where()) === null, back);
   check('no errors or warnings', errs.length === 0, errs);
   await context.close();
 }
@@ -175,6 +193,16 @@ async function real(browser, file) {
   await other.close();
   check('and that there is none when it goes', await until(page, () => document.querySelector('#chat .wwwad-watchers').textContent === ''));
   check('the watching page had no errors or warnings', errs2.length === 0, errs2);
+
+  console.log('--- where am I, from the You panel');
+  await page.click('#chat .wwwad-me');
+  check('the You panel offers to show her position, unticked', await page.evaluate(() => { const row = document.querySelector('#chat .wwwad-who-where'); return !row.hidden && row.textContent === 'Show my position' && !row.querySelector('input').checked && !document.querySelector('.wwwad-where'); }));
+  await page.click('#chat .wwwad-who-where input');
+  const standing = await page.evaluate(() => { const m = window.__plain.me; return (+m.x.toFixed(1)) + ', ' + (+m.y.toFixed(1)) + ', ' + (+m.z.toFixed(1)) + ' yaw ' + Math.round(((m.yaw * 180 / Math.PI) % 360 + 360) % 360) % 360; });
+  check('ticked, a line gives where she stands', await page.evaluate((text) => { const el = document.querySelector('.wwwad-where'); return !el.hidden && el.querySelector('span').textContent === text; }, standing), standing);
+  await page.click('.wwwad-where .wwwad-where-hide');
+  check('its own Hide button puts it away and unticks the box', await page.evaluate(() => document.querySelector('.wwwad-where').hidden && !document.querySelector('#chat .wwwad-who-where input').checked));
+  await page.click('#chat .wwwad-who-buttons button:nth-child(2)');       // Cancel
 
   console.log('--- changing name, and coming back');
   await page.click('#chat .wwwad-me'); await page.fill('#name', 'Countess'); await page.click('#chat .wwwad-go');
