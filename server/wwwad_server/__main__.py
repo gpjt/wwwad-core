@@ -3,9 +3,10 @@
 import argparse
 import asyncio
 import logging
+import os
 
 from .app import run
-from .auth import bots_from_environment, config_from_environment
+from .auth import bots_from_environment, config_from_environment, settings_from_file
 from .place import load_place
 
 
@@ -23,6 +24,9 @@ def main():
     parser.add_argument("--socket", metavar="PATH",
                         help="listen on a Unix domain socket at this path, in place of --host and --port "
                              "(for a host that gives the server a socket to bind to)")
+    parser.add_argument("--env-file", metavar="PATH",
+                        help="read settings from this file of NAME=value lines as well as from the environment, "
+                             "which wins (for a host that gives no way to set the server's environment)")
     parser.add_argument("--allow-origin", action="append", default=[], metavar="ORIGIN",
                         help="also accept WebSockets from pages at this origin, e.g. https://example.org (repeatable)")
     args = parser.parse_args()
@@ -32,11 +36,13 @@ def main():
     # (200 OK)", which reads like a fault and is not one.
     logging.getLogger("websockets.server").setLevel(logging.WARNING)
     try:
-        sign_in = config_from_environment()
-    except ValueError as error:
+        settings = settings_from_file(args.env_file) if args.env_file else os.environ
+        sign_in = config_from_environment(settings)
+        bots = bots_from_environment(settings)
+    except (ValueError, OSError) as error:
         parser.error(str(error))
     try:
-        asyncio.run(run(load_place(args.place), args.page, args.host, args.port, args.allow_origin, sign_in, bots_from_environment(),
+        asyncio.run(run(load_place(args.place), args.page, args.host, args.port, args.allow_origin, sign_in, bots,
                         socket_path=args.socket))
     except KeyboardInterrupt:
         pass

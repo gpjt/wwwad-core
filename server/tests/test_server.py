@@ -383,6 +383,21 @@ def test_sign_in_settings_come_from_the_environment_and_half_a_set_is_an_error()
         auth.config_from_environment({**full, "WWWAD_SESSION_SECRET": "short"})
 
 
+def test_settings_can_come_from_a_file_and_the_environment_wins(tmp_path):
+    """For a host that gives no way to set the server's environment: --env-file."""
+    file = tmp_path / "site.env"
+    file.write_text("# the site's settings\n\nWWWAD_ALLOWED_BOTS = /somewhere/bots.txt\nWWWAD_PUBLIC_URL=https://example.org/?a=b\nKEPT=from the file\n")
+    settings = auth.settings_from_file(file, {"KEPT": "from the environment", "OTHER": "1"})
+    assert settings == {"WWWAD_ALLOWED_BOTS": "/somewhere/bots.txt", "WWWAD_PUBLIC_URL": "https://example.org/?a=b",
+                        "KEPT": "from the environment", "OTHER": "1"}
+    assert auth.config_from_environment(settings) is None  # still no sign-in: none of its four settings is there
+    file.write_text("WWWAD_SESSION_SECRET\n")
+    with pytest.raises(ValueError, match="line 1: expected NAME=value"):
+        auth.settings_from_file(file, {})
+    with pytest.raises(OSError):
+        auth.settings_from_file(tmp_path / "missing.env", {})
+
+
 def test_a_site_with_no_sign_in_set_up_has_only_watchers():
     async def main():
         server = Server(PLACE)

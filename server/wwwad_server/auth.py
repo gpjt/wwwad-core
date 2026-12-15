@@ -83,6 +83,32 @@ class Config:
     token_url: str = GOOGLE_TOKEN_URL
 
 
+def settings_from_file(path, environ=os.environ):
+    """The settings the server reads, with those in the file at ``path`` added: a dict.
+
+    The file holds ``NAME=value`` lines, as a systemd EnvironmentFile does.
+    Blank lines and lines starting with ``#`` are ignored, and so are spaces
+    round a name and round a value. Nothing is unquoted or expanded: what
+    follows the ``=`` is the value. A setting already in the environment wins
+    over the file, so that one can be changed for a single run.
+
+    It exists for hosts that start the server with a fixed command and give
+    no way to set its environment. A file that cannot be read stops the
+    server from starting.
+    """
+    settings = {}
+    with open(path, encoding="utf-8") as file:
+        for number, line in enumerate(file, 1):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            name, equals, value = line.partition("=")
+            if not equals or not name.strip():
+                raise ValueError(f"{path}, line {number}: expected NAME=value")
+            settings[name.strip()] = value.strip()
+    return {**settings, **environ}
+
+
 def config_from_environment(environ=os.environ):
     """Read the sign-in settings. Returns None if the site has no sign-in.
 

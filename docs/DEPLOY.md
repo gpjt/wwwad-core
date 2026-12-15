@@ -42,6 +42,12 @@ tried only on a developer's machine: the page was fetched over the
 socket, and a test opens a WebSocket over one. What the web server in
 front must do (below) holds whichever way it reaches the server.
 
+Its settings (sign-in, the list of bots) come from the environment. For
+a host that starts the server with a fixed command and gives no way to
+set its environment, `--env-file /path/to/site.env` reads them from a
+file of `NAME=value` lines as well; anything set in the environment
+wins. Added on 15 December 2026.
+
 In front of it goes a web server that ends TLS and passes everything
 on. The page and the server that speaks to it come from the same
 process, so they cannot get out of step.
