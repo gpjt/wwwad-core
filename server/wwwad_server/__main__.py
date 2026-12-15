@@ -20,6 +20,9 @@ def main():
     parser.add_argument("--host", default="127.0.0.1",
                         help="address to listen on (default 127.0.0.1; use 0.0.0.0 to let other devices connect)")
     parser.add_argument("--port", type=int, default=8765, help="port to listen on (default 8765; 0 picks a free one)")
+    parser.add_argument("--socket", metavar="PATH",
+                        help="listen on a Unix domain socket at this path, in place of --host and --port "
+                             "(for a host that gives the server a socket to bind to)")
     parser.add_argument("--allow-origin", action="append", default=[], metavar="ORIGIN",
                         help="also accept WebSockets from pages at this origin, e.g. https://example.org (repeatable)")
     args = parser.parse_args()
@@ -33,7 +36,8 @@ def main():
     except ValueError as error:
         parser.error(str(error))
     try:
-        asyncio.run(run(load_place(args.place), args.page, args.host, args.port, args.allow_origin, sign_in, bots_from_environment()))
+        asyncio.run(run(load_place(args.place), args.page, args.host, args.port, args.allow_origin, sign_in, bots_from_environment(),
+                        socket_path=args.socket))
     except KeyboardInterrupt:
         pass
 

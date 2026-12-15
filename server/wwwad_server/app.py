@@ -24,7 +24,7 @@ import logging
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from websockets.asyncio.server import broadcast, serve
+from websockets.asyncio.server import broadcast, serve, unix_serve
 from websockets.datastructures import Headers
 from websockets.http11 import Response
 
@@ -212,6 +212,20 @@ class Server:
             max_size=protocol.MAX_MESSAGE_BYTES,
         )
 
+    def listen_unix(self, path):
+        """Start listening on a Unix domain socket at ``path``, in place of a host and port.
+
+        For a host that hands the server a socket to bind to and puts its own
+        web server in front. Everything else is the same: the page, sign-in
+        and the WebSocket all come through the one socket.
+        """
+        return unix_serve(
+            self._handle_connection,
+            path,
+            process_request=self._process_request,
+            max_size=protocol.MAX_MESSAGE_BYTES,
+        )
+
 
 def _bot_key(headers):
     """The key a bot sent, from "Authorization: Bearer <key>", or None if there is no such header.
@@ -250,13 +264,21 @@ def _page_address(arrive, how_it_went):
     return "/#" + urlencode(values)
 
 
-async def run(place, page_path, host, port, allowed_origins=(), sign_in=None, bots=None):
-    """Serve one place until the process is stopped."""
+async def run(place, page_path, host, port, allowed_origins=(), sign_in=None, bots=None, socket_path=None):
+    """Serve one place until the process is stopped.
+
+    On ``host`` and ``port``, or, if ``socket_path`` is given, on a Unix
+    domain socket at that path and not on the network at all.
+    """
     server = Server(place, page_path, allowed_origins, sign_in, bots)
     if sign_in is None:
         log.warning("%s: no sign-in is set up, so every visitor is a watcher (see docs/SIGN-IN-SETUP.md)", place.name)
     if bots is not None:
         log.info("%s: bots are let in by the keys in %s (see docs/BOTS.md)", place.name, bots.path)
+    if socket_path is not None:
+        async with server.listen_unix(socket_path):
+            print(f"{place.name}: listening on the socket {socket_path}", flush=True)
+            await asyncio.get_running_loop().create_future()  # wait for ever
     async with server.listen(host, port) as listener:
         actual_host, actual_port = listener.sockets[0].getsockname()[:2]
         # The tests wait for this line, so keep its shape.

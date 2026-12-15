@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
-from websockets.asyncio.client import connect
+from websockets.asyncio.client import connect, unix_connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 import mock_google
@@ -395,6 +395,27 @@ def test_a_site_with_no_sign_in_set_up_has_only_watchers():
                 assert (await receive(socket, "error"))["code"] == "not_signed_in"
             status, _, _ = await asyncio.to_thread(fetch, f"http://127.0.0.1:{port}/auth/google/login")
             assert status == 404
+
+    asyncio.run(main())
+
+
+def test_the_server_can_listen_on_a_unix_socket_in_place_of_a_port():
+    """For a host that gives the server a socket to bind to: the WebSocket and plain requests both come through it."""
+
+    async def main():
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "wwwad.sock")
+            server = Server(PLACE)
+            async with server.listen_unix(path):
+                async with unix_connect(path, "ws://example.org/ws") as socket:
+                    watching = await receive(socket, "watching")
+                    assert (watching["sign_in"], watching["account"]) == (False, None)
+                reader, writer = await asyncio.open_unix_connection(path)
+                writer.write(b"GET /auth/google/login HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n")
+                await writer.drain()
+                status_line = await asyncio.wait_for(reader.readline(), timeout=5)
+                writer.close()
+                assert status_line.startswith(b"HTTP/1.1 404"), status_line  # no sign-in is set up, as over a port
 
     asyncio.run(main())
 

@@ -34,6 +34,14 @@ sign-in is set up, `/auth/google/login`, `/auth/google/callback` and
 `/auth/signout`. It keeps nothing on disk, and listens on `127.0.0.1`
 unless told otherwise.
 
+It can listen on a Unix domain socket in place of a host and port:
+`--socket /path/to/the.sock`. That is for a host that gives a site a
+socket to bind to and puts its own web server in front. Everything
+still comes through the one listener. Added on 15 December 2026 and
+tried only on a developer's machine: the page was fetched over the
+socket, and a test opens a WebSocket over one. What the web server in
+front must do (below) holds whichever way it reaches the server.
+
 In front of it goes a web server that ends TLS and passes everything
 on. The page and the server that speaks to it come from the same
 process, so they cannot get out of step.
