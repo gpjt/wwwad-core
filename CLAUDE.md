@@ -125,7 +125,6 @@ does not get it.
 - **Fixes go here first.** While code exists both here and in
   `world-wide-wad`, this is where it is changed; it goes back there only
   when the deployed sites need it.
-- No real brands, people or copied artwork in examples.
 
 ## Owner preferences
 
