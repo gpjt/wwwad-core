@@ -43,12 +43,14 @@ repository is for and how it is to grow.
   names and chat, bad colours, nonsense messages); and against the real
   server twice over, so that there is a portal to go through. Sites still
   test their own use of this code in their own repositories.
-- `bots/echo.cjs` and `docs/BOTS.md`: bots (decision 27 in the project's
+- `docs/BOTS.md`: bots (decision 27 in the project's
   design note, 14 December 2026). A bot is an ordinary client, let in by
   a key in a file the site's owner keeps (`auth.BotList`,
   `WWWAD_ALLOWED_BOTS`); the server enforces its name and marks it
-  `bot: true` to everyone. The echo bot is the example to copy: keep it
-  one plain file. **This is not a test-only way in, and must not be used
+  `bot: true` to everyone. No bot is kept here: the one to copy is
+  `gpjt/wwwad-bot-template` (the echo bot lived in `bots/` until 16
+  December 2026; decision 28). The client and the server each test a
+  bot with a bare client and a key. **This is not a test-only way in, and must not be used
   as one**: the tests sign people in through the stand-in for Google as
   before, and use a bot's key only to test bots. Keys are secrets like
   the others: never in a repository or a conversation.

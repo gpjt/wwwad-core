@@ -44,7 +44,7 @@
 // A bot does not sign in. The site's owner gives it a key, and it sends that
 // when it connects; then it may enter(), under the name the owner gave it:
 //   wwwadConnect({ url, headers: { Authorization: 'Bearer ' + key } })      // Node only
-// docs/BOTS.md has the rest, and bots/echo.mjs is a small one to copy.
+// docs/BOTS.md has the rest, and gpjt/wwwad-bot-template is a small one to copy.
 //
 // Everything that arrives is untrusted, including names and chat. This file
 // checks shapes and types; it does not escape anything. Put text on the page

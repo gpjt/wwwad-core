@@ -25,9 +25,9 @@ This repository holds what a site needs whatever it looks like:
   portal or goes into it.
 - `test/server.cjs` starts a real server for a test, signed in against a
   stand-in for Google (`server/tests/mock_google.py`).
-- `bots/echo.cjs` the smallest bot: it stands where it is told and
-  repeats what is said to it. `docs/BOTS.md` says how a site's owner
-  lets a bot in, what visitors see, and how to write one.
+- `docs/BOTS.md` says how a site's owner lets a bot in, what visitors
+  see, and how to write one. A bot to start your own from is in
+  [`gpjt/wwwad-bot-template`](https://github.com/gpjt/wwwad-bot-template).
 - `test/tools/` what a site's own browser tests can use: `prod.cjs`,
   `fail.cjs`, `shot.cjs`, and `browser.cjs` for tests a site writes
   itself. `docs/TESTING.md` says how, and what a page must provide.

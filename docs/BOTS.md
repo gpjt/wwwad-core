@@ -6,9 +6,12 @@ ordinary client of the protocol (`docs/PROTOCOL.md`), using the same
 file a page uses, `client/wwwad.js`, which also runs in Node. There is
 no separate way in for bots, apart from how they are let in.
 
-Status: built on 14 December 2026, with one bot, `bots/echo.cjs`. Shown
-by test: the server's part, the client's, the mark on a page, and the
-echo bot beside a person on a real server. Whether a bot has run on a
+Status: built on 14 December 2026. Shown by test: the server's part,
+the client's, and the mark on a page. The bot that was first kept here,
+the echo bot, is now
+[`gpjt/wwwad-bot-template`](https://github.com/gpjt/wwwad-bot-template),
+a repository to start a bot of your own from, with tests that run it
+beside people on this server. Whether a bot has run on a
 deployed site is recorded in `world-wide-wad`'s `DESIGN.md`, not here.
 
 ## For a site's owner: letting a bot in
@@ -75,8 +78,8 @@ that is one, and may draw it differently. They need not.
 
 ## Writing a bot
 
-`bots/echo.cjs` is the smallest one, and is meant to be copied. In
-outline:
+[`gpjt/wwwad-bot-template`](https://github.com/gpjt/wwwad-bot-template)
+is a small one, and is meant to be copied: start there. In outline:
 
 ```js
 const { wwwadConnect } = require('wwwad-core/client/wwwad.js');
@@ -96,7 +99,9 @@ Things to know:
 - **Where it may stand** is anywhere inside the site's bounds
   (`place.json`). The server does not know about walls: a bot that
   moves must be given a route that a visitor could walk, or know the
-  site's floors and colliders for itself, which no bot does yet.
+  site's floors and colliders for itself, which no bot does yet. The
+  template's bot can walk a fixed route, and has a tool to check one
+  against a site's walls.
 - **To find the numbers for a spot**, go and stand on it. Open the
   site with `#position=on` after its address
   (`https://example.org/#position=on`), or, once joined in, tick "Show
@@ -105,9 +110,9 @@ Things to know:
   the form `--at` and `--yaw` take. It works without signing in.
   `#position=off`, or the line's own Hide button, puts it away.
 - **Everything said in a place is heard by everyone in it.** There is no
-  message addressed to one visitor. The echo bot takes as said to it
-  whatever is said by someone standing within three metres of it, and
-  whatever begins with its name. Another bot may choose differently.
+  message addressed to one visitor. The template's bot takes as said
+  to it whatever is said by someone standing within three metres of
+  it, and whatever has its name in it from someone within twelve. Another bot may choose differently.
 - **Never answer a bot** (`person.bot`), or two bots will talk for ever.
 - **Do not talk faster than the server allows**: a line every two
   seconds, after a first few. More than that gets the error
@@ -119,17 +124,14 @@ Things to know:
   model is answering, the people talking to it should be able to find
   that out by asking.
 
-## Running the echo bot
+## Running one
 
-```
-WWWAD_BOT_KEY=<the key> node bots/echo.cjs --url wss://example.org/ws --at 2.5,0,-17 --yaw 90
-```
-
-The top of the file lists its settings. It keeps trying if the site is
-not there, so it can be started before the site and left running. On
-the machine that runs the site it can connect to the server directly
-(`ws://127.0.0.1:<port>/ws`), without going out through the web server
-in front.
+`gpjt/wwwad-bot-template`'s `docs/RUNNING.md` has the steps: on your
+own machine, in a site of your own, and left running as a service. A
+bot keeps trying if the site is not there, so it can be started before
+the site and left running. On the machine that runs the site it can
+connect to the server directly (`ws://127.0.0.1:<port>/ws`), without
+going out through the web server in front.
 
 ## Not done
 
@@ -137,5 +139,6 @@ in front.
   BotFather does for that service. The list is a file the owner edits.
 - **One key can be used by several connections at once**, each a bot of
   the same name. Nothing stops it.
-- **Bots do not walk.** See "Where it may stand" above.
+- **No bot knows a site's walls.** One can walk a route it was given
+  (see "Where it may stand" above), and no more.
 - **Nothing addresses a message to one visitor.**
