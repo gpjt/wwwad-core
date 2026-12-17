@@ -22,6 +22,8 @@ const envFile = process.env.WWWAD_ENV_FILE || path.join(os.homedir(), '.config',
 if (fs.existsSync(envFile)) {
   for (const line of fs.readFileSync(envFile, 'utf8').split('\n')) { const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line); if (m && !(m[1] in process.env)) env[m[1]] = m[2]; }
   console.log('sign-in settings read from ' + envFile);
+} else {
+  console.log('no sign-in settings at ' + envFile + ': everyone will be a watcher, and the page will show no sign-in button (docs/SIGN-IN-SETUP.md)');
 }
 const child = spawn('uv', ['run', '--project', path.join(CORE, 'server'), 'wwwad-server', '--place', path.join(SITE, 'place.json'), '--page', path.join(SITE, 'dist', 'index.html'), ...args], { cwd: SITE, env, stdio: 'inherit' });
 child.on('exit', (code) => process.exit(code === null ? 1 : code));

@@ -35,7 +35,7 @@
 //     me: () => [x, y, z, yawRadians, pitchRadians],   // where the visitor is, and the way they face; the pitch (up from level) may be left out
 //     draw: (list) => howManyWereDrawn,     // draw these people; called with [] when there is no one
 //     headHeight: 2.36,                     // metres from a figure's position up to where its name goes, for a figure of scale 1
-//     dress(v, n) { v.coat = ... },         // optional: add what your figure needs to a new visitor; n is a number that stays the same for one person
+//     dress(v, n) { v.coat = ... },         // optional: add what your figure needs to a new visitor; n is a number that is theirs for as long as they stay (see "Who is who" below)
 //     labels, who, nameBox, swatchRow, chat,                    // elements of the page: see "The page" below
 //     joinLabel: 'Join in', signInLabel: 'Sign in with Google',    // optional: the words on the button
 //     signInPath: '/auth/google/login', signOutPath: '/auth/signout',    // optional: where on the site's server signing in starts, and signing out
@@ -60,6 +60,17 @@
 // move, for a stride or a tail), bob (metres, as they step), s and tall (so
 // that not everyone is the same size: draw the figure scaled s wide and
 // s * tall high) }.
+//
+// Who is who: an id is a visitor's for one stay. They are given a new one each
+// time they join in, which coming back does, and so does changing their name
+// or colour (the client reconnects to do it). The n handed to dress() is made
+// from the id, so it suits what may differ from one stay to the next (how tall
+// they are, when they blink) and not what should mark a person out: for that
+// there is only their name and colour. A watcher is told neither. The server
+// gives each person a number for a name ("Denizen 12") and a colour picked at
+// random, afresh at every join, so to someone watching, a figure changes
+// colour whenever its owner changes anything. To see people as they are, look
+// from a browser that has joined in.
 //
 // The camera is used only to place the names. Nothing here loads three.js: any
 // object with updateMatrixWorld(), position, matrixWorldInverse.elements and

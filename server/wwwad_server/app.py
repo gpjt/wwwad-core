@@ -272,7 +272,10 @@ async def run(place, page_path, host, port, allowed_origins=(), sign_in=None, bo
     """
     server = Server(place, page_path, allowed_origins, sign_in, bots)
     if sign_in is None:
-        log.warning("%s: no sign-in is set up, so every visitor is a watcher (see docs/SIGN-IN-SETUP.md)", place.name)
+        # Said here because the page says nothing: with no sign-in, a page has
+        # no sign-in button to show, and its owner may wonder where it went.
+        log.warning("%s: no sign-in is set up, so every visitor is a watcher and the page offers no way "
+                    "to sign in (see docs/SIGN-IN-SETUP.md)", place.name)
     if bots is not None:
         log.info("%s: bots are let in by the keys in %s (see docs/BOTS.md)", place.name, bots.path)
     if socket_path is not None:
