@@ -1,5 +1,6 @@
-// The page exactly as published: no test flag at all, no server. It must start by itself, ask for nothing but its own page,
-// three.js and web fonts, and be the same place with nobody else in it. Nothing here knows how visitors move.
+// The page exactly as published: no test flag at all, no server. It must start by itself, ask for nothing but its own page and
+// static files, three.js, web fonts and what test/site.cjs lists as `hosts`, get every file it asks for, and be the same place
+// with nobody else in it. Nothing here knows how visitors move.
 //   node node_modules/wwwad-core/test/tools/prod.cjs [desktop|touch]       (from a site's folder)
 // A library for one way of moving adds its own checks of real input: wwwad-walk's test/tools/prod.cjs calls published() with
 //   started(page, t)   run once the page is up and has been looked at: t is { check, scene, touch, vp }
@@ -23,8 +24,8 @@ async function published(more = {}) {
   check('no test hooks on the published page', await page.evaluate(() => typeof window.__dbg === 'undefined'));
   const boot = await page.evaluate(() => { const b = document.getElementById('boot'); return { lines: b.textContent.trim().split('\n'), hidden: getComputedStyle(b).visibility === 'hidden' || getComputedStyle(b).opacity < 1 }; });
   check('the boot log lists the steps and ends with ready', boot.lines.length >= 6 && boot.lines.every((l) => /^\[ *\d+\.\d\d\] \S/.test(l)) && / ready$/.test(boot.lines[boot.lines.length - 1]) && !boot.lines.some((l) => /ERROR/.test(l)), boot.lines);
-  const strangers = [...reqs].filter((h) => h !== new URL(scene.origin).host && !/^(cdn\.jsdelivr\.net\/npm\/three@0\.185\.1\/…|fonts\.googleapis\.com|fonts\.gstatic\.com)$/.test(h));
-  check('only the page, three.js and the web fonts are requested', strangers.length === 0, strangers);
+  const strangers = [...reqs].filter((h) => h !== new URL(scene.origin).host && !scene.hosts.includes(h) && !/^(cdn\.jsdelivr\.net\/npm\/three@0\.185\.1\/…|fonts\.googleapis\.com|fonts\.gstatic\.com)$/.test(h));
+  check('only the site itself, three.js, the web fonts and the hosts it lists are asked for anything', strangers.length === 0, strangers);
   const vp = page.viewportSize(), t = { check, scene, touch, vp };
   await page.waitForTimeout(2500);
   await page.screenshot({ path: path.join(scene.shots, touch ? 'prod_touch_start.jpg' : 'prod_start.jpg'), type: 'jpeg', quality: 85 });
@@ -40,7 +41,7 @@ async function published(more = {}) {
   check('still a drawable view after 6 s', s.canvas[0] > 0 && s.canvas[1] > 0, s);
   await page.screenshot({ path: path.join(scene.shots, touch ? 'prod_touch_walk.jpg' : 'prod_walk.jpg'), type: 'jpeg', quality: 85 });
   if (more.settled) await more.settled(page, t);
-  check('no page errors or warnings', errs.length === 0, errs);
+  check('no page errors or warnings, and every file it asked for came', errs.length === 0, errs);
   await browser.close();
   finish();
 }

@@ -7,6 +7,8 @@
 //   asUser(browserContext, 'ben@example.com')   who a test browser signs in as
 // Pass { bots: { Echo: '<a key of 32 characters or more>' } } for a site that lets those bots in (docs/BOTS.md); a bot connects with
 // the header Authorization: 'Bearer ' + its key.
+// The static files that the place lists are served, as they are by default. Pass { serveStatic: false } for a server told to leave
+// them to a web server in front (WWWAD_SERVE_STATIC=no, docs/STATIC.md): it answers 404 for them.
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -39,7 +41,7 @@ function listen(command, args, options, pattern, quiet) {
   });
 }
 
-async function startServer({ place, page, port = 0, quiet = true, allowed = ALLOWED, signIn = true, bots = null } = {}) {
+async function startServer({ place, page, port = 0, quiet = true, allowed = ALLOWED, signIn = true, bots = null, serveStatic = true } = {}) {
   const env = Object.assign({}, process.env);
   for (const name of Object.keys(env)) if (name.startsWith('WWWAD_')) delete env[name];        // whatever keys the developer has set are not for tests
   let google = null, listFile = null;
@@ -55,6 +57,7 @@ async function startServer({ place, page, port = 0, quiet = true, allowed = ALLO
     fs.writeFileSync(botsFile, '# the bots that may join in, for a test\n' + Object.entries(bots).map(([name, key]) => name + ': ' + key).join('\n') + '\n');
     env.WWWAD_ALLOWED_BOTS = botsFile;
   }
+  if (!serveStatic) env.WWWAD_SERVE_STATIC = 'no';
   const args = ['run', '--project', path.join(REPO, 'server'), 'wwwad-server', '--place', path.resolve(place), '--port', String(port)];
   if (page) args.push('--page', path.resolve(page));
   let server;

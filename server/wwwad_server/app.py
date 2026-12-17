@@ -2,8 +2,13 @@
 
 One process serves one place:
 
-    GET /      the place's page (a single self-contained HTML file), if given
+    GET /      the place's page (a single HTML file), if given
     GET /ws    upgraded to a WebSocket that speaks the protocol in protocol.py
+
+and, if the place file lists static files and the server has not been told to
+leave them to a web server in front (static.py):
+
+    GET <the address of a listed file>      a picture, a model, a sound
 
 A bot that the site's owner has listed (auth.BotList) says which it is when it
 asks for /ws, with the header "Authorization: Bearer <its key>".
@@ -21,14 +26,16 @@ import asyncio
 import http
 import json
 import logging
+import os
 import time
+from email.utils import formatdate
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from websockets.asyncio.server import broadcast, serve, unix_serve
 from websockets.datastructures import Headers
 from websockets.http11 import Response
 
-from . import auth, protocol
+from . import auth, protocol, static
 from .room import MAX_PEOPLE, MAX_WATCHERS, Room
 
 log = logging.getLogger(__name__)
@@ -39,16 +46,22 @@ MAX_CONNECTIONS = MAX_PEOPLE + MAX_WATCHERS
 
 
 class Server:
-    def __init__(self, place, page_path=None, allowed_origins=(), sign_in=None, bots=None):
+    def __init__(self, place, page_path=None, allowed_origins=(), sign_in=None, bots=None, static_files=()):
         """``sign_in`` is an auth.Config, or None for a site where no person can join in.
 
         ``bots`` is an auth.BotList, or None for a site with no bots.
+
+        ``static_files`` is the static.Mappings this server is to serve: none
+        for a site that lists none, and none for one whose owner has a web
+        server in front serve them.
         """
         self.place = place
         self.page_path = page_path
         self.allowed_origins = set(allowed_origins)
         self.sign_in = sign_in
         self.bots = bots
+        self.static_files = list(static_files)
+        self._big_files_noted = set()
         if sign_in is not None:
             self.sessions = auth.Sessions(sign_in.session_secret, place.name)
             self.allow_list = auth.AllowList(sign_in.allowed_emails_path)
@@ -95,7 +108,14 @@ class Server:
             connection.account = {"name": name, "bot": True}
             return None
         if path in ("/", "/index.html") and self.page_path is not None:
-            return self._page_response()
+            return await self._page_response(request.headers)
+        if self.static_files:
+            # Looked up by the path exactly as it was asked for, less the
+            # query: static.find_file does its own decoding, once, and is
+            # strict about what comes out.
+            response = await self._file_response(request.path.partition("?")[0], request.headers)
+            if response is not None:
+                return response
         return connection.respond(http.HTTPStatus.NOT_FOUND, "Not found\n")
 
     def _origin_allowed(self, headers):
@@ -111,21 +131,33 @@ class Server:
             return True
         return origin in self.allowed_origins or urlsplit(origin).netloc == headers.get("Host")
 
-    def _page_response(self):
+    async def _page_response(self, headers):
         # Read the file each time, so a rebuilt page shows up on reload.
-        try:
-            with open(self.page_path, "rb") as file:
-                body = file.read()
-        except OSError:
-            log.exception("could not read %s", self.page_path)
+        read = await asyncio.to_thread(static.read_file, self.page_path, _held(headers), follow_links=True)
+        if read is None:
+            log.error("%s: could not read the page, %s", self.place.name, self.page_path)
             return Response(500, "Internal Server Error", Headers(), b"The page could not be read\n")
-        headers = Headers({
-            "Content-Type": "text/html; charset=utf-8",
-            "Content-Length": str(len(body)),
-            "Cache-Control": "no-cache",
-            "X-Content-Type-Options": "nosniff",
-        })
-        return Response(200, "OK", headers, body)
+        return _file_reply(*read, "text/html; charset=utf-8")
+
+    async def _file_response(self, raw_path, headers):
+        """The reply for one static file, or None if the request is not for one that is served.
+
+        ``raw_path`` is the request's path as it came, without the query.
+        """
+        # Looking on the disk and reading a big file both take a moment, more
+        # so on a disk that is elsewhere on a network. Done on another thread,
+        # so that the server carries on with everyone else meanwhile.
+        found = await asyncio.to_thread(_find_and_read, self.static_files, raw_path, _held(headers))
+        if found is None:
+            return None
+        path, info, body = found
+        if body is not None and len(body) > static.BIG and path not in self._big_files_noted:
+            self._big_files_noted.add(path)
+            log.warning("%s: %s is %d MB. This server sends a file whole, from memory, and a reply has ten seconds "
+                        "to leave it: a visitor on a slow connection may not get this file unless a web server "
+                        "in front takes it off this server's hands, or serves it itself (see docs/STATIC.md)",
+                        self.place.name, path, len(body) // (1024 * 1024))
+        return _file_reply(info, body, static.content_type(path))
 
     # --- signing in ---------------------------------------------------------------------
 
@@ -249,6 +281,47 @@ def _cookies(headers):
     return cookies
 
 
+def _find_and_read(mappings, raw_path, asked):
+    """(where the file is, its os.stat result, its bytes or None), or None: static.find_file and then static.read_file."""
+    path = static.find_file(mappings, raw_path)
+    read = None if path is None else static.read_file(path, asked)
+    # None from read_file: it was there a moment ago, and has gone or is no longer an ordinary file.
+    return None if read is None else (path, *read)
+
+
+def _held(headers):
+    """What a browser said about the copy of a file it already holds: see static.unchanged."""
+    # get_all, because asking for a header that was sent twice is an error.
+    return (", ".join(headers.get_all("If-None-Match")) or None,
+            next(iter(headers.get_all("If-Modified-Since")), None))
+
+
+def _file_reply(info, body, content_type):
+    """The reply that sends a file (the page, or a static file), or says the browser's copy is still good.
+
+    ``info`` is the file's os.stat result. ``body`` is its bytes, or None when
+    the browser already holds it as it is now (static.read_file).
+    """
+    headers = Headers({
+        "Date": formatdate(usegmt=True),
+        # Keep a copy, and ask whether it is still good before using it:
+        # nobody sees an old file, and an unchanged one is not sent twice.
+        "Cache-Control": "no-cache",
+        "ETag": static.etag(info),
+        "Last-Modified": static.last_modified(info),
+        "Connection": "close",
+    })
+    if body is None:
+        return Response(304, "Not Modified", headers, b"")
+    headers["Content-Type"] = content_type
+    headers["Content-Length"] = str(len(body))
+    # The type above is the type: a browser is not to guess another from the contents.
+    headers["X-Content-Type-Options"] = "nosniff"
+    # No sending part of a file (static.py says why).
+    headers["Accept-Ranges"] = "none"
+    return Response(200, "OK", headers, body)
+
+
 def _redirect(location, set_cookies=()):
     headers = Headers([("Location", location), ("Cache-Control", "no-store"), ("Content-Length", "0")])
     for cookie in set_cookies:
@@ -264,13 +337,28 @@ def _page_address(arrive, how_it_went):
     return "/#" + urlencode(values)
 
 
-async def run(place, page_path, host, port, allowed_origins=(), sign_in=None, bots=None, socket_path=None):
+async def run(place, page_path, host, port, allowed_origins=(), sign_in=None, bots=None, socket_path=None,
+              static_files=(), serve_static=True):
     """Serve one place until the process is stopped.
 
     On ``host`` and ``port``, or, if ``socket_path`` is given, on a Unix
     domain socket at that path and not on the network at all.
+
+    ``static_files`` is what the place file lists (static.load_static), and
+    ``serve_static`` whether this server is to serve them itself.
     """
-    server = Server(place, page_path, allowed_origins, sign_in, bots)
+    server = Server(place, page_path, allowed_origins, sign_in, bots, static_files if serve_static else ())
+    # Said at the start, so that whoever wonders where a picture went can
+    # see which of the two ways this site is set up.
+    for mapping in static_files:
+        if not serve_static:
+            log.info("%s: %s is not served from here (%s is no): requests for it get 404 unless a web server "
+                     "in front serves %s", place.name, mapping.url, static.SETTING, mapping.directory)
+        elif os.path.isdir(mapping.directory):
+            log.info("%s: serving %s from %s", place.name, mapping.url, mapping.directory)
+        else:
+            log.warning("%s: %s is listed in the place file, and its folder %s is not there: "
+                        "nothing will be served from it", place.name, mapping.url, mapping.directory)
     if sign_in is None:
         # Said here because the page says nothing: with no sign-in, a page has
         # no sign-in button to show, and its owner may wonder where it went.

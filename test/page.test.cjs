@@ -1,18 +1,22 @@
 // The chat box, the visitors code and the portal links, in a browser, on the plainest page that can use them (test/page/):
 // no 3D scene, so two browsers at once are cheap. Three parts:
-//   1. alone: the page with no server behind it
+//   1. alone: the page with no server behind it, served by the tools that sites' tests use
 //   2. a hostile server: one played by this test, which sends the page markup, bad colours and overlong names
 //   3. the real server, twice over, so that there is a portal to walk through: watching, signing in, joining in, seeing and
-//      being seen, talking, a watcher's view, changing name, the portal and the Back button, signing out
+//      being seen, talking, a watcher's view, changing name, the portal and the Back button, signing out; and the page's
+//      one static file, a picture, from a server that serves it and from one told not to
 //   node test/page.test.cjs          (npm run test:page)
 const path = require('path');
-const { launch } = require('./tools/browser.cjs');       // the tools that sites' tests share: here, only how a browser is started
+const { launch, serve } = require('./tools/browser.cjs');       // the tools that sites' tests share: how a browser is started, and how a page is served with no server
+const { readStatic } = require('../scripts/static.cjs');
 const { startServer, asUser } = require('./server.cjs');
 const { buildPage } = require('./page/build.cjs');
 const { wwwadConnect } = require('../client/wwwad.js');
 
 const PLACE = path.join(__dirname, 'page', 'place.json');
 const FAKE = 'https://plain.test/';                        // where the page "is" when no real server serves it
+const plain = (file) => ({ origin: FAKE, page: file, static: readStatic(PLACE) });       // the Plain as serve() wants a site described
+const picture = (page) => page.evaluate(() => window.__plain.picture());
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const fails = [];
@@ -33,9 +37,14 @@ async function alone(browser, file) {
   console.log('--- alone, with no server');
   const context = await browser.newContext({ viewport: { width: 900, height: 700 } }), page = await context.newPage(), errs = [];
   watch(page, errs);
-  await page.route('**/*', (route) => (route.request().url().startsWith(FAKE) ? route.fulfill({ path: file, contentType: 'text/html; charset=utf-8' }) : route.abort()));
+  const asked = []; page.on('response', (r) => asked.push([new URL(r.url()).pathname, r.status(), r.headers()['content-type'], r.headers()['x-content-type-options']]));
+  await serve(page, plain(file));
   await page.goto(FAKE + '#arrive=far-side'); await ready(page);
   check('the page loads, and the link put the visitor at the place it names', await page.evaluate(() => window.__plain.me.x === 12 && window.__plain.me.z === -8), await page.evaluate(() => window.__plain.me));
+  check('its picture comes from the folder place.json lists, asked for at the address the build wrote into the page', (await until(page, 'window.__plain.picture()[0] === "here"')) && JSON.stringify(await picture(page)) === JSON.stringify(['here', 96, FAKE + 'static/pictures/compass.svg']), await picture(page));
+  check('sent as the server sends it: by its type, and not to be guessed at', JSON.stringify(asked.find((a) => a[0] === '/static/pictures/compass.svg')) === JSON.stringify(['/static/pictures/compass.svg', 200, 'image/svg+xml', 'nosniff']), asked);
+  const others = await page.evaluate(async () => { const got = []; for (const path of ['static/pictures/missing.svg', 'static/pictures/', 'static/pictures/.hidden', 'static/', 'place.json', 'static/pictures/../../place.json', 'anything']) got.push((await fetch(path)).status); return got; });
+  check('anything else asked of the site is not found, as the server would answer: not the page again', others.every((status) => status === 404), others);
   check('the client gives up on the server and says so', await until(page, 'document.body.dataset.net === "off"'), await page.evaluate(() => document.body.dataset.net));
   check('nothing of the chat or of joining in is shown', await page.evaluate(() => getComputedStyle(document.getElementById('chat')).display === 'none' && document.getElementById('who').hidden));
   await page.focus('#view'); await page.keyboard.down('ArrowLeft'); await sleep(500); await page.keyboard.up('ArrowLeft');
@@ -69,6 +78,7 @@ async function hostile(browser, file) {
   const BAD_NAME = '<img src=x onerror="window.__pwned=1">', LONG = 'A'.repeat(300), SNEAKY = '‮evil\u0007\n​  name';
   const person = (id, name, colour, x) => ({ id, appearance: { name, colour }, p: [x, 0, 3], yaw: 0 });
   let socket = null; const got = [];
+  await serve(page, plain(file));
   await page.routeWebSocket(/\/ws$/, (ws) => {
     socket = ws;
     ws.onMessage((raw) => {
@@ -78,7 +88,6 @@ async function hostile(browser, file) {
     });
     ws.send(JSON.stringify({ type: 'watching', v: 1, sign_in: true, account: { name: '<i>Ada</i>' + LONG }, people: [person(1, BAD_NAME, 'expression(alert(1))', 2)] }));
   });
-  await page.route('**/*', (route) => (route.request().url().startsWith(FAKE) ? route.fulfill({ path: file, contentType: 'text/html; charset=utf-8' }) : route.abort()));
   await page.goto(FAKE); await ready(page);
   check('a watcher is shown the one figure the server names', await until(page, 'window.__plain.net.drawn === 1'));
   let t = await tags(page);
@@ -118,8 +127,15 @@ async function real(browser, file) {
   watch(page, errs);
 
   console.log('--- the real server: watching');
+  const sent = page.waitForResponse((r) => r.url().endsWith('/static/pictures/compass.svg'), { timeout: 15000 });
   await page.goto(here.http); await ready(page);
   check('the page connects as a watcher', await until(page, 'document.body.dataset.net === "watch"'), await page.evaluate(() => document.body.dataset.net));
+  const response = await sent, headers = response.headers();
+  check('the server sends the page its picture, from the folder the place lists', response.status() === 200 && (await until(page, 'window.__plain.picture()[0] === "here"')) && JSON.stringify(await picture(page)) === JSON.stringify(['here', 96, here.http + 'static/pictures/compass.svg']), [response.status(), await picture(page)]);
+  check('by its type, not to be guessed at, and to be asked about again before it is used again', headers['content-type'] === 'image/svg+xml' && headers['x-content-type-options'] === 'nosniff' && headers['cache-control'] === 'no-cache' && /^W\/"/.test(headers.etag || ''), headers);
+  await page.goto(here.http + 'index.html#arrive=far-side'); await ready(page);
+  check('and the same when the page is asked for by its file name', (await until(page, 'window.__plain.picture()[0] === "here"')) && (await picture(page))[2] === here.http + 'static/pictures/compass.svg', await picture(page));
+  await page.goto(here.http); await ready(page);
   check('the button offers to sign in, and there is no Chat button', (await button(page, 'wwwad-join')) === 'Sign in with Google' && await page.evaluate(() => getComputedStyle(document.querySelector('#chat .wwwad-button')).display === 'none'), await button(page, 'wwwad-join'));
   const ben = wwwadConnect({ url: here.ws, headers: { Cookie: await here.cookieFor('ben@example.com') } });
   const heard = [], seen = new Map(), benErrors = []; let watchers = -1;
@@ -249,6 +265,17 @@ async function real(browser, file) {
   check('when the server goes, the page says so and carries on', (await until(page, 'document.body.dataset.net === "off"')) && await page.evaluate(() => { const x = window.__plain.me.x; window.__plain.goTo(1); return window.__plain.me.x !== x; }));
   check('no errors or warnings', errs.length === 0, errs);
   await context.close(); await there.stop();
+
+  console.log('--- a server told to leave the static files to a web server, with none in front of it');
+  const bare = await startServer({ place: PLACE, page: file, serveStatic: false });
+  const lone = await browser.newContext({ viewport: { width: 900, height: 700 } }), page4 = await lone.newPage(), errs4 = [];
+  watch(page4, errs4);
+  const refused = page4.waitForResponse((r) => r.url().endsWith('/static/pictures/compass.svg'), { timeout: 15000 });
+  await page4.goto(bare.http); await ready(page4);
+  check('it answers that the picture is not there', (await refused).status() === 404 && (await until(page4, 'window.__plain.picture()[0] === "missing"')), await picture(page4));
+  check('and the page is the Plain all the same: watching, and the visitor can move', (await until(page4, 'document.body.dataset.net === "watch"')) && await page4.evaluate(() => { const x = window.__plain.me.x; window.__plain.goTo(1); return window.__plain.me.x !== x; }));
+  check('with no errors of its own', errs4.length === 0, errs4);
+  await lone.close(); await bare.stop();
 }
 
 (async () => {

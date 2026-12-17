@@ -5,5 +5,8 @@
   "arrivals": [
     {"name": "Middle", "p": [0, 0, 0], "yaw": 0},
     {"name": "Far side", "p": [12, 0, -8], "yaw": 90}
+  ],
+  "static": [
+    {"name": "pictures", "url": "/static/pictures/", "dir": "static/pictures"}
   ]
 }

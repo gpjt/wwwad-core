@@ -44,7 +44,9 @@ moor").
   menu must list the same spots as the place file. The four `gpjt.dev`
   sites now leave their portals out.) The place file also gives the box the place fits
   in, the fastest a visitor can go, and optionally `"height_counts": true`
-  (see "Positions" below).
+  (see "Positions" below). It may also list static files for this
+  repository's server to serve (`docs/STATIC.md`). That is between a
+  site and its own server, and no part of this contract.
 - A portal link carries what it needs in the URL fragment, which never
   reaches a server:
   `https://palazzo.example/#arrive=quay&from=amagasa.example&name=Ada&colour=%23ff2e88`

@@ -19,6 +19,9 @@ A place is described by a small JSON file, for example scenes/amagasa/place.json
 
 The first arrival point is the default.
 
+The same file may list the site's static files, under "static". This module
+does not read that: static.py does.
+
 "height_counts" may be left out, and then it is false. It says how the
 distance of a move is measured when the server asks whether anyone could
 have gone that far in the time:

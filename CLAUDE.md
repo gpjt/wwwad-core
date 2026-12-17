@@ -69,6 +69,28 @@ repository is for and how it is to grow.
   comes to rendering, and nothing in `client/` may follow it.
 - `scripts/serve.cjs`: runs a site locally from the site's folder (each
   site had a copy of this too).
+- Static files (decision 30 in the project's design note, 17 December
+  2026): the pictures, models and sounds a site keeps beside its page.
+  `docs/STATIC.md` is the note. A site lists folders in its
+  `place.json`; `server/wwwad_server/static.py` holds the rules for
+  what is served and does no network (`app.py` does); the server serves
+  them unless `WWWAD_SERVE_STATIC=no`. `client/wwwad-static.js` turns a
+  name and a file into an address in the page, from names the site's
+  build writes in. `scripts/static.cjs` is for everything that is not
+  the server: the build, the test tools, and whoever deploys.
+  **The server faces the internet with this** (a site with no web
+  server of its own in front serves its files this way), so: nothing
+  from outside a listed folder, nothing whose name starts with a dot,
+  ordinary files only. `test/static-cases.json` is the list of requests
+  and what each must find, and it is run three ways: against
+  `static.find_file`, as real requests to a real socket
+  (`server/tests/test_static.py`), and against the copy of the rules in
+  `scripts/static.cjs` that the test tools use (`test/static.test.cjs`).
+  **A change to the rules is a change to all three and to the cases**,
+  and a new rule gets a case that fails without it: the rules were
+  checked on 17 December 2026 by breaking each in turn and seeing a
+  test fail. The nginx lines that `scripts/static.cjs` prints have not
+  been run by anyone.
 - `test/server.cjs`: starts a server for a test, with sign-in set up
   against the stand-in. Sites' own tests use it too. `test/place.json` is
   the tests' example place (it is Amagasa Street's).
@@ -90,20 +112,20 @@ repository is for and how it is to grow.
   something to be typed (`read`) gets a command block to itself: pasted
   together with the lines after it, it can take the next line as its
   answer.
-- Not here: walking, and the browser test tools for 3D scenes. Walking
-  is in a repository of its own, `wwwad-walk` (Giles, 12 December 2026),
-  because nothing here may assume how visitors move. The test tools are
-  copied and adapted by each site; do not move them here ahead of need.
-- Nerathis and Hainmoor depend on this repository, each by a git address
-  pinned to a commit in its `package.json`. The street and the palace,
-  still in `world-wide-wad`, do not yet: they have their own copies.
+- Not here: walking. It is in a repository of its own, `wwwad-walk`
+  (Giles, 12 December 2026), because nothing here may assume how
+  visitors move. The browser test tools for walking are there too,
+  built on the ones in `test/tools/` here.
+- The sites depend on this repository, each by a git address pinned to
+  a commit in its `package.json`: Amagasa Street, the palace, Hainmoor,
+  Nerathis and Tallowwick, and the two templates.
 
 ## Commands
 
 ```
 npm install
 npx playwright install chromium     # once, for test:page; or set CHROME_PATH
-npm test              # test:server (pytest), test:client (the client against the real server, in Node), test:page (the page-side files in a browser); half a minute
+npm test              # test:server (pytest), test:client (the client against the real server, in Node), test:tools (static files outside the server, in Node and a browser), test:page (the page-side files in a browser); half a minute
 npm run plain         # build the Plain and serve it on http://127.0.0.1:8769/ (no sign-in: everyone watches)
 ```
 

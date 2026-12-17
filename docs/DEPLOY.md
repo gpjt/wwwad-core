@@ -18,7 +18,9 @@ Status, as of 17 December 2026.
   settings: the page was served.
 - **Not tried:** this note followed from top to bottom on a new
   machine; nginx ending TLS itself; Debian or Ubuntu; any web server
-  but nginx.
+  but nginx; a deployed site with static files, served either way
+  (`docs/STATIC.md` says what has been tried of those, all of it on a
+  developer's machine).
 
 Facts about the server were read in `server/wwwad_server/`.
 
@@ -38,6 +40,13 @@ That process serves the page at `/`, the WebSocket at `/ws`, and, when
 sign-in is set up, `/auth/google/login`, `/auth/google/callback` and
 `/auth/signout`. It keeps nothing on disk, and listens on `127.0.0.1`
 unless told otherwise.
+
+If `place.json` lists static files (pictures, models, sounds kept
+beside the page), the process serves those too, each folder at the
+address the list gives it, unless the setting `WWWAD_SERVE_STATIC=no`
+tells it to leave them to the web server in front. `docs/STATIC.md` is
+the note for all of that: what the server will and will not send, what
+it is not good at, and how to check a deployed site's files.
 
 It can listen on a Unix domain socket in place of a host and port:
 `--socket /path/to/the.sock`. That is for a host that gives a site a
@@ -86,6 +95,9 @@ Every web server on the way, if there is more than one:
   sends nobody back to a plain `http` address other than `localhost`.
 - **Compress**, if it can. The server sends the page as it is, and a
   page is commonly a few hundred kilobytes of script.
+
+It may also serve the site's static files itself, in place of the
+server (`docs/STATIC.md`, "A web server in front: nginx"; not tried).
 
 `deploy/nginx.conf` does all of that but TLS: as it comes it listens on
 plain `http`. That is enough where another web server in front of it
@@ -221,7 +233,8 @@ ss -ltn | grep -w 8765 || echo "port 8765 is free"
    some and the server refuses to start, and says which are missing.
    Never put this file in a repository. One more line,
    `WWWAD_ALLOWED_BOTS=<a file>`, lets the bots listed in that file join
-   in: `docs/BOTS.md`.
+   in: `docs/BOTS.md`. Another, `WWWAD_SERVE_STATIC=no`, is for a site
+   whose static files the web server serves: `docs/STATIC.md`.
 
    ```
    sudo chown -R root:wwwad /etc/wwwad
@@ -244,7 +257,11 @@ ss -ltn | grep -w 8765 || echo "port 8765 is free"
    template keeps its own in `deploy/`.) The log should say
    `listening on http://127.0.0.1:8765/`, and should not carry the
    warning that no sign-in is set up, unless none is. `journalctl` needs
-   `sudo`: the service's records are not shown to other users.
+   `sudo`: the service's records are not shown to other users. A site
+   with static files gets a line for each folder, saying where it is
+   served from, or that it is left to the web server. A folder outside
+   the site's own must be one the service can read: the example's
+   `ProtectHome=true` hides everything under `/home` from it.
 
 4. **The web server.** Give it the site's name, passed to the port, as
    under "What the web server in front must do". With nginx set up as
@@ -276,6 +293,14 @@ curl -s -o /dev/null -D - https://example.org/auth/google/login | grep -i '^loca
 
 (These make ordinary GET requests and print the headers. `curl -I` asks
 with HEAD, which the server does not answer.)
+
+A site with static files: on a machine that has the site's files, in
+the site's folder (this compares what the site sends with the files
+there, and says who sent them; `docs/STATIC.md`, "Checking"):
+
+```
+node node_modules/wwwad-core/scripts/static.cjs check https://example.org
+```
 
 The last one matters: if `redirect_uri` there starts `http%3A` or names
 `127.0.0.1`, `WWWAD_PUBLIC_URL` is not reaching the server.
@@ -317,7 +342,9 @@ server's `.venv` with it; that is why `uv sync` is run every time, and
 why the service is restarted afterwards. When only the site's own page
 has changed (`package.json` and `place.json` untouched), `git pull` and
 the build are enough, with no restart: the server reads the page from
-disk for each request.
+disk for each request. The same goes for static files, which are read
+as they are asked for. The list of them in `place.json` is read when
+the server starts.
 
 A restart drops every connection. Pages reconnect by themselves within a
 few seconds and denizens rejoin without being asked, but everyone sees
@@ -331,8 +358,18 @@ with no restart.
 - **No limit on connections from one address.** The server does not read
   `X-Forwarded-For`, so behind a web server it sees every visitor as
   `127.0.0.1`. nginx's `limit_conn` in front is the simple stopgap.
-- **The page is sent whole on every visit.** It is marked `no-cache` and
-  has no `ETag`, so a returning browser downloads it again.
+- **A reply has ten seconds to leave the server**, the page as much as
+  any static file, and is in memory whole while it is sent
+  (`docs/STATIC.md`, "What the server is not good at"). A page of a few
+  hundred kilobytes has not been seen to fall foul of it. Not tried:
+  whether nginx as set up by `deploy/nginx.conf`, which passes a reply
+  on only as fast as the visitor takes it, lets a visitor on a very
+  slow connection run into it.
+- **The page is no longer sent whole on every visit** (since 17
+  December 2026): it carries an `ETag`, and a returning browser that
+  asks with it gets a 304 and uses its copy. Tried against the server
+  itself. Not tried through nginx, which compresses the page on the
+  way.
 - **No monitoring** beyond `systemctl status` and the journal.
 - **Nothing backs anything up, and nothing needs to be**: the server
   keeps no state on disk. The settings file and the list of allowed

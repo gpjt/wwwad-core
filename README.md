@@ -23,6 +23,13 @@ This repository holds what a site needs whatever it looks like:
 - `client/wwwad-links.js` portal links: building one, reading the one
   that brought a visitor, and what a site does when a visitor nears a
   portal or goes into it.
+- `docs/STATIC.md` static files: the pictures, models and sounds a site
+  keeps beside its page. A site lists them in its `place.json`; its page
+  asks for them by name (`client/wwwad-static.js`); the server serves
+  them unless it is told to leave them to a web server in front.
+  `scripts/static.cjs` is what a site's build and whoever deploys it
+  use: the names for the page, a check of a running site, and the lines
+  for nginx.
 - `test/server.cjs` starts a real server for a test, signed in against a
   stand-in for Google (`server/tests/mock_google.py`).
 - `docs/BOTS.md` says how a site's owner lets a bot in, what visitors
@@ -72,6 +79,8 @@ address in its `package.json`: `gpjt/amagasa`, `gpjt/palazzo`,
 `gpjt/hainmoor` and `gpjt/nerathis`, all deployed. Since 12 December 2026 the three
 page-side files have a browser test of their own here, and a place file
 may say that height counts when the server judges how far a move is.
+Since 17 December 2026 a place file may list static files, which the
+server serves; no deployed site uses that yet.
 
 ## Depending on this
 
@@ -94,10 +103,10 @@ commit.
 ```
 npm install
 npx playwright install chromium     # once, for test:page; or set CHROME_PATH
-npm test              # the server's tests (pytest), the client against a real server (Node), the page-side files in a browser
+npm test              # the server's tests (pytest), the client against a real server (Node), static files outside the server, the page-side files in a browser
 npm run test:server
 npm run test:client
-npm run test:bots
+npm run test:tools
 npm run test:page
 npm run plain         # the Plain, on http://127.0.0.1:8769/
 ```

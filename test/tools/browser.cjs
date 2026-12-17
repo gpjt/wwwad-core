@@ -4,16 +4,18 @@
 //   const { site, launch, serve, watch, checker } = require('wwwad-core/test/tools/browser.cjs');
 //   const scene = site();                     // the site, from its test/site.cjs, with the command line's arguments in scene.rest
 //   const browser = await launch(), page = await (await browser.newContext()).newPage();
-//   await serve(page, scene);                 // the built page at scene.origin; three.js from node_modules; nothing else but fonts
+//   await serve(page, scene);                 // the built page and its static files at scene.origin; three.js from node_modules; nothing else but fonts
 //   await page.goto(scene.origin + 'index.html');
 //
 // A site is the folder the test is run from (npm runs scripts from the package's own folder). It says what it is in test/site.cjs:
 //   module.exports = { name: 'palazzo', flag: '__PALAZZO_TEST__', quick: { q: { reflection: 256 } } };
 // name: used for the made-up address the page is served at. flag: the global the page reads its test settings from.
-// quick: settings that make the scene light enough to run a live frame loop under software rendering. Other tools read more
-// from the same file. What a page must provide for these tools to work is in docs/TESTING.md.
+// quick: settings that make the scene light enough to run a live frame loop under software rendering.
+// hosts: other hosts the page asks for things, like ['models.example.org']; they are let through to the network, as the fonts are.
+// Other tools read more from the same file. What a page must provide for these tools to work is in docs/TESTING.md.
 const fs = require('fs');
 const path = require('path');
+const { readStatic, findFile, contentType } = require('../../scripts/static.cjs');
 
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.185.1/';
 const FONTS = /^https:\/\/fonts\.(googleapis|gstatic)\.com\//;
@@ -24,8 +26,13 @@ function site(dir = process.cwd()) {
   if (!fs.existsSync(file)) { console.error('no test/site.cjs in ' + dir + ': run this from a site\'s folder (see wwwad-core/docs/TESTING.md)'); process.exit(1); }
   const said = require(file);
   for (const key of ['name', 'flag']) if (typeof said[key] !== 'string') { console.error(file + ': "' + key + '" is missing'); process.exit(1); }
-  const scene = Object.assign({ quick: {} }, said, { dir, shots: path.join(dir, 'shots'), page: path.join(dir, 'dist', 'index.html'), place: path.join(dir, 'place.json'),
+  if (said.hosts !== undefined && !(Array.isArray(said.hosts) && said.hosts.every((h) => typeof h === 'string' && /^[a-z0-9.-]+(:\d+)?$/.test(h)))) {
+    console.error(file + ': "hosts" must be a list of host names and nothing more, like [\'models.example.org\']'); process.exit(1);
+  }
+  const scene = Object.assign({ quick: {}, hosts: [] }, said, { dir, shots: path.join(dir, 'shots'), page: path.join(dir, 'dist', 'index.html'), place: path.join(dir, 'place.json'),
     origin: 'https://' + said.name + '.test/', rest: process.argv.slice(2) });
+  // The static files the place lists (docs/STATIC.md): serve() answers for them as the site's server would.
+  try { scene.static = fs.existsSync(scene.place) ? readStatic(scene.place) : []; } catch (e) { console.error(e.message); process.exit(1); }
   fs.mkdirSync(scene.shots, { recursive: true });
   return scene;
 }
@@ -33,21 +40,35 @@ function site(dir = process.cwd()) {
 // three.js as the site has it installed: the pages ask jsDelivr for it, and the tests answer from the site's node_modules.
 let threeDir = null;
 function threeFolder() { return threeDir || (threeDir = path.resolve(path.dirname(require.resolve('three', { paths: [process.cwd()] })), '..')); }
-const three = (route, url) => route.fulfill({ path: path.join(threeFolder(), url.slice(CDN.length)), contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } });
+function three(route, url) {
+  const file = path.join(threeFolder(), url.slice(CDN.length).split('?')[0]);
+  if (!fs.existsSync(file)) { console.log('[cdn miss]', url); return route.fulfill({ status: 404, body: 'not found' }); }
+  return route.fulfill({ path: file, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } });
+}
 
 // Playwright is the site's own development dependency (or this repository's, for its own tests).
 const GL = ['--use-angle=swiftshader', '--use-gl=angle', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'];       // WebGL drawn in software
 const launch = (args) => require('playwright').chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, headless: true, args: args || GL });
 
-// Serve a site's built page as if from its own address, with no server behind it. o.html: another file to serve as the page.
-// o.noLib: the library fails to arrive. o.seen: a Set that collects every host asked for.
+// Serve a site as if from its own address, with no server behind it: its built page, and the static files its place.json lists.
+// Each is answered as the site's real server answers it, and so is anything else asked of that address: 404. (Which file a
+// request finds is decided by scripts/static.cjs, a copy of the server's rules that is tested against the same cases.)
+// o.html: another file to serve as the page. o.noLib: the library fails to arrive. o.noStatic: no static file arrives; each is
+// answered 404, as by a server told to leave them to a web server that is not there. o.seen: a Set that collects every host asked for.
 async function serve(page, s, o = {}) {
+  const own = new URL(s.origin).origin, files = (!o.noStatic && s.static) || [], hosts = s.hosts || [];
   await page.route('**/*', (route) => {
-    const url = route.request().url();
-    if (o.seen) o.seen.add(new URL(url).host + (url.startsWith(CDN) ? '/npm/three@0.185.1/…' : ''));
+    const url = route.request().url(), asked = new URL(url);
+    if (o.seen) o.seen.add(asked.host + (url.startsWith(CDN) ? '/npm/three@0.185.1/…' : ''));
     if (url.startsWith(CDN)) return o.noLib ? route.abort() : three(route, url);
-    if (url.startsWith(s.origin)) return route.fulfill({ path: o.html || s.page, contentType: 'text/html; charset=utf-8' });
+    if (asked.origin === own) {
+      if (asked.pathname === '/' || asked.pathname === '/index.html') return route.fulfill({ path: o.html || s.page, contentType: 'text/html; charset=utf-8' });
+      const file = findFile(files, asked.pathname);
+      if (file) return route.fulfill({ path: file, contentType: contentType(file), headers: { 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' } });
+      return route.fulfill({ status: 404, contentType: 'text/plain; charset=utf-8', body: 'Not found\n' });
+    }
     if (!process.env.NO_FONTS && FONTS.test(url)) return route.continue();       // web fonts come from the network, as deployed; NO_FONTS=1 blocks them
+    if (hosts.includes(asked.host)) return route.continue();                      // so does what a host the site names sends (test/site.cjs)
     return route.abort();                                                         // everything else fails the way a blocked host would
   });
 }
@@ -73,9 +94,16 @@ async function open(browser, s, o = {}) {
   return { page, errs, ctx };
 }
 // Collect a page's errors and warnings into errs. A refused WebSocket is not one: with no server the page must carry on alone.
+// A file that the page asked for and did not get is one: a picture, a model or a sound answered 404, or with any refusal.
 function watch(page, errs, label = '') {
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') { const t = m.text(); if (!/GPU stall|ERR_FAILED|Failed to load resource|WebSocket connection to/.test(t)) errs.push(label + m.type() + ': ' + t); } });
   page.on('pageerror', (e) => errs.push(label + 'pageerror: ' + e.message));
+  page.on('response', (r) => { const refusal = refused(r); if (refusal) errs.push(label + refusal); });
+}
+// What to say of a response that refuses the page a file it asked for, or null. Pages the browser was sent to are left out:
+// where a test goes is its own business, and a test of sign-in goes to addresses that refuse it on purpose.
+function refused(response) {
+  return response.status() >= 400 && !response.request().isNavigationRequest() ? 'not found: ' + response.url() + ' answered ' + response.status() : null;
 }
 // check(name, ok, detail) prints a line; finish() prints the verdict and exits with 1 if anything failed.
 function checker() {
@@ -85,4 +113,4 @@ function checker() {
   return { check, fails, finish };
 }
 
-module.exports = { CDN, GL, site, threeFolder, launch, serve, serveLibrary, open, watch, checker };
+module.exports = { CDN, GL, site, threeFolder, launch, serve, serveLibrary, open, watch, refused, checker };

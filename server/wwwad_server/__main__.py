@@ -8,6 +8,7 @@ import os
 from .app import run
 from .auth import bots_from_environment, config_from_environment, settings_from_file
 from .place import load_place
+from .static import load_static, serving_from_environment
 
 
 def main():
@@ -15,8 +16,12 @@ def main():
         description="World-wide WAD presence and chat relay for one place.",
         epilog="Sign-in is set up with environment variables (WWWAD_GOOGLE_CLIENT_ID and others): "
                "see docs/SIGN-IN-SETUP.md. Without them every visitor is a watcher. "
-               "WWWAD_ALLOWED_BOTS names the file of bots that may join in: see docs/BOTS.md.")
-    parser.add_argument("--place", required=True, help="the place's JSON description, e.g. place.json")
+               "WWWAD_ALLOWED_BOTS names the file of bots that may join in: see docs/BOTS.md. "
+               "WWWAD_SERVE_STATIC=no leaves the static files that the place lists to a web server "
+               "in front: see docs/STATIC.md.")
+    parser.add_argument("--place", required=True,
+                        help="the place's JSON description, e.g. place.json. It may list static files to serve: "
+                             "pictures, models, sounds")
     parser.add_argument("--page", help="the place's built web page, served at /, e.g. dist/index.html")
     parser.add_argument("--host", default="127.0.0.1",
                         help="address to listen on (default 127.0.0.1; use 0.0.0.0 to let other devices connect)")
@@ -39,11 +44,13 @@ def main():
         settings = settings_from_file(args.env_file) if args.env_file else os.environ
         sign_in = config_from_environment(settings)
         bots = bots_from_environment(settings)
+        serve_static = serving_from_environment(settings)
+        static_files = load_static(args.place)
     except (ValueError, OSError) as error:
         parser.error(str(error))
     try:
         asyncio.run(run(load_place(args.place), args.page, args.host, args.port, args.allow_origin, sign_in, bots,
-                        socket_path=args.socket))
+                        socket_path=args.socket, static_files=static_files, serve_static=serve_static))
     except KeyboardInterrupt:
         pass
 

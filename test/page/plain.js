@@ -8,7 +8,8 @@
 //
 // Move with the arrow keys or W A S D, or click or tap where to go. The ring
 // in the south-west is a portal. By default it leads back to this page's own
-// "Far side"; a test points it at a second server.
+// "Far side"; a test points it at a second server. The compass in the
+// north-east is a picture: the Plain's one static file.
 // ===========================================================================
 
 const TEST = window.__PLAIN_TEST__ || {};                  // { portal: ':8770/' } points the portal at another site
@@ -47,9 +48,17 @@ function disc(x, y, z, yaw, colour, ring) {
   g.beginPath(); g.moveTo(sx(x), sy(y, z)); g.lineTo(sx(x) - Math.sin(yaw) * r * 1.7, sy(y, z) - Math.cos(yaw) * r * 1.7);      // a line the way they face: yaw 0 looks along −Z
   g.strokeStyle = ring ? colour : '#14161a'; g.lineWidth = 2; g.stroke();
 }
+// A picture kept beside the page, not in it. place.json lists the folder under the name "pictures", and the build wrote that
+// name's address into this page, so here the file is asked for by name (docs/STATIC.md). It arrives when it arrives: the Plain is
+// drawn without it until then, and for good if it never comes.
+const compass = new Image(); let picture = 'asked for';
+compass.onload = () => { picture = 'here'; }; compass.onerror = () => { picture = 'missing'; };
+compass.src = wwwadStatic('pictures', 'compass.svg');
+
 function paint() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   g.clearRect(0, 0, w, h);
+  if (picture === 'here') g.drawImage(compass, sx(HALF - 5), sy(0, -HALF + 1), 4 * scale, 4 * scale);
   g.strokeStyle = 'rgba(244, 244, 244, 0.08)'; g.lineWidth = 1;
   for (let i = -HALF; i <= HALF; i += 5) { g.beginPath(); g.moveTo(sx(i), sy(0, -HALF)); g.lineTo(sx(i), sy(0, HALF)); g.moveTo(sx(-HALF), sy(0, i)); g.lineTo(sx(HALF), sy(0, i)); g.stroke(); }
   g.strokeStyle = 'rgba(244, 244, 244, 0.35)'; g.strokeRect(sx(-HALF), sy(0, -HALF), 2 * HALF * scale, 2 * HALF * scale);
@@ -128,5 +137,5 @@ function frame(t) {
 requestAnimationFrame(frame);
 
 // For the tests, and for poking at from the console.
-window.__plain = { me, net, ways, keys, goTo, PLACES, PORTAL, others: () => others.map((v) => ({ id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw })) };
+window.__plain = { me, net, ways, keys, goTo, PLACES, PORTAL, picture: () => [picture, compass.naturalWidth, compass.src], others: () => others.map((v) => ({ id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw })) };
 window.__ready = true;

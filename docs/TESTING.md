@@ -10,6 +10,20 @@ Written on 14 December 2026, when the tools were drawn out of four sites
 that each had a copy. Until then what they expect of a page was written
 down nowhere; the lists below were made by reading what the tools touch.
 
+Changed on 17 December 2026, for static files (`docs/STATIC.md`). What
+is different for a site that was already using the tools:
+
+- The tools used to answer every address at the site's own made-up
+  origin with the page. Now they answer as the site's server does: the
+  page at `/` and `/index.html`, each static file that `place.json`
+  lists at its address, and 404 for anything else.
+- A file that the page asks for and is refused (answered 400 or more)
+  is an error, wherever it was asked of: `watch()` adds it to the
+  page's errors, and `shot.cjs` counts it as a problem.
+- New, and optional: `hosts` and `needsStatic` in `test/site.cjs`, a
+  third case in `fail.cjs`, `noStatic` in a spec for `shot.cjs`,
+  `window.__dbg.loaded()`, and `serveStatic` for `startServer()`.
+
 ## What a site needs
 
 - `playwright` and `three` among its own dependencies. The tools use the
@@ -24,7 +38,9 @@ down nowhere; the lists below were made by reading what the tools touch.
   module.exports = {
     name: 'palazzo',                  // the page is served to the tests at https://palazzo.test/
     flag: '__PALAZZO_TEST__',         // the global the page reads its test settings from
-    quick: { q: { reflection: 256 } } // optional: settings that make it light enough to run under software rendering
+    quick: { q: { reflection: 256 } },// optional: settings that make it light enough to run under software rendering
+    hosts: ['models.example.org'],    // optional: other hosts the page asks for things; host names and nothing more
+    needsStatic: true                 // optional: the place cannot start at all without its static files (see fail.cjs)
   };
   ```
 
@@ -36,15 +52,17 @@ Run from the site's folder, usually as npm scripts.
 
 | Tool | What it does |
 |---|---|
-| `node node_modules/wwwad-core/test/tools/prod.cjs [desktop\|touch]` | The page as published: no test settings, no server. It starts by itself, asks for nothing but its own page, three.js and web fonts, and is the same place alone. |
-| `node node_modules/wwwad-core/test/tools/fail.cjs` | What the page says when three.js does not arrive, and when there is no WebGL. |
-| `node node_modules/wwwad-core/test/tools/shot.cjs <spec>` | Pictures, and expressions run in the page with expected results. The spec is a JSON file in the site's `test/`, or JSON on the command line; the top of the file says what it holds. `RECORD=1` rewrites a spec file's expectations from what the page does now: only after checking by eye that the new behaviour is wanted. |
-| `require('wwwad-core/test/tools/browser.cjs')` | For a site's own tests: `site()`, `launch()`, `serve()`, `serveLibrary()`, `open()`, `watch()`, `checker()`. The top of the file shows how they go together. |
-| `require('wwwad-core/test/server.cjs')` | Starts this repository's real server for a test, with sign-in set up against a stand-in for Google: `startServer()`, `asUser()`. |
+| `node node_modules/wwwad-core/test/tools/prod.cjs [desktop\|touch]` | The page as published: no test settings, no server. It starts by itself, asks for nothing but its own page and static files, three.js, web fonts and the `hosts` it lists, gets every file it asks for, and is the same place alone. |
+| `node node_modules/wwwad-core/test/tools/fail.cjs` | What the page says when three.js does not arrive, and when there is no WebGL. And, for a site that lists static files: that the place still starts, with nothing in the page falling over, when none of them arrives. A site that says `needsStatic: true` is spared that last case. |
+| `node node_modules/wwwad-core/test/tools/shot.cjs <spec>` | Pictures, and expressions run in the page with expected results. The spec is a JSON file in the site's `test/`, or JSON on the command line; the top of the file says what it holds. `"noStatic": true` in a spec withholds every static file, to picture and test the place as it is then. `RECORD=1` rewrites a spec file's expectations from what the page does now: only after checking by eye that the new behaviour is wanted. |
+| `require('wwwad-core/test/tools/browser.cjs')` | For a site's own tests: `site()`, `launch()`, `serve()`, `serveLibrary()`, `open()`, `watch()`, `checker()`. The top of the file shows how they go together. `serve(page, scene, { noStatic: true })` withholds the static files. |
+| `require('wwwad-core/test/server.cjs')` | Starts this repository's real server for a test, with sign-in set up against a stand-in for Google: `startServer()`, `asUser()`. It serves the place's static files, as the server does by default; `startServer({ serveStatic: false })` starts one told not to. |
 
 Also, not a test: `node node_modules/wwwad-core/scripts/serve.cjs --port 8766`
 runs the site on this machine, with sign-in settings from
-`~/.config/wwwad/dev.env` if that file exists.
+`~/.config/wwwad/dev.env` if that file exists. And
+`node node_modules/wwwad-core/scripts/static.cjs` lists the site's
+static files, or checks them on a running site (`docs/STATIC.md`).
 
 The tools assert: a failed check prints `FAIL` and the exit code is 1.
 They check behaviour, not appearance, so pictures still have to be
@@ -62,8 +80,19 @@ change to it is a change to every site's tests.
 
 - three.js is asked for from
   `https://cdn.jsdelivr.net/npm/three@0.185.1/`. The tools answer those
-  requests from the site's `node_modules`, and refuse every other host
-  but Google Fonts.
+  requests from the site's `node_modules`.
+- At the site's own address the tools answer as its server would: the
+  page, the static files that `place.json` lists (`docs/STATIC.md`),
+  and 404 for anything else. Which file a request finds is decided by
+  a copy of the server's rules (`scripts/static.cjs`), and tests here
+  hold the copy and the server to the same cases.
+- Google Fonts, and the hosts that `test/site.cjs` names in `hosts`, are
+  let through to the network. Every other host is refused.
+- A file the page asks for and is refused is an error. A site's place
+  must not depend on its static files to start (unless
+  `test/site.cjs` says `needsStatic: true`): `fail.cjs` withholds them
+  all and expects `document.body.dataset.ready` to become `"1"` all the
+  same, with no uncaught error in the page.
 - `document.body.dataset.ready` becomes `"1"` when the scene is ready to
   be used.
 - The 3D view is the element `#view`, and fills the window.
@@ -100,6 +129,12 @@ design note)
   frame and returns something that can be printed. What `shot` holds is
   the site's own business. Only `shot.cjs` needs it, and only for
   pictures.
+- `window.__dbg.loaded()` is optional, and is for a page whose scene
+  draws with files that arrive after it is ready. It returns a promise
+  that settles when every one of them has arrived or been given up.
+  `shot.cjs` waits for it (for up to a minute) before it does anything
+  else, so that a picture shows the same thing each time it is taken.
+  A site's own test that takes pictures can wait for it too.
 - `server` in the settings names a WebSocket address to use in place of
   the page's own, or is `false` for none. The tools do not set it, but
   every site so far reads it, and a site's own tests may use it.
