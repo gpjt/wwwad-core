@@ -125,10 +125,12 @@ async function real(browser, file) {
   const heard = [], seen = new Map(), benErrors = []; let watchers = -1;
   ben.on('error', (e) => benErrors.push(e.code)); ben.on('say', (s) => heard.push(s.text)); ben.on('watchers', (w) => { watchers = w.n; });
   ben.on('join', (p) => seen.set(p.id, p)); ben.on('leave', (p) => seen.delete(p.id));
-  ben.enter({ name: '<b>Ben</b>', colour: '#ffb02e' }, { p: [3, 0, -2], yaw: 90 });
+  // His colour is not one of the six the server shows watchers (WATCHER_COLOURS in protocol.py). With one of those, the server
+  // would pick his own for his disguise one time in six, and the check that a watcher is not shown it would fail by chance.
+  ben.enter({ name: '<b>Ben</b>', colour: '#8d6e4a' }, { p: [3, 0, -2], yaw: 90 });
   check('a watcher sees a figure arrive', await until(page, 'window.__plain.net.drawn === 1'));
   let t = await tags(page);
-  check('named as the server names people to a watcher, in a colour that is not his', /^Denizen \d+$/.test(t[0].name) && t[0].colour !== '#ffb02e', t);
+  check('named as the server names people to a watcher, in a colour that is not his', /^Denizen \d+$/.test(t[0].name) && t[0].colour !== '#8d6e4a', t);
   check('he is told that one is watching', await eventually(() => watchers === 1), watchers);
   ben.say('a secret');
   check('a watcher sees that something was said, and not what', (await until(page, () => [...document.querySelectorAll('#chat .wwwad-line')].length > 0)) && !(await lines(page)).some((l) => l.includes('secret')), await lines(page));
@@ -143,7 +145,7 @@ async function real(browser, file) {
   check('she is a denizen, with Chat and You buttons', (await until(page, 'document.body.dataset.net === "on"')) && (await button(page, 'wwwad-button')) === 'Chat' && (await button(page, 'wwwad-me')) === 'You' && (await button(page, 'wwwad-join')) === null);
   check('he sees her arrive where she is, under the name she typed, tidied, in the colour she picked', await eventually(() => [...seen.values()].some((p) => p.appearance.name === 'Ada Lovelace' && p.appearance.colour === '#ff2e88' && p.p[0] === 5 && p.p[2] === 4)), [...seen.values()]);
   t = await tags(page);
-  check('and she now sees him as he is: his name as text, his colour', (await until(page, () => document.querySelector('#labels .wwwad-name').textContent === '<b>Ben</b>')) && (await tags(page))[0].colour === '#ffb02e' && await page.evaluate(() => document.querySelectorAll('#labels b').length === 0), await tags(page));
+  check('and she now sees him as he is: his name as text, his colour', (await until(page, () => document.querySelector('#labels .wwwad-name').textContent === '<b>Ben</b>')) && (await tags(page))[0].colour === '#8d6e4a' && await page.evaluate(() => document.querySelectorAll('#labels b').length === 0), await tags(page));
   check('he is told that nobody is watching now', await eventually(() => watchers === 0), watchers);
 
   console.log('--- moving');
