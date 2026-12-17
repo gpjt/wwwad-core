@@ -82,7 +82,14 @@ repository is for and how it is to grow.
   only Giles's own machine is in no repository (decision 24 in
   `world-wide-wad`'s design note), and must not creep in here. Each guide's status
   paragraph says what has been carried out and what has not: keep that
-  true, and put every command in a command block.
+  true, and put every command in a command block. A status names the
+  configurations that were tried and those that were not, and says
+  nothing of whose machine it was or how it came to be set up that way
+  (Giles, 17 December 2026): the guides must not push anyone toward
+  copying one person's arrangement. Each command that waits for
+  something to be typed (`read`) gets a command block to itself: pasted
+  together with the lines after it, it can take the next line as its
+  answer.
 - Not here: walking, and the browser test tools for 3D scenes. Walking
   is in a repository of its own, `wwwad-walk` (Giles, 12 December 2026),
   because nothing here may assume how visitors move. The test tools are

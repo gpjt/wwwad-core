@@ -18,20 +18,24 @@ issue that tracks this, https://github.com/gpjt/wwwad-core/issues/1,
 with a thumbs-up or a comment about what you need. That is what will
 tell us when to do it.
 
-Status: rewritten on 14 December 2026 for any site; before that it was
-written for three sites of Giles's and named them throughout. The steps
-are the ones he followed: Part 1 on 9 December 2026, Part 2 by 10
-December, when the first of his sites were deployed and a friend signed
-in and joined. A fourth site was added to the same client on 12
-December. **Nobody has followed this form of the guide, and nobody but
-Giles has set a site up.** What was tried with the real Google in
-development, in desktop Chrome with one ordinary and one Incognito
-window: both began as watchers; each signed in and joined under a name
-of its own; the other window saw a nameless denizen become a named one;
-on going through a portal to a second site each arrived a watcher,
-signed in there, and behaved the same; signing out worked; and an
-account not on the list came back a watcher and was told so. Whether
-anyone has signed in on a phone is not recorded.
+Status, as of 17 December 2026. What has been tried, all of it with the
+real Google:
+
+- **Part 1**, in desktop Chrome with one ordinary and one Incognito
+  window: both began as watchers; each signed in and joined under a
+  name of its own; the other window saw a nameless denizen become a
+  named one; on going through a portal to a second site each arrived a
+  watcher, signed in there, and behaved the same; signing out worked;
+  and an account not on the list came back a watcher and was told so.
+  Also a site on another port, with its redirect address added to the
+  same client.
+- **Part 2**: one client serving several sites, each added as one more
+  redirect address; people other than the client's owner signing in
+  and joining in; signing in from a desktop and from an Android phone.
+
+Not known to have been tried: a client for each site; a deployed site
+whose app is left in "Testing"; signing in on an iPhone. **Nobody but
+the people who wrote this guide has yet followed it from the start.**
 
 What it rests on: the rules for clients and redirect addresses were
 checked on 9 December 2026 against Google's help page "Manage OAuth
@@ -42,7 +46,9 @@ differences. The server's side was read in `server/wwwad_server/auth.py`
 and `app.py`.
 
 The examples use `example.org` for a deployed site and port 8765 for
-development. `<yours>` is a name of your choosing.
+development. `<yours>` is a name of your choosing. **Use your own
+site's port wherever 8765 appears**: it is the one in the `serve` line
+of the site's `package.json`, and the one `npm run serve` prints.
 
 ## What you will end up with
 
@@ -125,6 +131,12 @@ in: signing in at one does not sign anyone in at another.
 
 7. **Wait if it does not work straight away.** Google says changes to a
    client can take from five minutes to a few hours to apply.
+
+8. **Give the keys to your development server.** Part 2 is for a
+   deployed site and can wait until there is one. Carry on below at
+   "What to do with the keys", then "The list of allowed emails" and
+   "Checking it works". Until that is done the site has no sign-in, and
+   its page shows no sign-in button.
 
 ## Part 2: a deployed site
 
@@ -256,7 +268,8 @@ In development, in the site's folder:
    It should print "sign-in settings read from ...", and not the warning
    that no sign-in is set up.
 3. Open the address it prints, such as http://127.0.0.1:8765/. You are a
-   watcher, and the page offers "Sign in with Google".
+   watcher, and the page offers "Sign in with Google". (If the server
+   is on another machine, see below.)
 4. Press it and sign in with a test-user account that is in the file.
    You should come back to the site where you were, with the panel
    asking for a name (your first name offered) and a colour. Press
@@ -274,8 +287,38 @@ In development, in the site's folder:
 Staying signed in lasts 30 days on each site. The checks for a deployed
 site are in `docs/DEPLOY.md`.
 
+**If the development server is on another machine** than your browser
+(a virtual machine, a server you work on from afar), its address on
+the network will not do: Google sends people back only to an address
+registered for the client, and takes no address of that kind. Forward
+the port, so that your browser reaches the server as `localhost`:
+
+```
+ssh -L 8765:127.0.0.1:8765 <the other machine>
+```
+
+and open http://localhost:8765/ while that is connected. The settings
+file belongs on the machine the server runs on. (This is how `ssh`
+forwarding ordinarily works; it has not been tried for this guide.)
+
+To look round without signing in, from a phone on the same network
+say, no forwarding is needed. Start the server so that other machines
+can reach it, and open the machine's own address:
+
+```
+npm run serve -- --host 0.0.0.0
+```
+
 ## If something goes wrong
 
+- **There is no "Sign in with Google" button at all**: the server has
+  no sign-in settings, so its pages have nothing to offer. Nothing on
+  the page says so. The server does, as it starts: "no sign-in is set
+  up". In development, `npm run serve` also says which file it looked
+  in. That file has to be on the machine the server runs on, and the
+  server has to be started again after it is written. (A passing test
+  is no evidence either way: the tests start a server of their own,
+  with a stand-in for Google.)
 - **"Error 400: redirect_uri_mismatch"**: the address the server sent does
   not match one registered for the client. Compare them character by
   character: `http` or `https`, `localhost` or `127.0.0.1`, the port, the

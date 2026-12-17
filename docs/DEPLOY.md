@@ -4,22 +4,27 @@ How to put a World-wide WAD site on the internet: what has to run, what
 the web server in front of it must do, and the steps, with example
 files in `deploy/`.
 
-Status: rewritten on 14 December 2026 for any site. It was first written
-for three sites built in one repository, and was followed in that form by
-Giles on 10 December 2026. What is here now is drawn from what was done
-since: four sites (`gpjt/amagasa`, `gpjt/palazzo`, `gpjt/hainmoor`,
-`gpjt/nerathis`) each deployed from a repository of its own between 12
-and 14 December 2026, by the `docs/DEPLOY.md` in each. Giles reports
-that all four work. **Nobody has yet followed this form of the note from
-top to bottom**, and nobody but Giles has deployed a site. The example
-service file is those four sites' with the name changed. The example
-nginx files are their VM's one file split in two, the common part and
-one site, joined by an `include`; Giles switched that VM to the split on
-14 December 2026 and reports that it went smoothly. Step 1 of "Installing a site" and the server's
-start command were rehearsed on a developer's machine on 14 December
-2026, from a fresh clone of `gpjt/nerathis` with no sign-in settings:
-the page was served. Facts about the server were read in
-`server/wwwad_server/`.
+Status, as of 17 December 2026.
+
+- **Tried:** several sites on one machine, each installed and updated
+  from a repository of its own, by these steps as its own
+  `docs/DEPLOY.md` gives them; on Arch Linux, under systemd, with nginx
+  set up from the two files in `deploy/` and another web server in
+  front of it ending TLS. All of them work, sign-in included. The
+  latest was added to that machine with a coding agent that was new to
+  the project doing the guiding, from the site's own copy of these
+  steps. Step 1 of "Installing a site" and the server's start command
+  were also rehearsed from a fresh clone of a site with no sign-in
+  settings: the page was served.
+- **Not tried:** this note followed from top to bottom on a new
+  machine; nginx ending TLS itself; Debian or Ubuntu; any web server
+  but nginx.
+
+Facts about the server were read in `server/wwwad_server/`.
+
+The files in `deploy/` are examples. What a site needs of the machine
+and of the web server is under "What a deployed site is" and "What the
+web server in front must do"; anything that meets those will do.
 
 ## What a deployed site is
 
@@ -79,17 +84,22 @@ Every web server on the way, if there is more than one:
   seconds may do; the example sets an hour to be safe.
 - **Serve the site over `https`**, and redirect `http` to it. Google
   sends nobody back to a plain `http` address other than `localhost`.
-- **Compress**, if it can. The server sends the page as it is; the four
-  sites' pages are a few hundred kilobytes of script.
+- **Compress**, if it can. The server sends the page as it is, and a
+  page is commonly a few hundred kilobytes of script.
 
-`deploy/nginx.conf` does all but TLS, which in the deployment it came
-from is done by another web server in front. It holds no site: each
-site adds a file of its own, like `deploy/nginx-site.conf`.
+`deploy/nginx.conf` does all of that but TLS: as it comes it listens on
+plain `http`. That is enough where another web server in front of it
+ends TLS, which is the arrangement it has been tried in. Where nginx is
+the only web server it must end TLS itself: each site's file then needs
+`listen 443 ssl;` and its certificate, which a tool such as certbot can
+add, and `http` must be sent on to `https`. That has not been tried
+here. The file holds no site: each site adds a file of its own, like
+`deploy/nginx-site.conf`.
 
 ## What the site's repository must hold
 
-These steps assume a site built the way the four are. `gpjt/nerathis` is
-the smallest to copy from.
+These steps assume a site laid out as `gpjt/wwwad-site-template` is,
+which is the one to start from.
 
 - `package.json` with this repository as a git dependency pinned to a
   commit, so that `npm ci` puts the server and the client files in
@@ -103,12 +113,15 @@ None of that is required by the server: any way of getting this
 repository's `server/` folder, a `place.json` and a page onto the
 machine will do.
 
-**Portals are links, and lead where they say.** The four sites write
-the other sites' real addresses in their source, as a page writes a
-link's; nothing about the build or the machine changes where a portal
-leads.
+**Portals are links, and lead where they say.** A site writes the other
+sites' real addresses in its source, as a page writes a link's; nothing
+about the build or the machine changes where a portal leads.
 
 ## Setting up the machine, once
+
+**This is done once for a machine, not once for a site.** If the
+machine already runs a site built on this repository, all of it is
+there: go to "Installing a site".
 
 It needs `git`, Node 22 or later (only to fetch and build), `uv` (which
 fetches Python and the server's one dependency) and a web server. On
@@ -130,19 +143,19 @@ The user needs a home folder that it can write to: `npm` and `uv` keep
 what they have fetched there, and `uv` may put a Python of its own
 there, which the server then runs from. So the home must not be under
 `/home`: the example service sets `ProtectHome=true`, which hides
-`/home` from the server. (The line above has not been run as written.
-On the machine this guide was drawn from, the user existed already and
-was moved to `/var/lib/wwwad` on 14 December 2026; all four sites were
-then installed afresh from that home by the "Updating" steps, and
-worked.)
+`/home` from the server. (The `useradd` line has not been run as
+written. Sites have been installed and run under a user whose home is
+`/var/lib/wwwad`, made another way.)
 
 nginx, with a folder for the sites' files. `deploy/nginx.conf` is the
-whole configuration: it replaces the one the package installed. (On
-Debian and Ubuntu change its `user` line, as the file says.) It can be
-fetched by itself:
+whole configuration: **it replaces the one the package installed, so
+use it only on an nginx that serves nothing else.** (On Debian and
+Ubuntu change its `user` line, as the file says.) It can be fetched by
+itself. The first line keeps the configuration that was there, and
+does nothing if a copy has been kept already:
 
 ```
-sudo cp /etc/nginx/nginx.conf /etc/nginx/nginx.conf.orig
+[ -e /etc/nginx/nginx.conf.orig ] || sudo cp /etc/nginx/nginx.conf /etc/nginx/nginx.conf.orig
 sudo curl -fsS -o /etc/nginx/nginx.conf https://raw.githubusercontent.com/gpjt/wwwad-core/main/deploy/nginx.conf
 sudo mkdir -p /etc/nginx/wwwad
 sudo nginx -t && sudo systemctl reload nginx
@@ -150,11 +163,24 @@ sudo nginx -t && sudo systemctl reload nginx
 
 Until a site is added, nginx answers nothing.
 
+If the machine's nginx already serves other things, leave its
+configuration as it is. Give each site a `server` block of its own
+there, like `deploy/nginx-site.conf`, and see that requests reach the
+site as "What the web server in front must do" says: the settings that
+do it are the `map` and the `proxy_` lines in `deploy/nginx.conf`. This
+has not been tried here.
+
 ## Installing a site
 
 The examples are for a site called `example`, in a repository
 `github.com/you/example`, served at `https://example.org` on port 8765.
-Each site on a machine needs a port of its own.
+Each site on a machine needs a port of its own, and it need not be the
+one the site uses on its builder's machine (`npm run serve`). To see
+that a port is free:
+
+```
+ss -ltn | grep -w 8765 || echo "port 8765 is free"
+```
 
 1. **The code, the page and the server.**
 
@@ -214,8 +240,8 @@ Each site on a machine needs a port of its own.
    ```
 
    For a site of another name, change the name throughout the file
-   first; the top of the file gives the command. (The four sites each
-   keep their own in `deploy/<name>.service`.) The log should say
+   first; the top of the file gives the command. (A site made from the
+   template keeps its own in `deploy/`.) The log should say
    `listening on http://127.0.0.1:8765/`, and should not carry the
    warning that no sign-in is set up, unless none is. `journalctl` needs
    `sudo`: the service's records are not shown to other users.
@@ -224,7 +250,7 @@ Each site on a machine needs a port of its own.
    under "What the web server in front must do". With nginx set up as
    above, that is one file, like `deploy/nginx-site.conf` here with the
    site's name and port. A site should keep its own in its repository
-   (the four keep it as `deploy/nginx.conf`):
+   (the template keeps it as `deploy/nginx.conf`):
 
    ```
    sudo cp /opt/example/deploy/nginx.conf /etc/nginx/wwwad/example.conf
@@ -257,9 +283,11 @@ The last one matters: if `redirect_uri` there starts `http%3A` or names
 Then in a browser:
 
 1. The page loads and you are a watcher, with "Sign in with Google"
-   offered. If that button is missing, the WebSocket is not getting
-   through: look for `403` in the browser's network panel (the `Host`
-   header is being changed on the way) or a failed upgrade.
+   offered. If that button is missing, either the server has no
+   sign-in settings (its log says "no sign-in is set up" as it starts)
+   or the WebSocket is not getting through: look for `403` in the
+   browser's network panel (the `Host` header is being changed on the
+   way) or a failed upgrade.
 2. Sign in, join in, and see yourself from a second browser.
 3. Stay still for two minutes and check that you are still there in the
    second browser: that is the proxy timeouts.
