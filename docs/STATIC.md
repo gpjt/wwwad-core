@@ -16,10 +16,17 @@ Status, as of 17 December 2026.
   server, and by a server told not to serve it (`test/page.test.cjs`);
   the `check` command below, against a server on the same machine. All
   on Linux.
-- **Not tried:** a web server in front serving the files (nobody has
-  run the nginx lines below); a host that puts its own web server in
-  front of the site's; the `check` command on a machine that reaches
-  the web through a proxy; sound or video; macOS or Windows.
+- **Tried on one deployed site**, on 17 December 2026: three pictures
+  of 7 to 30 kB, behind nginx 1.30 on Arch Linux with a second nginx
+  in front of that ending TLS. First the site's own server sent them,
+  through nginx; then nginx read them itself, by the lines under "A
+  web server in front: nginx", with the server told not to. Each claim
+  made there was checked on that machine, and the `check` command was
+  run against the site from another.
+- **Not tried:** a host that puts a web server of its own in front of
+  the site's (PythonAnywhere); the `check` command on a machine that
+  reaches the web through a proxy; a file of more than 30 kB on a
+  deployed site; sound or video; macOS or Windows.
 
 ## Listing them
 
@@ -206,9 +213,16 @@ block, as part of opening a connection. So:
 
 A web server in front changes the second of those, if it takes each
 reply whole from the server and feeds the visitor itself. nginx does so
-unless `proxy_buffering` is off, and `deploy/nginx.conf` here turns it
-off; nobody has yet tried it on. Whether another host's web server does
-is a thing to test: the last check below.
+unless `proxy_buffering` is off (its documentation). `deploy/nginx.conf`
+here turned it off until 17 December 2026 and now leaves it alone. A
+machine set up from the file as it was still has the line
+`proxy_buffering off;` in `/etc/nginx/nginx.conf`: take it out, or
+change `off` to `on`, and reload nginx. That was done for one machine's
+sites that day: pages still arrived whole, a WebSocket's first message
+still came the moment it opened, and signing out and in still worked.
+Not measured: a big file and a slow visitor, with it on and with it
+off. Whether another host's web server takes a reply whole is a thing
+to test: the last check below.
 
 So the server's own serving suits pictures and small models. A file of
 more than 8 MB gets a line in the server's log the first time it is
@@ -244,8 +258,8 @@ only passed on included (nginx does, by its documentation of
 repository's server sends a file whole or not at all, and says so in
 the reply (`Accept-Ranges: none`), which a web server in front passes
 on; a web server that reads the file itself will send part of one, and
-says that. Both are from the documentation, and neither has been tried
-with a web server in front.
+says that. Both were seen on 17 December 2026 with nginx, through a
+second nginx in front of it.
 
 Some machines reach the web only through a proxy, named in a setting
 such as `https_proxy`: the consoles of a free PythonAnywhere account
@@ -287,9 +301,10 @@ or to take it from the server whole.
 
 ## A web server in front: nginx
 
-**Not tried.** These lines were written from nginx's documentation and
-nobody has run them. Whoever does so first should check each of the
-claims under them.
+**Tried once**, on 17 December 2026: nginx 1.30 on Arch Linux, one
+site, three pictures. The lines were written from nginx's
+documentation, and each claim under them was then checked on that
+machine, but for the two marked.
 
 ```
 node node_modules/wwwad-core/scripts/static.cjs nginx
@@ -318,16 +333,31 @@ location /static/pictures/ {
   `ETag` and a `Last-Modified` by itself, and answers 304. (nginx
   applies `add_header` lines from an outer level only where the inner
   level has none. Headers that your configuration adds everywhere must
-  be repeated in this block.)
-- The inner `location`: nothing whose name starts with a dot.
+  be repeated in this block. From the documentation; not tried.)
+- The inner `location`: nothing whose name starts with a dot. A file
+  called `.trial`, put in the folder for the purpose, got 404.
 
 The folder in the block is the one `place.json` gives on the machine
 where the command is run. Run it on the machine nginx is on, or put the
 path right by hand.
 
-Then put `WWWAD_SERVE_STATIC=no` in the site's settings, restart the
-server, reload nginx, and check both halves. The site's own server,
-asked on its own port (8765 here), should now say 404 for a file:
+**The order that leaves nothing missing**, on a site that is already
+running with its own server sending the files. First nginx: put the
+block in and reload it. Ask nginx itself for a file, on the machine,
+under the site's name:
+
+```
+curl -s -o /dev/null -D - -H 'Host: example.org' http://127.0.0.1/static/pictures/compass.svg
+```
+
+`Accept-Ranges: bytes` among the lines says that nginx read the file.
+`Accept-Ranges: none` says the request is still being passed on to the
+site's server, and the block is not in use. A 403 says the user nginx
+runs as may not read the folder.
+
+Only then put `WWWAD_SERVE_STATIC=no` in the site's settings and
+restart the server. Asked on its own port (8765 here), it should now
+say 404 for a file:
 
 ```
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/static/pictures/compass.svg
@@ -335,12 +365,17 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/static/pictures/c
 
 and the check above, run against the site's public address, should
 say `ok` for each entry, and `part of it can be asked for`. A file
-that arrives while the server refuses it was served by nginx.
+that arrives while the server refuses it was served by nginx. To go
+back, the other way about: the setting out and a restart, then the
+block out and a reload.
 
 Where nginx differs from the server: it follows a link wherever it
-leads, unless `disable_symlinks` is set; a folder's address gives 403,
-or the `index.html` in the folder if there is one; it sends part of a
-file when asked, and sends a big one without holding it in memory.
+leads, unless `disable_symlinks` is set (from its documentation; not
+tried); a folder's address gives 403 (seen), or the `index.html` in the
+folder if there is one; it sends part of a file when asked (seen), and
+sends a big one without holding it in memory. Its label for a file is
+not the server's, so a browser that has a file from the one is sent it
+once more by the other.
 
 ## In tests
 

@@ -15,12 +15,12 @@ Status, as of 17 December 2026.
   the project doing the guiding, from the site's own copy of these
   steps. Step 1 of "Installing a site" and the server's start command
   were also rehearsed from a fresh clone of a site with no sign-in
-  settings: the page was served.
+  settings: the page was served. One of those sites has static files
+  (three small pictures), served first by its own server and then by
+  nginx (`docs/STATIC.md`).
 - **Not tried:** this note followed from top to bottom on a new
   machine; nginx ending TLS itself; Debian or Ubuntu; any web server
-  but nginx; a deployed site with static files, served either way
-  (`docs/STATIC.md` says what has been tried of those, all of it on a
-  developer's machine).
+  but nginx.
 
 Facts about the server were read in `server/wwwad_server/`.
 
@@ -97,7 +97,8 @@ Every web server on the way, if there is more than one:
   page is commonly a few hundred kilobytes of script.
 
 It may also serve the site's static files itself, in place of the
-server (`docs/STATIC.md`, "A web server in front: nginx"; not tried).
+server (`docs/STATIC.md`, "A web server in front: nginx"; tried on one
+site).
 
 `deploy/nginx.conf` does all of that but TLS: as it comes it listens on
 plain `http`. That is enough where another web server in front of it
@@ -249,7 +250,14 @@ ss -ltn | grep -w 8765 || echo "port 8765 is free"
    sudo cp /opt/example/node_modules/wwwad-core/deploy/site.service /etc/systemd/system/example.service
    sudo systemctl daemon-reload
    sudo systemctl enable --now example
-   sudo journalctl -u example -n 20
+   ```
+
+   Give the server a few seconds, then read its log. `systemctl` comes
+   back as soon as the server has been started, before it has written
+   anything: read in the same breath, the log stops at "Started".
+
+   ```
+   sudo journalctl -u example -n 20 --no-pager
    ```
 
    For a site of another name, change the name throughout the file
@@ -361,15 +369,19 @@ with no restart.
 - **A reply has ten seconds to leave the server**, the page as much as
   any static file, and is in memory whole while it is sent
   (`docs/STATIC.md`, "What the server is not good at"). A page of a few
-  hundred kilobytes has not been seen to fall foul of it. Not tried:
-  whether nginx as set up by `deploy/nginx.conf`, which passes a reply
-  on only as fast as the visitor takes it, lets a visitor on a very
-  slow connection run into it.
+  hundred kilobytes has not been seen to fall foul of it. nginx as
+  set up by `deploy/nginx.conf` takes each reply whole and feeds the
+  visitor itself, so a slow visitor should not run into it. Until 17
+  December 2026 that file had nginx pass a reply on only as fast as
+  the visitor took it; a machine set up from it then still does
+  (`docs/STATIC.md`, "What the server is not good at", says what to
+  change). Not measured either way: a big file and a slow visitor.
 - **The page is no longer sent whole on every visit** (since 17
   December 2026): it carries an `ETag`, and a returning browser that
   asks with it gets a 304 and uses its copy. Tried against the server
-  itself. Not tried through nginx, which compresses the page on the
-  way.
+  itself, and through nginx, which compresses the page on the way and
+  passes the label on: asked again with it, a deployed site answered
+  304.
 - **No monitoring** beyond `systemctl status` and the journal.
 - **Nothing backs anything up, and nothing needs to be**: the server
   keeps no state on disk. The settings file and the list of allowed
