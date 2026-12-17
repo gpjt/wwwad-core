@@ -106,6 +106,17 @@ Three things for the page to hold to:
 - **Tell the tests when they have all arrived**, if the tests take
   pictures: `window.__dbg.loaded()` (`docs/TESTING.md`).
 
+**Opened straight from disk, a page gets none of them.** With no web
+server at all, the page starts as it does when its files never arrive,
+and stays so: a browser will not let a page opened from disk read
+other files into its scene. Seen in Chromium on 17 December 2026 with
+a site's built page, for pictures used as textures: each was refused
+as a request to another origin, with the files put beside the page and
+without. Nothing is done about it: a page opened that way has no other
+visitors, no chat and no sign-in either, and is not a use the project
+sets out to support (Giles, 17 December 2026). To see a place with its
+files, serve it: `npm run serve` in the site's folder.
+
 Another site's scene cannot draw with these files: the server gives
 other sites' pages no permission to read them. They are as public as
 the page all the same, and anyone can fetch one.
