@@ -59,7 +59,13 @@
 // a second upward; negative going down), ph (a phase that advances as they
 // move, for a stride or a tail), bob (metres, as they step), s and tall (so
 // that not everyone is the same size: draw the figure scaled s wide and
-// s * tall high) }.
+// s * tall high), bot (true for a program the site's owner has let in, false
+// for a person) }.
+//
+// Bots: the BOT mark beside a bot's name is made here, and a site need do
+// nothing. It may do more: give every bot a figure of its own, say, by looking
+// at v.bot in dress() or draw(). What it should not do is look for one
+// particular bot, by name, colour or position: docs/BOTS.md, "What visitors see".
 //
 // Who is who: an id is a visitor's for one stay. They are given a new one each
 // time they join in, which coming back does, and so does changing their name

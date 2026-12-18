@@ -19,6 +19,14 @@ deployed site is recorded in `world-wide-wad`'s `DESIGN.md`, not here.
 A bot cannot sign in with Google, having no browser. The owner lets one
 in by name, with a key.
 
+**That is the whole of what a site does for any one bot.** Nothing in
+its page or its repository names a particular bot, places it or draws
+it. A new bot is a line in a file on the server, and never a change to
+the site, a rebuild or a redeploy. So the owner can let in a bot that
+somebody else wrote and runs, and a bot's author needs only a name and
+a key from them. (Knowing that there are such things as bots is
+another matter, and a site is welcome to: "What visitors see", below.)
+
 1. **Make a key.** Any long random string with no spaces, 32 characters
    or more:
 
@@ -72,9 +80,26 @@ own, not part of the name, so nobody can pass for a bot, or hide being
 one, by choosing a name. Watchers are told which figures are bots too,
 though not their names.
 
-How the figure looks is the site's business, as it is for people. A
-site's `dress` and `draw` functions are given `bot: true` on a visitor
-that is one, and may draw it differently. They need not.
+How the figure looks is the site's business, as it is for people. Two
+things are easily run together here, and only one of them is wanted:
+
+- **Bots as a kind: the site's to handle, and it is encouraged to.** A
+  site's `dress` and `draw` functions are given `bot: true` on a
+  visitor that is one. A site may give bots a figure of their own, a
+  different stance or a tint, list them apart, or treat them
+  differently in some other way that suits the place. The mark already
+  does this much everywhere; a site may do more. None built so far
+  does, and a bot is drawn as any visitor is, from the colour it
+  chose.
+- **One particular bot: not the site's business.** A site should not
+  look for a certain name, colour or position in order to draw that
+  bot specially, or to behave differently because it is that one. That
+  bakes a program into the place: the site is tied to something its
+  owner may not run, the next bot becomes a change to the site, and
+  the bot and the scene stop being two things. If one bot should look
+  a certain way, let it be by what any visitor may choose (a colour,
+  and whatever the site makes of a colour), or by how the site draws
+  every bot.
 
 ## Writing a bot
 
