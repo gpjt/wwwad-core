@@ -11,8 +11,14 @@
 // An eval entry is a JS string, or { js, expect } to assert on the result. Numbers match within
 // `tol` (default 0.15); objects need only contain the expected keys. Any failed expectation or
 // page error makes the exit code 1.
-// RECORD=1 with a spec file rewrites the file with the results just seen as the expectations.
-// Do that only after checking by eye that the new behaviour is what you want.
+// RECORD=new with a spec file writes an expectation for each entry that has none (a route just added), from the result just seen.
+// Entries that have one are checked as usual, and if any fails nothing is written: record new ones only when the old ones pass.
+// RECORD=all rewrites every expectation in the file, the old ones too, whatever they were. That is for a change that was meant to
+// move many of them, after checking by eye that each new result is what is wanted: it will record a route that broke as readily.
+// (Until 18 December 2026 that was RECORD=1, and the only way to record. RECORD=1 is now refused, so that nobody rewrites a
+// whole file from habit or from an old note when they meant to record one new route.)
+// A picture is taken with every CSS transition run to its end, so that a start-up screen still fading out, or a view still fading
+// in, is not caught part-way and differently each time. Animations that repeat are left as they are.
 const fs = require('fs');
 const path = require('path');
 const { site, launch, serve, refused } = require('./browser.cjs');
@@ -22,7 +28,14 @@ const { site, launch, serve, refused } = require('./browser.cjs');
   const arg = scene.rest[0] || '{}';
   const specFile = arg.trim().startsWith('{') ? null : fs.existsSync(arg) ? path.resolve(arg) : path.join(ROOT, 'test', arg);
   const spec = JSON.parse(specFile ? fs.readFileSync(specFile, 'utf8') : arg);
-  const RECORD = !!process.env.RECORD && !!specFile;
+  const RECORD = !specFile || !process.env.RECORD ? null : process.env.RECORD;
+  if (RECORD && RECORD !== 'new' && RECORD !== 'all') {
+    console.error('RECORD=' + RECORD + ' is not taken. Nothing was run, and nothing written.\n'
+      + '  RECORD=new   writes an expectation for each entry that has none, and nothing if an entry that has one fails. For a route just added.\n'
+      + '  RECORD=all   rewrites every expectation in the file, right or wrong (what RECORD=1 did until 18 December 2026). Look at each one it changes.');
+    process.exit(2);
+  }
+  let recorded = 0;
   const tol = spec.tol === undefined ? 0.15 : spec.tol;
   const fails = []; let checked = 0;
   const near = (a, e) => typeof e === 'number' ? typeof a === 'number' && Math.abs(a - e) <= tol
@@ -70,8 +83,10 @@ const { site, launch, serve, refused } = require('./browser.cjs');
       const item = list[i], js = typeof item === 'string' ? item : item.js;
       let r = await page.evaluate(js);
       if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { /* a plain string result */ } }
-      if (RECORD) { list[i] = { js, expect: r }; console.log('[recorded]', js.slice(0, 70), '=>', JSON.stringify(r)); continue; }
-      if (typeof item === 'string' || item.expect === undefined) { console.log('[eval]', js.slice(0, 70), '=>', JSON.stringify(r)); continue; }
+      const bare = typeof item === 'string' || item.expect === undefined;       // no expectation yet
+      // 'new' leaves alone an entry that gives nothing back: it is there for what it does, not for its result.
+      if (RECORD === 'all' || (RECORD === 'new' && bare && r !== undefined)) { list[i] = { js, expect: r }; recorded++; console.log(RECORD === 'new' ? '[new]' : '[recorded]', js.slice(0, 70), '=>', JSON.stringify(r)); continue; }
+      if (bare) { console.log('[eval]', js.slice(0, 70), '=>', JSON.stringify(r)); continue; }
       checked++;
       if (near(r, item.expect)) { console.log('[ok]', js.slice(0, 70), '=>', JSON.stringify(r)); continue; }
       fails.push(js);
@@ -80,18 +95,24 @@ const { site, launch, serve, refused } = require('./browser.cjs');
   };
   await runEvals(spec.eval);
   for (const shot of spec.shots || []) {
-    const info = await page.evaluate((s) => window.__dbg.view(s), shot);
+    const info = await page.evaluate((s) => {
+      const seen = window.__dbg.view(s);
+      for (const a of document.getAnimations()) if (typeof CSSTransition === 'function' && a instanceof CSSTransition) a.finish();
+      return seen;
+    }, shot);
     await page.screenshot({ path: path.resolve(ROOT, shot.out), type: shot.out.endsWith('.jpg') ? 'jpeg' : 'png', quality: shot.out.endsWith('.jpg') ? 88 : undefined });
     console.log(`[${stamp()} shot]`, shot.out, JSON.stringify(info));
   }
   await runEvals(spec.after);
   await browser.close();
-  if (RECORD) {
+  if (RECORD === 'new' && fails.length) {
+    console.log('[harness] nothing written: something that was already expected did not happen. Put that right first, then record the new ones.');
+  } else if (RECORD) {
     const { eval: ev, after, ...rest } = spec;
     const lines = (name, list) => list ? [`"${name}":[\n` + list.map((x) => JSON.stringify(x)).join(',\n') + '\n]'] : [];
     const head = JSON.stringify(rest).slice(1, -1);
     fs.writeFileSync(specFile, '{' + [...(head ? [head] : []), ...lines('eval', ev), ...lines('after', after)].join(',') + '}\n');
-    console.log('[harness] expectations written to', specFile);
+    console.log(`[harness] ${recorded} expectation${recorded === 1 ? "" : "s"} written to`, specFile);
   }
   console.log(`[harness] ${checked} expectations checked, ${fails.length} problems` + (checked || RECORD ? '' : ' (this spec asserts nothing)'));
   if (fails.length) process.exit(1);

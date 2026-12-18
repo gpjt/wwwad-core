@@ -4,7 +4,7 @@ How to put a World-wide WAD site on the internet: what has to run, what
 the web server in front of it must do, and the steps, with example
 files in `deploy/`.
 
-Status, as of 17 December 2026.
+Status, as of 18 December 2026.
 
 - **Tried:** several sites on one machine, each installed and updated
   from a repository of its own, by these steps as its own
@@ -17,7 +17,10 @@ Status, as of 17 December 2026.
   were also rehearsed from a fresh clone of a site with no sign-in
   settings: the page was served. One of those sites has static files
   (three small pictures), served first by its own server and then by
-  nginx (`docs/STATIC.md`).
+  nginx (`docs/STATIC.md`). The commands for looking at a machine that
+  is already set up, and for copying the Google lines from another
+  site's settings, were each run once, for one site, by that site's
+  builder (18 December 2026).
 - **Not tried:** this note followed from top to bottom on a new
   machine; nginx ending TLS itself; Debian or Ubuntu; any web server
   but nginx.
@@ -136,6 +139,42 @@ about the build or the machine changes where a portal leads.
 machine already runs a site built on this repository, all of it is
 there: go to "Installing a site".
 
+To see what such a machine has, before changing anything. These only
+read, and what they print is ports, public addresses and the names of
+files, with no key and nobody's address:
+
+```
+id wwwad
+ls -l /opt/ /etc/nginx/wwwad/
+grep -H -E 'listen|server_name|proxy_pass|location|alias' /etc/nginx/wwwad/*.conf
+sudo sh -c 'ls -l /etc/wwwad/; grep -H -E "^(PORT|WWWAD_PUBLIC_URL|WWWAD_ALLOWED_EMAILS|WWWAD_ALLOWED_BOTS|WWWAD_SERVE_STATIC)=" /etc/wwwad/*.env'
+sudo nginx -T 2>/dev/null | grep -E '^\s*(include|listen)' | sort | uniq -c
+```
+
+What to read from it:
+
+- **The ports that are taken**, and the names: a new site needs one of
+  each to itself.
+- **Whether the sites share a list of who may join in**
+  (`WWWAD_ALLOWED_EMAILS` naming the same file in each). A new site
+  given that file shares it too; given another, it has its own.
+- **Who serves the static files.** A `location` with an `alias` in a
+  site's nginx file, and `WWWAD_SERVE_STATIC=no` in its settings, say
+  that nginx serves that site's. Who serves the new one's is the
+  owner's decision, on this machine or any other, and whoever is
+  helping them asks: it changes the settings file and the nginx file,
+  so it is decided before either is written (`docs/STATIC.md` has
+  both ways and what each is good for).
+- **Who provides `https`.** If nginx listens on port 80 only, something
+  in front of it does, and a new site's name must be added there too.
+
+**`sudo` and a `*`.** Once the settings folder is closed to ordinary
+users (step 2 of "Installing a site" closes it), a command such as
+`sudo grep PORT /etc/wwwad/*.env` finds nothing. The shell fills in
+the `*` before `sudo` runs, as the ordinary user, who cannot see into
+the folder. Give the whole command to a shell that `sudo` runs, as the
+fourth line above does: `sudo sh -c '...'`.
+
 It needs `git`, Node 22 or later (only to fetch and build), `uv` (which
 fetches Python and the server's one dependency) and a web server. On
 Arch Linux, with nginx:
@@ -240,7 +279,29 @@ ss -ltn | grep -w 8765 || echo "port 8765 is free"
    ```
    sudo chown -R root:wwwad /etc/wwwad
    sudo chmod 750 /etc/wwwad
-   sudo chmod 640 /etc/wwwad/*
+   sudo sh -c 'chmod 640 /etc/wwwad/*'
+   ```
+
+   (The last line is given to a shell that `sudo` runs because the
+   line before it closes the folder: see "`sudo` and a `*`" above.
+   Until 18 December 2026 it was `sudo chmod 640 /etc/wwwad/*`, which
+   fails on a folder that is already closed.)
+
+   **A second site that uses the same Google client** (one client for
+   all of an owner's sites is what `docs/SIGN-IN-SETUP.md` recommends)
+   need not have the keys typed again. Its two lines can be copied
+   from the first site's settings without being shown, here from a
+   site called `first` into the one being made:
+
+   ```
+   sudo grep -E '^WWWAD_GOOGLE_CLIENT_(ID|SECRET)=' /etc/wwwad/first.env | sudo tee -a /etc/wwwad/example.env > /dev/null
+   ```
+
+   The session secret is not copied: each site has its own. To see
+   which settings a file has, by name and with no value:
+
+   ```
+   sudo cut -d= -f1 /etc/wwwad/example.env
    ```
 
 3. **The service.** `deploy/site.service` here is written for a site
@@ -321,7 +382,11 @@ Then in a browser:
    or the WebSocket is not getting through: look for `403` in the
    browser's network panel (the `Host` header is being changed on the
    way) or a failed upgrade.
-2. Sign in, join in, and see yourself from a second browser.
+2. Sign in, join in, and see yourself from a second browser, signed
+   in and joined in there too. A browser that has not signed in is a
+   watcher, and a watcher is not shown people as they are: each has a
+   number for a name and a colour picked at random, so the colour you
+   chose will look wrong from there, and is meant to.
 3. Stay still for two minutes and check that you are still there in the
    second browser: that is the proxy timeouts.
 4. Go through each portal. Its label should name the real host, and you

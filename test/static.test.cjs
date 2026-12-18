@@ -132,9 +132,9 @@ test('the real server, started as a site\'s tests start it, serves the listed fi
     assert.match(said, /ok {4}http:\/\/127\.0\.0\.1:\d+\/static\/pictures\/%2561\.txt\n {6}200, text\/plain; charset=utf-8, \d+ bytes, the same as the file here; asked again with its label: 304 \(not sent twice\)/);
     assert.match(said, /ok {4}http:\/\/127\.0\.0\.1:\d+\/models\/m\.glb\n {6}200, model\/gltf-binary/);
     // Who sent it, and the sign that it was this server and not a web server in front reading the file itself.
-    assert.match(said, /\n {6}sent by: Python\/[\d.]+ websockets\/[\d.]+; it is sent whole or not at all/);
-    assert.deepEqual(['bytes', ' Bytes ', 'none', null, 'acres'].map(tools.inParts), ['part of it can be asked for', 'part of it can be asked for',
-      'it is sent whole or not at all', 'whether part of it can be asked for is not said', 'whether part of it can be asked for is not said']);
+    assert.match(said, /\n {6}the reply is signed: Python\/[\d.]+ websockets\/[\d.]+; it is sent whole or not at all, as the site's own server sends files/);
+    assert.deepEqual(['bytes', ' Bytes ', 'none', null, 'acres'].map(tools.inParts), ['part of it can be asked for, as from a web server that read the file itself', 'part of it can be asked for, as from a web server that read the file itself',
+      "it is sent whole or not at all, as the site's own server sends files", 'whether part of it can be asked for is not said', 'whether part of it can be asked for is not said']);
   } finally { await server.stop(); }
 
   server = await startServer({ place: path.join(root, CASES.place), signIn: false, serveStatic: false });

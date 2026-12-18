@@ -142,7 +142,7 @@ async function check(mappings, base) {
       if (!same) bad++;
       console.log((same ? 'ok    ' : 'WRONG ') + url + '\n      ' + res.status + ', ' + type + ', ' + got.length + ' bytes' + (same ? ', the same as the file here' : res.status === 200 ? ', NOT the same as ' + path.join(m.dir, rel) + ' (' + here.length + ' bytes)' : '')
         + (again === null ? '' : '; asked again with its label: ' + again + (again === 304 ? ' (not sent twice)' : ' (sent again in full)'))
-        + '\n      sent by: ' + (res.headers.get('server') || 'a server that does not say') + '; ' + inParts(res.headers.get('accept-ranges')));
+        + '\n      the reply is signed: ' + (res.headers.get('server') || 'by nobody') + '; ' + inParts(res.headers.get('accept-ranges')));
     } catch (e) { bad++; console.log('WRONG ' + url + '\n      no answer: ' + ((e.cause && e.cause.message) || e.message) + proxyHint()); }
   }
   return bad;
@@ -150,10 +150,12 @@ async function check(mappings, base) {
 
 // Whether whoever sent a file will send part of one, from the reply's Accept-Ranges header. The site's own server never does,
 // and says so; a web server reading the file itself does. That tells the two apart where the Server header cannot: a web server
-// in front puts its own name on a reply it only passed on.
+// in front puts its own name on a reply it only passed on, and where there are two in front the name is the outer one's. So the
+// name is given as a signature and no more, and this line says who read the file.
 function inParts(header) {
   const said = (header || '').trim().toLowerCase();
-  return said === 'bytes' ? 'part of it can be asked for' : said === 'none' ? 'it is sent whole or not at all' : 'whether part of it can be asked for is not said';
+  return said === 'bytes' ? 'part of it can be asked for, as from a web server that read the file itself'
+    : said === 'none' ? "it is sent whole or not at all, as the site's own server sends files" : 'whether part of it can be asked for is not said';
 }
 
 // What to add when a request had no answer on a machine that reaches the web through a proxy (some hosts' consoles do): that

@@ -244,22 +244,30 @@ compares what comes back with the file on disk, and says who answered:
 ```
 ok    https://example.org/static/pictures/compass.svg
       200, image/svg+xml, 516 bytes, the same as the file here; asked again with its label: 304 (not sent twice)
-      sent by: Python/3.14 websockets/16.1.1; it is sent whole or not at all
+      the reply is signed: Python/3.14 websockets/16.1.1; it is sent whole or not at all, as the site's own server sends files
 ```
 
 The command's exit code is 1 if any file did not come back as it is on
 disk.
 
-`sent by` is the reply's `Server` header. The one above is this
+The signature is the reply's `Server` header. The one above is this
 repository's server, asked directly. It does not show who read the
 file: a web server in front puts its own name on every reply, those it
 only passed on included (nginx does, by its documentation of
-`proxy_hide_header`). What follows it is the surer sign. This
-repository's server sends a file whole or not at all, and says so in
-the reply (`Accept-Ranges: none`), which a web server in front passes
-on; a web server that reads the file itself will send part of one, and
-says that. Both were seen on 17 December 2026 with nginx, through a
-second nginx in front of it.
+`proxy_hide_header`), and where two stand in front the name is the
+outer one's. (Until 18 December 2026 the line began `sent by:`, which
+a site's builder read as naming whoever read the file.) What follows
+it is the surer sign. This repository's server sends a file whole or
+not at all, and says so in the reply (`Accept-Ranges: none`), which a
+web server in front passes on; a web server that reads the file itself
+will send part of one, and says that. Both were seen on 17 December
+2026 with nginx, through a second nginx in front of it.
+
+Where a web server has been given the files, the plainest proof is on
+the machine itself: the site's own server, asked at its own port, no
+longer has them, and answers 404 ("A web server in front: nginx",
+above, has the command). `404` there and `ok` here is a file that the
+web server read.
 
 Some machines reach the web only through a proxy, named in a setting
 such as `https_proxy`: the consoles of a free PythonAnywhere account

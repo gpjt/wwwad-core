@@ -3,6 +3,7 @@
 //   node node_modules/wwwad-core/scripts/serve.cjs --port 8766
 //   node node_modules/wwwad-core/scripts/serve.cjs --port 8766 --host 0.0.0.0     to try it from a phone on the same network
 // A site usually has this as `npm run serve`, and then:   npm run serve -- --host 0.0.0.0
+// For another port this once, when the site's own is taken:   npm run serve -- --port 8790     (the last --port given is the one used)
 // Sign-in settings are read from ~/.config/wwwad/dev.env if it exists (or the file named by WWWAD_ENV_FILE): NAME=value lines,
 // as docs/SIGN-IN-SETUP.md describes. Anything already set in the environment wins. Without them the site has no sign-in and
 // everyone is a watcher. The server needs `uv`.
@@ -25,6 +26,7 @@ if (fs.existsSync(envFile)) {
 } else {
   console.log('no sign-in settings at ' + envFile + ': everyone will be a watcher, and the page will show no sign-in button (docs/SIGN-IN-SETUP.md)');
 }
+console.log("to see where you are standing as you walk (for placing things), add #position=on to the page's address");
 const child = spawn('uv', ['run', '--project', path.join(CORE, 'server'), 'wwwad-server', '--place', path.join(SITE, 'place.json'), '--page', path.join(SITE, 'dist', 'index.html'), ...args], { cwd: SITE, env, stdio: 'inherit' });
 child.on('exit', (code) => process.exit(code === null ? 1 : code));
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
