@@ -32,6 +32,11 @@ MOVE_BURST = 30
 SAYS_PER_SECOND = 0.5
 SAY_BURST = 5
 
+# Asking for a voice connection (voice.py): as chat is. A page asks once, and
+# again only when its voice connection has dropped.
+VOICE_ASKS_PER_SECOND = 0.5
+VOICE_ASK_BURST = 5
+
 # A connection that keeps sending things the server refuses is closed.
 MAX_ERRORS = 30
 
@@ -42,7 +47,11 @@ DISTANCE_SLACK = 2.0
 
 
 class Allowance:
-    """A rate limit: ``burst`` actions at once, refilled at ``per_second``."""
+    """A rate limit: ``burst`` actions at once, refilled at ``per_second``.
+
+    What is counted is up to whoever uses it: messages for moves and chat,
+    bytes for sound (voice.py).
+    """
 
     def __init__(self, per_second, burst, now):
         self.per_second = per_second
@@ -50,13 +59,13 @@ class Allowance:
         self.left = float(burst)
         self.updated = now
 
-    def take(self, now):
-        """Use one action if there is one left. Returns whether there was."""
+    def take(self, now, amount=1):
+        """Use ``amount`` (one action, unless told otherwise) if that much is left. Returns whether it was."""
         self.left = min(self.burst, self.left + (now - self.updated) * self.per_second)
         self.updated = now
-        if self.left < 1:
+        if self.left < amount:
             return False
-        self.left -= 1
+        self.left -= amount
         return True
 
 
@@ -77,9 +86,11 @@ class Connection:
         self.yaw = 0.0
         self.pitch = 0.0
         self.moved_at = now
+        self.left = False  # set when the connection closes, for voice.py, which may still hold this
         self.errors = 0
         self.moves = Allowance(MOVES_PER_SECOND, MOVE_BURST, now)
         self.says = Allowance(SAYS_PER_SECOND, SAY_BURST, now)
+        self.voice_asks = Allowance(VOICE_ASKS_PER_SECOND, VOICE_ASK_BURST, now)
 
     @property
     def present(self):
@@ -103,9 +114,10 @@ class Connection:
 
 class Room:
     def __init__(self, place, send, clock=time.monotonic, wall_clock=time.time, dice=random,
-                 offers_sign_in=False):
+                 offers_sign_in=False, voices=None):
         self.place = place
         self.offers_sign_in = offers_sign_in  # told to each page, so it knows whether to show a way to sign in
+        self.voices = voices           # a voice.Voices if this place has voice, or None
         self._send = send
         self._clock = clock            # seconds, for measuring intervals
         self._wall_clock = wall_clock  # seconds since 1970, for timestamps on chat
@@ -133,6 +145,9 @@ class Room:
         state = self._connections.pop(connection, None)
         if state is None:
             return
+        state.left = True
+        if self.voices is not None:
+            self.voices.left(state)  # their voice connection goes with them
         if state.present:
             log.info("%s: %s (id %s) left", self.place.name, state.appearance["name"], state.id)
             self._send(self._everyone(), {"type": "leave", "id": state.id})
@@ -155,7 +170,7 @@ class Room:
             self._send([connection], {"type": "error", "code": error.code, "message": error.message})
         return state.errors < MAX_ERRORS
 
-    # --- the three messages a client can send ---------------------------------------
+    # --- the messages a client can send ---------------------------------------------
 
     def _on_hello(self, connection, state, message):
         if state.present:
@@ -185,7 +200,7 @@ class Room:
 
         self._send([connection], {"type": "welcome", "v": protocol.VERSION, "you": state.id,
                                   "p": p, "yaw": yaw, "pitch": pitch, "people": others,
-                                  "watchers": self.count_watchers()})
+                                  "watchers": self.count_watchers(), **self._voice_told(state)})
         self._send(self._present(except_for=connection), {"type": "join", **state.as_person()})
         self._send(self._watchers(), {"type": "join", **state.as_watched()})
         # One watcher fewer, now that this one has said hello.
@@ -227,9 +242,33 @@ class Room:
         # Watchers learn that something was said, and by which figure, but not what.
         self._send(self._watchers(), {"type": "say", "id": state.id, "text": protocol.WATCHER_SAY, "t": t})
 
-    _handlers = {"hello": _on_hello, "move": _on_move, "say": _on_say}
+    def _on_voice(self, connection, state, message):
+        """A denizen's page asks for voice: it is given the address of a WebSocket to open for it.
+
+        The address has a ticket in it, good once and for half a minute
+        (voice.py), which is how the server knows whose voice connection it
+        is when it opens. It is relative: the page opens it beside the
+        address of this connection, which the page knows and this server
+        may not (behind a web server it cannot tell ws from wss).
+        """
+        self._must_be_present(state)
+        if self.voices is None:
+            raise ProtocolError("no_voice", "this place has no voice")
+        if state.bot:
+            raise ProtocolError("no_voice", "bots have no voice here")
+        if not state.voice_asks.take(self._clock()):
+            raise ProtocolError("slow_down", "you are asking for voice too often; wait a moment")
+        self._send([connection], {"type": "voice", "url": protocol.VOICE_ADDRESS + "?ticket=" + self.voices.ticket_for(state)})
+
+    _handlers = {"hello": _on_hello, "move": _on_move, "say": _on_say, "voice": _on_voice}
 
     # --- helpers --------------------------------------------------------------------
+
+    def _voice_told(self, state):
+        """What "welcome" says of voice: the place's settings, or nothing where this denizen has none."""
+        if self.voices is None or state.bot:
+            return {}
+        return {"voice": self.place.voice.as_told()}
 
     def _must_be_present(self, state):
         if not state.present:

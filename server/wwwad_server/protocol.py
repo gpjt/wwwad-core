@@ -9,12 +9,16 @@ Client to server:
                       "at": {"p": [x, y, z], "yaw": degrees, "pitch": degrees}}
     {"type": "move",  "p": [x, y, z], "yaw": degrees, "pitch": degrees}
     {"type": "say",   "text": "..."}
+    {"type": "voice"}                        asks for a voice connection (below)
 
 Server to client:
     {"type": "watching", "v": 1, "people": [person, ...],
                          "sign_in": whether this site has a way to sign in,
                          "account": {"name": first name} if signed in, else null}
-    {"type": "welcome", "v": 1, "you": id, "people": [person, ...], "watchers": count}
+    {"type": "welcome", "v": 1, "you": id, "people": [person, ...], "watchers": count,
+                        "voice": {"radius": metres, "voices": how many at once,
+                                  "bytes_per_second": ..., "message_bytes": ...}   only where there is voice}
+    {"type": "voice", "url": the address of a WebSocket to open for sound}
     {"type": "watchers", "n": count}
     {"type": "join",  "id": ..., "appearance": ..., "p": ..., "yaw": ..., "pitch": ...}
     {"type": "move",  "id": ..., "p": ..., "yaw": ..., "pitch": ...}
@@ -57,6 +61,24 @@ its owner gave it, whatever its hello asks for. And everywhere a person is
 described (in "watching", "welcome" and "join") a bot has "bot": true beside
 its id, for watchers as well as denizens; a person has no such field. A bot
 counts as one of the people in the place.
+
+Voice. A place whose file gives a radius for voice (place.py) has it, and
+says so to each denizen in "welcome"; a place without says nothing. A
+denizen's page that wants voice sends {"type": "voice"} and is sent back
+the address of a second WebSocket, which carries sound and nothing else.
+The address has a ticket in it, good once and for half a minute, and may be
+relative: the page resolves it against the address of this connection, and
+this server always sends "voice?ticket=...". (Another server may send a
+whole address, on another host if it likes.) A watcher who asks is refused
+as for anything else ("not_here"); a bot, or anyone in a place without
+voice, with "no_voice".
+
+On the voice connection every message is binary. From a page: sound, which
+the server does not open. To a page: the speaker's id as four bytes, most
+significant first, and then exactly what that speaker's page sent. A page
+is sent the sound of the nearest people speaking within the radius, up to
+the place's number of voices, and never its own. voice.py has the rules,
+and docs/PROTOCOL.md says what the bytes of sound are.
 """
 
 import json
@@ -69,6 +91,7 @@ VERSION = 1
 # Room for the longest chat message even if a client escapes every character
 # as \uXXXX pairs (12 bytes for one emoji).
 MAX_MESSAGE_BYTES = 4096
+VOICE_ADDRESS = "voice"  # where a voice connection is opened, beside the ordinary one at "ws"
 MAX_NAME_LENGTH = 24
 MAX_SAY_LENGTH = 280
 MAX_APPEARANCE_BYTES = 512

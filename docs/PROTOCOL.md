@@ -84,13 +84,15 @@ Client to server:
 | `hello` | `v`, `appearance {name, colour}`, `at {p, yaw, pitch}` | sent once, when the visitor walks in |
 | `move`  | `p [x,y,z]`, `yaw`, `pitch`                    | at most about 10 per second, only when changed |
 | `say`   | `text`                                         | length-capped, rate-limited |
+| `voice` | none                                           | asks for a voice connection; only where `welcome` had `voice` (see "Voice") |
 
 Server to client:
 
 | type      | fields                                    | notes |
 |-----------|-------------------------------------------|-------|
 | `watching`| `v`, `people [...]`, `sign_in`, `account` | on connecting: who is here, as a watcher is shown them; whether the site has sign-in; and `{name}` if this browser has signed in, else null |
-| `welcome` | `v`, `you` (id), `p`, `yaw`, `pitch`, `people [...]`, `watchers` | the current room, and where the server put you |
+| `welcome` | `v`, `you` (id), `p`, `yaw`, `pitch`, `people [...]`, `watchers`, and `voice {radius, voices, bytes_per_second, message_bytes}` where there is voice | the current room, and where the server put you |
+| `voice`   | `url`                                     | the address of a WebSocket to open for sound, in answer to `voice` |
 | `watchers`| `n`                                       | how many are watching; only to denizens |
 | `join`    | `id`, `appearance`, `p`, `yaw`, `pitch`, and `bot: true` for a bot | the same fields describe each of `people` in `watching` and `welcome` |
 | `move`    | `id`, `p`, `yaw`, `pitch`                 | not sent back to the mover |
@@ -167,8 +169,123 @@ How it behaves:
 - Unknown message types and unknown fields are ignored by both sides, so
   old and new clients can coexist. A `hello` with a different `v` is
   refused with `bad_version`.
-- Error codes: `bad_message`, `bad_version`, `not_here` (move or say before
-  hello), `already_here`, `not_signed_in`, `full`, `out_of_bounds`, `too_fast`, `slow_down`.
+- Error codes: `bad_message`, `bad_version`, `not_here` (move, say or
+  voice before hello), `already_here`, `not_signed_in`, `full`,
+  `out_of_bounds`, `too_fast`, `slow_down`, `no_voice`.
 - Proximity chat (only hearing people nearby) is a later refinement;
   everyone in the place hears everything.
 
+## Voice
+
+Added on 19 December 2026 (decision 32 in `world-wide-wad`'s design note,
+and `VOICE.md` there for the measurements and trials behind it).
+`docs/VOICE.md` here is the guide for a site's owner. **The server's side
+is built and tested. No page speaks it yet**: core has no page code for
+voice, and what a page sends as sound, below, is what that code is to
+send when it is written.
+
+A denizen near someone who is speaking is sent their voice. The server
+passes sound on and does not mix or open it: each listener's page is sent
+each voice apart, and plays them as it sees fit.
+
+**Turning it on.** A place has voice if its place file gives a radius:
+`"voice": {"radius": 12}`. Each denizen is told in `welcome`, as `voice`,
+with the place's settings: `radius` (metres), `voices` (how many one
+listener is sent at once), `bytes_per_second` and `message_bytes` (what a
+page may send). Where there is no voice, `welcome` has no `voice`, and a
+page offers none. A watcher is told nothing of voice, and neither is a
+bot.
+
+**Opening a voice connection.** A denizen's page sends `{"type":
+"voice"}` on its ordinary connection, and is sent `{"type": "voice",
+"url": ...}`. It opens a second WebSocket at that address.
+
+- **The address is a reference, to be resolved against the address of the
+  ordinary connection**, as a link in a page is resolved against the
+  page's own address (in a browser: `new URL(url, addressOfTheOrdinaryConnection)`).
+  Core's server always sends a relative one, `voice?ticket=...`, so a page
+  whose ordinary connection is `wss://example.org/ws` opens
+  `wss://example.org/voice?ticket=...`. It does so because it does not
+  know its own public address, and the page does.
+- **A whole address is as good.** Whoever writes another server may send
+  one, on another host if they like: for a site that outgrows one
+  process, sound is the part to hand to another machine, and this is the
+  seam left for it. Core's server does not do so, for simplicity, and
+  nothing here says how a second server would learn who is who and where
+  they stand. A page must follow whichever it is given, and must open
+  nothing but `ws:` and `wss:`.
+- The address holds a ticket, which is the whole of what lets the
+  connection open: no cookie is needed. It works once, and for thirty
+  seconds. A page does not need to know that it is there.
+- One voice connection a denizen. A page that asks again is given a new
+  address (and the last unused ticket is void), and a new connection
+  takes the place of the old: that is how a page gets its voice back
+  when its connection has dropped. Asking is rate-limited as chat is.
+- Refused: a watcher, with `not_here`. A bot, and anyone where there is
+  no voice, with `no_voice`. At the address itself, with HTTP 403: no
+  ticket, a ticket that was used or has run out, or an `Origin` that
+  would be refused at `/ws`. Where there is no voice the address is 404.
+- The connection is closed by the server when its denizen leaves the
+  place.
+
+**On a voice connection** every message is binary, and none is
+compressed by the WebSocket (sound is compressed already).
+
+- *From a page:* one message of sound. The server does not open it.
+- *To a page:* four bytes, the speaker's id (as in `join`), most
+  significant byte first; then exactly what the speaker's page sent.
+- Listening needs no microphone and no message: a page with a voice
+  connection open is sent whatever is in earshot. A page that sends on
+  it is speaking. No message says who is speaking: a page marks whoever
+  it is being sent sound from.
+
+**What a message of sound is**, as core's page code is to send it.
+Another client must send the same to be understood by core's pages; the
+server does not care.
+
+| bytes | what |
+|-------|------|
+| 1     | the format. `1`: Opus, 48 kHz, one channel, 20 ms a frame. A page ignores a format it does not know. |
+| 2     | a count of 20 ms steps since this speaker's page began to send, most significant byte first, going round to 0 after 65,535. It says where a frame belongs after a pause, when nothing was sent. |
+| the rest | one frame |
+
+**Who hears whom.**
+
+- A listener is sent the sound of those speaking within `radius` of them.
+  The distance is measured as a move's is: along the ground, or in all
+  three directions where the place file says `"height_counts": true`.
+  Walls are not known to the server.
+- If more are speaking in earshot than `voices`, the listener is sent the
+  nearest.
+- A voice already being heard counts as 1.15 times nearer than it is, so
+  that someone on the edge does not come and go: it is first heard at
+  the radius and lost at 1.15 times the radius, and is not pushed out by
+  a voice only a little nearer. A page is expected to bring the volume
+  to nothing at the radius, so that the edge is not heard.
+- Someone is speaking while their page has sent sound in the last half
+  second. Who hears whom is worked out afresh at most four times a
+  second, and at once when someone starts to speak.
+- Nobody is sent their own voice.
+
+**Limits.** A page may send `bytes_per_second` (6,000 unless the place
+file says otherwise, which is about twice what speech at 24 kbit/s comes
+to), with twice that allowed in one go; more is dropped without a word,
+as too many moves are. Every message counts as at least 30 bytes, so that
+the limit on bytes also limits how many messages. A message larger than
+`message_bytes` (1,200) closes the voice connection, as an oversized
+message closes the ordinary one. The place's owner may set any of these
+as high as they like.
+
+**A listener who is not keeping up.** Sound that arrives late is no use.
+A page must throw away what comes too late to play, and that is the
+defence that counts. Core's server also leaves a listener out of a
+message while more than 4,000 bytes are waiting in its own process to go
+to them, which keeps a stalled listener from using up its memory. It is
+no help with lateness: measured on one machine, about 9 MB went into the
+operating system's buffers for a connection whose other end had stopped
+reading before anything waited in the server at all, and that is many
+minutes of sound. With a web server in front there are that one's
+buffers as well.
+
+**What is kept.** Nothing. Sound is passed on and forgotten, and the
+server logs counts of messages and nothing of what they held.

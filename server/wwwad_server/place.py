@@ -31,6 +31,26 @@ have gone that far in the time:
             than anyone runs.
     true    in all three directions. For places whose visitors go up and
             down as freely as along: swimming, flying.
+
+"voice" may be left out, and then the place has no voice. It turns voice on
+and says how far it carries (voice.py has what the server does with it):
+
+    "voice": {"radius": 12, "voices": 4}
+
+    radius            metres. A denizen is sent the sound of those speaking
+                      within this distance, measured as a move is (above).
+                      0, or left out, is no voice.
+    voices            how many voices one listener is sent at once: the
+                      nearest of those speaking. 4 if left out; at least 1.
+                      Each is about 25 kbit/s to every listener in earshot,
+                      and something for their device to decode, so a large
+                      number costs the visitors as well as the server.
+    bytes_per_second  what one page may send. 6000 if left out, which is
+                      twice what the usual page sends; twice the figure is
+                      allowed in one go. More is dropped.
+    message_bytes     the largest single message of sound. 1200 if left out.
+
+None of the four has an upper limit: that is the owner's to judge.
 """
 
 import json
@@ -48,6 +68,21 @@ class Arrival:
 
 
 @dataclass(frozen=True)
+class Voice:
+    """A place's settings for voice. A place with no voice has None in their stead."""
+
+    radius: float               # metres
+    voices: int = 4             # how many voices one listener is sent at once
+    bytes_per_second: float = 6000.0
+    message_bytes: int = 1200
+
+    def as_told(self):
+        """These settings as a page is told them, in "welcome"."""
+        return {"radius": self.radius, "voices": self.voices,
+                "bytes_per_second": self.bytes_per_second, "message_bytes": self.message_bytes}
+
+
+@dataclass(frozen=True)
 class Place:
     name: str
     bounds_min: list
@@ -55,6 +90,7 @@ class Place:
     max_speed: float  # metres per second, the fastest a visitor can run
     arrivals: list
     height_counts: bool = False  # is a move's distance measured up and down as well as along?
+    voice: Voice | None = None   # None: no voice here
 
     @property
     def default_arrival(self):
@@ -92,8 +128,47 @@ def load_place(path):
         max_speed=float(data["max_speed"]),
         arrivals=arrivals,
         height_counts=height_counts,
+        voice=_read_voice(path, data.get("voice")),
     )
     for arrival in arrivals:
         if not place.contains(arrival.p):
             raise ValueError(f"{path}: arrival point {arrival.name!r} is outside the bounds")
     return place
+
+
+def _read_voice(path, given):
+    """The place file's "voice" as a Voice, or None if the place has no voice.
+
+    Anything wrong is refused when the server starts, and not put right
+    quietly: a misspelt setting would otherwise leave an owner wondering
+    why nobody can be heard.
+    """
+    if given is None:
+        return None
+    if not isinstance(given, dict):
+        raise ValueError(f'{path}: voice must be an object, such as {{"radius": 12}}')
+    unknown = sorted(set(given) - {"radius", "voices", "bytes_per_second", "message_bytes"})
+    if unknown:
+        raise ValueError(f"{path}: voice has no setting called {', '.join(unknown)}")
+
+    def number(name, default, whole=False):
+        value = given.get(name, default)
+        # bool is a kind of int in Python, and true is not a number of metres.
+        kinds = int if whole else (int, float)
+        if isinstance(value, bool) or not isinstance(value, kinds) or not math.isfinite(value):
+            raise ValueError(f"{path}: voice.{name} must be a {'whole ' if whole else ''}number")
+        return value
+
+    radius = number("radius", 0)
+    voices = number("voices", Voice.voices, whole=True)
+    bytes_per_second = number("bytes_per_second", Voice.bytes_per_second)
+    message_bytes = number("message_bytes", Voice.message_bytes, whole=True)
+    if radius < 0:
+        raise ValueError(f"{path}: voice.radius cannot be less than 0")
+    if voices < 1:
+        raise ValueError(f"{path}: voice.voices must be at least 1")
+    if bytes_per_second <= 0 or message_bytes <= 0:
+        raise ValueError(f"{path}: voice.bytes_per_second and voice.message_bytes must be more than 0")
+    if radius == 0:
+        return None  # voice is off, as if nothing had been said
+    return Voice(float(radius), voices, float(bytes_per_second), message_bytes)

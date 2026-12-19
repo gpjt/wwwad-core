@@ -1,6 +1,7 @@
 """The server over a real network socket, with real WebSocket clients."""
 
 import asyncio
+import dataclasses
 import json
 import os
 import tempfile
@@ -14,9 +15,10 @@ from websockets.asyncio.client import connect, unix_connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 import mock_google
+from wwwad_server import app as app_module
 from wwwad_server import auth
 from wwwad_server.app import Server
-from wwwad_server.place import load_place
+from wwwad_server.place import Voice, load_place
 
 REPO = Path(__file__).resolve().parents[2]
 PLACE = load_place(REPO / "test" / "place.json")
@@ -26,11 +28,14 @@ SESSION_SECRET = "a secret for the tests, long enough to pass"
 ALLOWED = ["ada@example.com", "ben@example.com"]
 
 
-def run_with_server(test, page_path=None, allowed_origins=(), allowed=ALLOWED):
+def run_with_server(test, page_path=None, allowed_origins=(), allowed=ALLOWED, place=PLACE, hand_over_server=False):
     """Start a server on a free port, run ``await test(port)``, stop the server.
 
     The server has sign-in set up, with a stand-in for Google (mock_google.py)
     and a list of allowed emails holding ``allowed``.
+
+    With ``hand_over_server``, the test is run as ``await test(port, server)``,
+    for the few tests that must look inside.
     """
 
     async def main():
@@ -40,11 +45,11 @@ def run_with_server(test, page_path=None, allowed_origins=(), allowed=ALLOWED):
             allow_file.flush()
             sign_in = auth.Config(mock_google.CLIENT_ID, mock_google.CLIENT_SECRET, SESSION_SECRET, allow_file.name,
                                   auth_url=google.url + "/authorize", token_url=google.url + "/token")
-            server = Server(PLACE, page_path, allowed_origins, sign_in)
+            server = Server(place, page_path, allowed_origins, sign_in)
             try:
                 async with server.listen("127.0.0.1", 0) as listener:
                     port = listener.sockets[0].getsockname()[1]
-                    await asyncio.wait_for(test(port), timeout=10)
+                    await asyncio.wait_for(test(port, server) if hand_over_server else test(port), timeout=10)
             finally:
                 google.shutdown()
 
@@ -510,3 +515,168 @@ def test_the_list_of_bots_is_named_by_the_environment_and_is_separate_from_sign_
     assert auth.bots_from_environment({}) is None
     assert auth.bots_from_environment({"WWWAD_ALLOWED_BOTS": " /etc/wwwad/bots.txt "}).path == "/etc/wwwad/bots.txt"
     assert auth.config_from_environment({"WWWAD_ALLOWED_BOTS": "/etc/wwwad/bots.txt"}) is None
+
+
+# --- voice ------------------------------------------------------------------------------
+#
+# The rules of who hears whom are tested without a network, in test_voice.py.
+# Here: that a voice connection can be opened with what the server hands
+# out and with nothing else, and the things that lean on how WebSockets work.
+
+VOICE_PLACE = dataclasses.replace(PLACE, voice=Voice(radius=12.0))
+
+
+async def open_voice(socket, url, **options):
+    """Ask for voice on an ordinary connection and open what is given, as a page does."""
+    await socket.send(json.dumps({"type": "voice"}))
+    given = (await receive(socket, "voice"))["url"]
+    # The address is relative to the ordinary connection's, which is how a page resolves it.
+    return await connect(urllib.parse.urljoin(url, given), **options)
+
+
+def test_one_denizen_hears_another_over_real_websockets():
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url) as ada, connect_as(url, "ben@example.com") as ben:
+            welcome = await say_hello(ada, "Ada", [0.6, 0, 58])
+            assert welcome["voice"] == {"radius": 12.0, "voices": 4, "bytes_per_second": 6000.0, "message_bytes": 1200}
+            await say_hello(ben, "Ben", [0.6, 0, 55])
+            async with await open_voice(ada, url) as ada_voice, await open_voice(ben, url) as ben_voice:
+                await ada_voice.send(b"\x01\x00\x07 not really sound")
+                heard = await asyncio.wait_for(ben_voice.recv(), timeout=2)
+                assert heard == welcome["you"].to_bytes(4, "big") + b"\x01\x00\x07 not really sound"
+
+                # Sound goes uncompressed, though the client offered compression, as a
+                # browser does; the ordinary connection is compressed as it always was.
+                assert ada_voice.protocol.extensions == [] and ben_voice.protocol.extensions == []
+                assert ada.protocol.extensions != []
+
+    run_with_server(test, place=VOICE_PLACE)
+
+
+def test_a_voice_connection_opens_only_with_a_ticket_and_only_once():
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url) as ada:
+            await say_hello(ada, "Ada", [0.6, 0, 58])
+            await ada.send(json.dumps({"type": "voice"}))
+            address = urllib.parse.urljoin(url, (await receive(ada, "voice"))["url"])
+            assert address.startswith(f"ws://127.0.0.1:{port}/voice?ticket=")
+
+            # Being signed in is not enough: the ticket is what counts.
+            for wrong in (f"ws://127.0.0.1:{port}/voice", f"ws://127.0.0.1:{port}/voice?ticket=", address + "x"):
+                with pytest.raises(InvalidStatus) as refused:
+                    async with connect_as(wrong):
+                        pass
+                assert refused.value.response.status_code == 403
+
+            async with connect(address):  # the ticket alone opens it: no cookie is sent here
+                with pytest.raises(InvalidStatus) as refused:
+                    async with connect(address):
+                        pass
+                assert refused.value.response.status_code == 403
+
+    run_with_server(test, place=VOICE_PLACE)
+
+
+def test_a_place_without_voice_has_no_voice_address():
+    async def test(port):
+        with pytest.raises(InvalidStatus) as refused:
+            async with connect_as(f"ws://127.0.0.1:{port}/voice?ticket=anything"):
+                pass
+        assert refused.value.response.status_code == 404
+
+    run_with_server(test)
+
+
+def test_a_page_on_another_site_cannot_open_a_voice_connection_even_with_a_ticket():
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url) as ada:
+            await say_hello(ada, "Ada", [0.6, 0, 58])
+            with pytest.raises(InvalidStatus) as refused:
+                async with await open_voice(ada, url, origin="https://elsewhere.example"):
+                    pass
+            assert refused.value.response.status_code == 403
+            async with await open_voice(ada, url, origin=f"http://127.0.0.1:{port}"):
+                pass
+
+    run_with_server(test, place=VOICE_PLACE)
+
+
+def test_leaving_the_place_closes_the_voice_connection():
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url) as ada:
+            await say_hello(ada, "Ada", [0.6, 0, 58])
+            ada_voice = await open_voice(ada, url)
+        with pytest.raises(ConnectionClosed):
+            await asyncio.wait_for(ada_voice.recv(), timeout=2)
+
+    run_with_server(test, place=VOICE_PLACE)
+
+
+def test_a_message_of_sound_larger_than_the_place_allows_closes_the_voice_connection_only():
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url) as ada:
+            await say_hello(ada, "Ada", [0.6, 0, 58])
+            async with await open_voice(ada, url) as ada_voice:
+                await ada_voice.send(b"x" * 1201)
+                with pytest.raises(ConnectionClosed):
+                    await asyncio.wait_for(ada_voice.recv(), timeout=2)
+            # Ada is still here, and can ask for her voice back.
+            async with await open_voice(ada, url) as ada_voice:
+                await ada_voice.send(b"x" * 1200)
+                await ada.send(json.dumps({"type": "say", "text": "still here"}))
+                assert (await receive(ada, "say"))["text"] == "still here"
+
+    run_with_server(test, place=VOICE_PLACE)
+
+
+def test_a_place_that_allows_large_messages_of_sound_allows_them_on_the_voice_connection_alone():
+    place = dataclasses.replace(PLACE, voice=Voice(radius=12.0, bytes_per_second=1e9, message_bytes=50_000))
+
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url) as ada, connect_as(url, "ben@example.com") as ben:
+            await say_hello(ada, "Ada", [0.6, 0, 58])
+            await say_hello(ben, "Ben", [0.6, 0, 55])
+            async with await open_voice(ada, url) as ada_voice, await open_voice(ben, url) as ben_voice:
+                await ada_voice.send(b"x" * 50_000)
+                assert len(await asyncio.wait_for(ben_voice.recv(), timeout=2)) == 50_004
+            # The ordinary connection keeps its own, smaller limit.
+            await ada.send("x" * 5000)
+            with pytest.raises(ConnectionClosed):
+                while True:
+                    await asyncio.wait_for(ada.recv(), timeout=2)
+
+    run_with_server(test, place=place)
+
+
+def test_a_listener_who_is_not_keeping_up_is_left_out_and_sound_does_not_pile_up_for_them():
+    # Large messages, so that the test fills a connection in a moment and not in minutes.
+    place = dataclasses.replace(PLACE, voice=Voice(radius=12.0, bytes_per_second=1e12, message_bytes=60_000))
+
+    async def test(port, server):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url) as ada, connect_as(url, "ben@example.com") as ben:
+            await say_hello(ada, "Ada", [0.6, 0, 58])
+            await say_hello(ben, "Ben", [0.6, 0, 55])
+            # Ben's page opens its voice connection and then reads nothing from it. (It is closed
+            # without waiting for the server's goodbye, which is behind everything Ben has not read.)
+            async with await open_voice(ada, url) as ada_voice, await open_voice(ben, url, close_timeout=0.1):
+                [bens] = [c for c, v in server.voices._voices.items() if v.person.appearance["name"] == "Ben"]
+                most_waiting = 0
+                for _ in range(600):  # 36 MB, far more than a connection holds on its way
+                    await ada_voice.send(b"x" * 60_000)
+                    most_waiting = max(most_waiting, bens.transport.get_write_buffer_size())
+                await ada.send(json.dumps({"type": "say", "text": "done"}))
+                await receive(ada, "say")
+                assert server.voice_skipped > 0
+                # What waits for Ben in this process stays near the limit: one message may go over it.
+                assert most_waiting <= app_module.VOICE_BACKLOG_BYTES + 60_100
+                # And Ben's ordinary connection is untouched by it.
+                assert (await receive(ben, "say"))["text"] == "done"
+
+    run_with_server(test, place=place, hand_over_server=True)

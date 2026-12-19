@@ -13,6 +13,11 @@ leave them to a web server in front (static.py):
 A bot that the site's owner has listed (auth.BotList) says which it is when it
 asks for /ws, with the header "Authorization: Bearer <its key>".
 
+and, if the place file turns voice on (voice.py):
+
+    GET /voice?ticket=...   upgraded to a second WebSocket, for sound only,
+                            for a denizen whose page was given that ticket
+
 and, if the site has sign-in set up (auth.py):
 
     GET /auth/google/login      sends the browser to Google to sign in
@@ -37,12 +42,22 @@ from websockets.http11 import Response
 
 from . import auth, protocol, static
 from .room import MAX_PEOPLE, MAX_WATCHERS, Room
+from .voice import Voices
 
 log = logging.getLogger(__name__)
 
 # Every connection starts as a watcher and may become a denizen, so the most
 # there can be is a full room and a full set of watchers.
 MAX_CONNECTIONS = MAX_PEOPLE + MAX_WATCHERS
+
+# A listener is left out of a message of sound while more than this many
+# bytes are still waiting here to go to them: sound that arrives late is no
+# use, and it must not pile up. A GUESS, NOT YET MEASURED: these are only the
+# bytes this process holds, after the kernel's own buffer for the connection
+# has filled, and with a web server in front there is that one's as well. So
+# anything waiting here at all means a listener is well behind. The page
+# throws away what comes too late to play, whatever this does.
+VOICE_BACKLOG_BYTES = 4000
 
 
 class Server:
@@ -65,13 +80,33 @@ class Server:
         if sign_in is not None:
             self.sessions = auth.Sessions(sign_in.session_secret, place.name)
             self.allow_list = auth.AllowList(sign_in.allowed_emails_path)
-        self.room = Room(place, self._send, offers_sign_in=sign_in is not None)
+        # Voice, for a place whose file gives it a radius; None for one that has none.
+        self.voices = Voices(place, self._send_sound, self._close_soon) if place.voice is not None else None
+        self.voice_skipped = 0     # messages of sound not sent to a listener who was behind
+        self._closing = set()      # connections being closed by _close_soon, kept so the tasks are not lost
+        self.room = Room(place, self._send, offers_sign_in=sign_in is not None, voices=self.voices)
         self._open_connections = 0
 
     def _send(self, connections, message):
         # broadcast() never waits: a visitor on a slow link cannot hold up
         # everyone else. It skips connections that are closing.
         broadcast(connections, json.dumps(message, separators=(",", ":")))
+
+    def _send_sound(self, connections, data):
+        """Send one message of sound to voice connections, leaving out any that are behind."""
+        ready = []
+        for connection in connections:
+            if connection.transport.get_write_buffer_size() > VOICE_BACKLOG_BYTES:
+                self.voice_skipped += 1
+            else:
+                ready.append(connection)
+        broadcast(ready, data)
+
+    def _close_soon(self, connection):
+        """Close a voice connection, from code that cannot wait for it (voice.py does no I/O)."""
+        task = asyncio.ensure_future(connection.close(1000, "voice closed"))
+        self._closing.add(task)
+        task.add_done_callback(self._closing.discard)
 
     # --- plain HTTP requests, and the check before a WebSocket is accepted ----------
 
@@ -107,6 +142,8 @@ class Server:
                 return connection.respond(http.HTTPStatus.UNAUTHORIZED, "Bot key not recognised\n")
             connection.account = {"name": name, "bot": True}
             return None
+        if path == "/" + protocol.VOICE_ADDRESS and self.voices is not None:
+            return self._voice_request(connection, request, parse_qs(url.query))
         if path in ("/", "/index.html") and self.page_path is not None:
             return await self._page_response(request.headers)
         if self.static_files:
@@ -117,6 +154,34 @@ class Server:
             if response is not None:
                 return response
         return connection.respond(http.HTTPStatus.NOT_FOUND, "Not found\n")
+
+    def _voice_request(self, connection, request, query):
+        """The check before a voice connection is accepted. None lets it open; anything else refuses it.
+
+        The ticket says whose it is. A cookie could not: it says who a
+        browser is, and not which of that person's tabs is the denizen.
+        """
+        if not self._origin_allowed(request.headers):
+            return connection.respond(http.HTTPStatus.FORBIDDEN, "Origin not allowed\n")
+        person = self.voices.redeem(query.get("ticket", [""])[0])
+        if person is None:
+            return connection.respond(http.HTTPStatus.FORBIDDEN, "No ticket, or one that was used or has run out\n")
+        connection.voice_of = person
+        # Two things differ from the ordinary connection, and both are set
+        # here, before the WebSocket is agreed (tests/test_server.py checks
+        # each, since they lean on how the websockets library works).
+        #
+        # No compression. Sound is compressed already, and compressing it
+        # again cost two and a half times the processor for nothing. The
+        # library compresses every message on a connection that has agreed
+        # to it, and a browser always offers, so the offer is taken out of
+        # the request and the library, seeing none, agrees to none.
+        if "Sec-WebSocket-Extensions" in request.headers:
+            del request.headers["Sec-WebSocket-Extensions"]
+        # The largest message is the place's, not the ordinary connection's.
+        # A larger one closes the connection, as it does there.
+        connection.protocol.max_message_size = self.voices.settings.message_bytes
+        return None
 
     def _origin_allowed(self, headers):
         """Refuse WebSockets opened by pages on other sites.
@@ -223,6 +288,10 @@ class Server:
     # --- one WebSocket connection -----------------------------------------------------
 
     async def _handle_connection(self, connection):
+        person = getattr(connection, "voice_of", None)
+        if person is not None:
+            await self._handle_voice(connection, person)
+            return
         self._open_connections += 1
         self.room.connect(connection, getattr(connection, "account", None))
         try:
@@ -233,6 +302,15 @@ class Server:
         finally:
             self.room.disconnect(connection)
             self._open_connections -= 1
+
+    async def _handle_voice(self, connection, person):
+        """One voice connection: every message is sound from ``person``'s page, to be passed on."""
+        self.voices.connect(connection, person)
+        try:
+            async for data in connection:
+                self.voices.handle(connection, data)
+        finally:
+            self.voices.disconnect(connection)
 
     def listen(self, host, port):
         """Start listening. Use as ``async with server.listen(host, port) as listener:``."""
@@ -366,6 +444,9 @@ async def run(place, page_path, host, port, allowed_origins=(), sign_in=None, bo
                     "to sign in (see docs/SIGN-IN-SETUP.md)", place.name)
     if bots is not None:
         log.info("%s: bots are let in by the keys in %s (see docs/BOTS.md)", place.name, bots.path)
+    if place.voice is not None:
+        log.info("%s: voice is on: heard within %g m, at most %d voices to a listener (see docs/VOICE.md)",
+                 place.name, place.voice.radius, place.voice.voices)
     if socket_path is not None:
         async with server.listen_unix(socket_path):
             print(f"{place.name}: listening on the socket {socket_path}", flush=True)

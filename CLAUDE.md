@@ -91,6 +91,26 @@ repository is for and how it is to grow.
   checked on 17 December 2026 by breaking each in turn and seeing a
   test fail. The nginx lines that `scripts/static.cjs` prints have not
   been run by anyone.
+- Voice (decision 32 in the project's design note, 19 December 2026;
+  milestone 8). **Only the server's side is here, and no page speaks it
+  yet.** A place file's `"voice": {"radius": ...}` turns it on
+  (`place.py`); a denizen's page asks with `{"type": "voice"}` and is
+  given the address of a second WebSocket, with a ticket in it
+  (`room.py`); `server/wwwad_server/voice.py` holds the rules of who is
+  sent whose sound and does no network (`app.py` does). The server
+  never opens the sound: its tests use any bytes at all, and nothing
+  about them needs a codec. `docs/PROTOCOL.md` ("Voice") is the
+  contract, `docs/VOICE.md` the owner's guide. Two things in
+  `app.py`'s `_voice_request` lean on how the `websockets` library
+  works (taking the offer of compression out of the request, and
+  setting one connection's size limit), and `tests/test_server.py`
+  checks both: keep those tests when the library is moved on. The
+  rules were checked on 19 December 2026 by breaking each in turn and
+  seeing a test fail. `VOICE_BACKLOG_BYTES` in `app.py` is a guess.
+  Not here: any page code (the microphone, the encoder, playing),
+  which is being worked out in Amagasa Street first; `client/wwwad.js`
+  does not yet pass `welcome`'s `voice` or the `voice` reply to a page.
+  Nothing has been run behind a web server.
 - `test/server.cjs`: starts a server for a test, with sign-in set up
   against the stand-in. Sites' own tests use it too. `test/place.json` is
   the tests' example place (it is Amagasa Street's).
