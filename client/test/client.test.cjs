@@ -199,6 +199,95 @@ test('a client that loses the server comes back and is present again', async (t)
   assert.equal(ada.state, 'present');
 });
 
+// A place file like the tests' own, with voice turned on.
+function placeWithVoice(voice) {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wwwad-test-')), 'place.json');
+  fs.writeFileSync(file, JSON.stringify(Object.assign(JSON.parse(fs.readFileSync(PLACE, 'utf8')), { voice })));
+  return file;
+}
+
+test('where a place has voice, a denizen is told, can ask for a voice connection, and sound sent on one reaches another nearby', async (t) => {
+  const server = await startServer({ place: placeWithVoice({ radius: 12, voices: 3 }) });
+  const [ada, ben, watcher] = await clients(server, ['ada@example.com', 'ben@example.com', null]);
+  const sockets = [];
+  t.after(async () => { for (const s of sockets) s.close(); ada.close(); ben.close(); watcher.close(); await server.stop(); });
+
+  assert.equal(ada.voice, null, 'nothing is known of voice before entering');
+  assert.equal(ada.askForVoice(), false);
+  const adaIn = next(ada, 'welcome'), benIn = next(ben, 'welcome');
+  ada.enter({ name: 'Ada', colour: '#2ee6ff' }, START); ben.enter({ name: 'Ben', colour: '#ff2e88' }, { p: [0.6, 0, 55], yaw: 0 });
+  assert.deepEqual((await adaIn).voice, { radius: 12, voices: 3, bytesPerSecond: 6000, messageBytes: 1200 });
+  await benIn;
+  assert.deepEqual(ben.voice, { radius: 12, voices: 3, bytesPerSecond: 6000, messageBytes: 1200 });
+  if (watcher.state !== 'open') await next(watcher, 'status', (s) => s.state === 'open');      // it may have connected long since
+  assert.equal(watcher.voice, null); assert.equal(watcher.askForVoice(), false, 'a watcher has no voice to ask for');
+
+  // Each asks, and is given a whole address made from the relative one the server sends.
+  const open = async (net) => {
+    const given = next(net, 'voice'); assert.equal(net.askForVoice(), true);
+    const { url } = await given;
+    assert.match(url, new RegExp('^ws://127\\.0\\.0\\.1:' + server.port + '/voice\\?ticket=[\\w-]{32,}$'));
+    const socket = new WebSocket(url); socket.binaryType = 'arraybuffer'; sockets.push(socket);
+    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('the voice connection did not open')); });
+    return socket;
+  };
+  const adaVoice = await open(ada), benVoice = await open(ben);
+
+  const heard = new Promise((resolve) => { benVoice.onmessage = (event) => resolve(new Uint8Array(event.data)); });
+  adaVoice.send(new Uint8Array([1, 0, 7, 200, 201, 202]));
+  const bytes = await heard, id = new DataView(bytes.buffer).getUint32(0);
+  assert.equal(id, ada.you, 'the first four bytes say who is speaking');
+  assert.deepEqual([...bytes.slice(4)], [1, 0, 7, 200, 201, 202], 'and the rest is what they sent, untouched');
+
+  // Leaving the place takes the voice connection with it.
+  const closed = new Promise((resolve) => { adaVoice.onclose = resolve; });
+  ada.leave(); await closed;
+  assert.equal(ada.voice, null);
+});
+
+test('where a place has no voice, a client is told nothing of it and does not ask', async (t) => {
+  const server = await startServer({ place: PLACE });
+  const [ada] = await clients(server, ['ada@example.com']);
+  t.after(async () => { ada.close(); await server.stop(); });
+  const adaIn = next(ada, 'welcome'); ada.enter({ name: 'Ada', colour: '#2ee6ff' }, START);
+  assert.equal((await adaIn).voice, null);
+  assert.equal(ada.askForVoice(), false);
+});
+
+test('a server cannot send a page anywhere but a WebSocket for voice, and nonsense about voice is no voice', async (t) => {
+  let socket;
+  class FakeSocket { constructor() { socket = this; this.readyState = 1; this.sent = []; setTimeout(() => this.onopen && this.onopen(), 0); } send(m) { this.sent.push(JSON.parse(m)); } close() { this.readyState = 3; } }
+  const net = wwwadConnect({ url: 'wss://example.org/town/ws', WebSocket: FakeSocket });
+  t.after(() => net.close());
+  const given = []; net.on('voice', ({ url }) => given.push(url));
+  await next(net, 'status', (s) => s.state === 'open');
+  net.enter({ name: 'Ada' }, START);
+  const say = (m) => socket.onmessage({ data: JSON.stringify(m) });
+
+  say({ type: 'voice', url: 'voice?ticket=early' });
+  assert.deepEqual(given, [], 'an address before we are present is not one we asked for');
+
+  for (const nonsense of [undefined, null, 'yes', 12, {}, { radius: 0 }, { radius: -3 }, { radius: 'far' }, { radius: Infinity }]) {
+    say({ type: 'welcome', v: 1, you: 7, people: [], voice: nonsense });
+    assert.equal(net.voice, null, JSON.stringify(nonsense) + ' is not voice');
+    assert.equal(net.askForVoice(), false);
+  }
+  say({ type: 'welcome', v: 1, you: 7, people: [], voice: { radius: 9, voices: 'many', bytes_per_second: -1 } });
+  assert.deepEqual(net.voice, { radius: 9, voices: 4, bytesPerSecond: 6000, messageBytes: 1200 }, 'a radius is voice, and what else makes no sense has its usual value');
+  assert.equal(net.askForVoice(), true);
+  assert.deepEqual(socket.sent.at(-1), { type: 'voice' });
+
+  say({ type: 'voice', url: 'voice?ticket=abc' });
+  say({ type: 'voice', url: 'wss://sound.example.net/v?t=1' });
+  assert.deepEqual(given, ['wss://example.org/town/voice?ticket=abc', 'wss://sound.example.net/v?t=1'],
+    'a relative address is opened beside this connection, even under a path; a whole one, on another host, is followed as it is');
+  given.length = 0;
+  for (const bad of ['https://example.org/voice', 'javascript:alert(1)', 'data:text/plain,hello', 'file:///etc/passwd', '', null, 7, { href: 'wss://x' }, 'ws://[not a host'])
+    say({ type: 'voice', url: bad });
+  assert.deepEqual(given, [], 'nothing but ws: and wss: is handed to the page');
+});
+
 test('malformed and hostile messages from a server are ignored', async (t) => {
   // A stand-in for the WebSocket class, so the test can play the part of a server that misbehaves.
   let socket;

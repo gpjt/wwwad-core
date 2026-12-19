@@ -180,9 +180,10 @@ How it behaves:
 Added on 19 December 2026 (decision 32 in `world-wide-wad`'s design note,
 and `VOICE.md` there for the measurements and trials behind it).
 `docs/VOICE.md` here is the guide for a site's owner. **The server's side
-is built and tested. No page speaks it yet**: core has no page code for
-voice, and what a page sends as sound, below, is what that code is to
-send when it is written.
+is built and tested, and `client/wwwad.js` does the asking.** Core has no
+page code for sound itself. The first page to speak it is Amagasa
+Street's, a first cut, and what a page sends as sound, below, is what
+that page sends.
 
 A denizen near someone who is speaking is sent their voice. The server
 passes sound on and does not mix or open it: each listener's page is sent

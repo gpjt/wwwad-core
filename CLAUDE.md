@@ -92,8 +92,8 @@ repository is for and how it is to grow.
   test fail. The nginx lines that `scripts/static.cjs` prints have not
   been run by anyone.
 - Voice (decision 32 in the project's design note, 19 December 2026;
-  milestone 8). **Only the server's side is here, and no page speaks it
-  yet.** A place file's `"voice": {"radius": ...}` turns it on
+  milestone 8). **The server's side is here, and the asking in
+  `client/wwwad.js`; the page's side is not.** A place file's `"voice": {"radius": ...}` turns it on
   (`place.py`); a denizen's page asks with `{"type": "voice"}` and is
   given the address of a second WebSocket, with a ticket in it
   (`room.py`); `server/wwwad_server/voice.py` holds the rules of who is
@@ -107,10 +107,14 @@ repository is for and how it is to grow.
   checks both: keep those tests when the library is moved on. The
   rules were checked on 19 December 2026 by breaking each in turn and
   seeing a test fail. `VOICE_BACKLOG_BYTES` in `app.py` is a guess.
+  `client/wwwad.js` tells a page of voice (`welcome`'s `voice`,
+  `net.voice`), asks for a voice connection (`askForVoice()`) and
+  hands over the address made whole (the `voice` event), and stops
+  there: it opens nothing and knows nothing of sound.
   Not here: any page code (the microphone, the encoder, playing),
-  which is being worked out in Amagasa Street first; `client/wwwad.js`
-  does not yet pass `welcome`'s `voice` or the `voice` reply to a page.
-  Nothing has been run behind a web server.
+  which is being worked out in Amagasa Street first
+  (`src/62-voice.js` there) and is to come here only when it has been
+  lived with in two sites. Nothing has been run behind a web server.
 - `test/server.cjs`: starts a server for a test, with sign-in set up
   against the stand-in. Sites' own tests use it too. `test/place.json` is
   the tests' example place (it is Amagasa Street's).

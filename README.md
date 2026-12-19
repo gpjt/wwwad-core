@@ -36,8 +36,8 @@ This repository holds what a site needs whatever it looks like:
   see, and how to write one. A bot to start your own from is in
   [`gpjt/wwwad-bot-template`](https://github.com/gpjt/wwwad-bot-template).
 - `docs/VOICE.md` voice: hearing the people near you. A site turns it on
-  in its `place.json`. Only the server's side is built (19 December
-  2026): no page uses it yet.
+  in its `place.json`. The server's side is built, and the client
+  asks for it (19 December 2026); the page's side is not here yet.
 - `test/tools/` what a site's own browser tests can use: `prod.cjs`,
   `fail.cjs`, `shot.cjs`, and `browser.cjs` for tests a site writes
   itself. `docs/TESTING.md` says how, and what a page must provide.

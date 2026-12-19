@@ -46,6 +46,19 @@
 //   wwwadConnect({ url, headers: { Authorization: 'Bearer ' + key } })      // Node only
 // docs/BOTS.md has the rest, and gpjt/wwwad-bot-template is a small one to copy.
 //
+// Voice. A place may have voice (docs/PROTOCOL.md, "Voice"): a denizen is sent
+// the sound of the people speaking near them, over a second WebSocket. This
+// file does the asking and nothing else. It does not open that connection,
+// and knows nothing of microphones or of sound: that is the page's.
+//   net.on('welcome', ({ voice }) => ...);  // the place's settings, or null where there is no voice:
+//                                           // { radius (metres), voices, bytesPerSecond, messageBytes }
+//   net.voice                               // the same, while present; null otherwise
+//   net.askForVoice();                      // true if it was asked; false where there is no voice, or we are not present
+//   net.on('voice', ({ url }) => ...);      // the answer: a whole ws: or wss: address to open, once and within half a minute
+// The server may send a relative address, as core's does, or a whole one on
+// another host; either way `url` here is whole, resolved against this
+// connection's own. When that second connection drops, ask again.
+//
 // Everything that arrives is untrusted, including names and chat. This file
 // checks shapes and types; it does not escape anything. Put text on the page
 // with textContent or canvas fillText, never innerHTML. Before that, pass a
@@ -78,6 +91,7 @@ function wwwadConnect(options) {
   const people = new Map();                                // id -> person, everyone else who is present
   let socket = null, state = 'closed', you = null, me = null;
   let account = null, signIn = false;                      // who the server says we are signed in as, and whether this site has sign-in
+  let voice = null;                                        // the place's settings for voice, as "welcome" gave them, or null: no voice here
   let watchers = 0, clearing = false;                      // how many are watching; and whether the 'leave' events now being sent are a clear-out and not people leaving
   let wanted = null;                                       // what enter() asked for, kept so a reconnect can ask again
   let latest = null, sent = null;                          // newest position from move(), and the last one sent
@@ -97,11 +111,25 @@ function wwwadConnect(options) {
       bot: m.bot === true };                               // only the server can say this: it is beside the appearance, not in it, and a person's hello cannot set it
   }
 
+  // What "welcome" says of voice, or null if it says nothing or says nonsense. A page offers voice only where this is not null.
+  function asVoice(v) {
+    if (!v || typeof v !== 'object' || !isNumber(v.radius) || v.radius <= 0) return null;
+    const positive = (n, otherwise) => (isNumber(n) && n > 0 ? n : otherwise);
+    return { radius: v.radius, voices: Math.max(1, Math.floor(positive(v.voices, 4))), bytesPerSecond: positive(v.bytes_per_second, 6000), messageBytes: positive(v.message_bytes, 1200) };
+  }
+  // The address of a voice connection as the server gave it, made whole against this connection's own, or null if it is not one
+  // to open: only ws: and wss: are, whatever a server says.
+  function voiceAddress(given) {
+    if (typeof given !== 'string' || !given) return null;
+    let whole; try { whole = new URL(given, url); } catch (err) { return null; }
+    return whole.protocol === 'ws:' || whole.protocol === 'wss:' ? whole.href : null;
+  }
+
   function forgetEveryone() {
     clearing = true;
     for (const person of people.values()) emit('leave', person);
     clearing = false;
-    people.clear(); you = null; me = null; sent = null;
+    people.clear(); you = null; me = null; sent = null; voice = null;
     if (watchers) { watchers = 0; emit('watchers', { n: 0 }); }
   }
   function hello() {
@@ -113,10 +141,10 @@ function wwwadConnect(options) {
     if (!m || typeof m !== 'object') return;
     if (m.type === 'welcome' && isId(m.you)) {
       forgetEveryone();
-      you = m.you; me = { id: you, appearance: wanted ? wanted.appearance : {} };
+      you = m.you; me = { id: you, appearance: wanted ? wanted.appearance : {} }; voice = asVoice(m.voice);
       for (const each of Array.isArray(m.people) ? m.people : []) { const person = asPerson(each); if (person && person.id !== you) people.set(person.id, person); }
       setState('present');
-      emit('welcome', { you, p: isPosition(m.p) ? m.p : null, yaw: isNumber(m.yaw) ? m.yaw : 0, pitch: isNumber(m.pitch) ? m.pitch : 0, people: [...people.values()] });
+      emit('welcome', { you, p: isPosition(m.p) ? m.p : null, yaw: isNumber(m.yaw) ? m.yaw : 0, pitch: isNumber(m.pitch) ? m.pitch : 0, people: [...people.values()], voice });
       for (const person of people.values()) emit('join', person);
       if (isNumber(m.watchers)) { watchers = m.watchers; emit('watchers', { n: watchers }); }
     } else if (m.type === 'watching') {                    // who is here, as a watcher is shown them
@@ -141,6 +169,9 @@ function wwwadConnect(options) {
     } else if (m.type === 'leave') {
       const person = people.get(m.id);
       if (person) { people.delete(m.id); emit('leave', person); }
+    } else if (m.type === 'voice') {                       // the answer to askForVoice()
+      const address = you !== null && voice ? voiceAddress(m.url) : null;
+      if (address) emit('voice', { url: address });
     } else if (m.type === 'error') {
       if (m.code === 'not_signed_in') wanted = null;       // do not ask again on every reconnect
       emit('error', { code: String(m.code), message: String(m.message) });
@@ -193,6 +224,7 @@ function wwwadConnect(options) {
     get watchers() { return watchers; },
     get account() { return account; },
     get signIn() { return signIn; },
+    get voice() { return voice; },
     get clearing() { return clearing; },                   // true inside a 'leave' event that is the list being emptied (we left, joined, or lost the server)
     enter(appearance, at) {
       wanted = { appearance: appearance || {}, at: at || null }; latest = at || null; sent = null;
@@ -202,6 +234,7 @@ function wwwadConnect(options) {
     },
     move(p, yaw, pitch) { latest = { p: [+p[0].toFixed(2), +p[1].toFixed(2), +p[2].toFixed(2)], yaw: +yaw.toFixed(1), pitch: +(pitch || 0).toFixed(1) }; },
     say(text) { if (you !== null) send({ type: 'say', text: String(text) }); return you !== null; },
+    askForVoice() { const can = you !== null && voice !== null; if (can) send({ type: 'voice' }); return can; },
     leave() {
       wanted = null; latest = null;
       if (you === null) return;

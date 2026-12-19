@@ -2,11 +2,13 @@
 
 **Status, 19 December 2026.** The server's side is built and tested: it
 hands out voice connections and passes sound between the people near each
-other. **No page uses it yet.** Core has no page code for the microphone,
-for sending or for playing, so turning voice on in a place file today
-changes nothing that a visitor can see or hear. That code is being worked
-out in one site first. Nothing here has been run behind a web server or on
-a deployed machine.
+other. `client/wwwad.js` tells a page of it and asks for a connection.
+**Core has no page code for the microphone, for sending or for playing**,
+so turning voice on in a place file does nothing a visitor can see or
+hear unless the site's own page has that code. It is being worked out in
+one site first (Amagasa Street, a first cut), and will come here when it
+has been lived with. Nothing here has been run behind a web server or on
+a deployed machine, and no person has yet spoken through it.
 
 `docs/PROTOCOL.md`, under "Voice", is the description for whoever writes a
 page or another server. This note is for a site's owner.
