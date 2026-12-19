@@ -7,8 +7,10 @@ other. `client/wwwad.js` tells a page of it and asks for a connection.
 so turning voice on in a place file does nothing a visitor can see or
 hear unless the site's own page has that code. It is being worked out in
 one site first (Amagasa Street, a first cut), and will come here when it
-has been lived with. Nothing here has been run behind a web server or on
-a deployed machine, and no person has yet spoken through it.
+has been lived with. That site was deployed with it the same day,
+behind nginx set up as `deploy/nginx.conf` here and with nothing added
+for voice, and two people spoke through it, a desktop and an iPhone, each
+hearing the other. Not tried: PythonAnywhere, or any other web server.
 
 `docs/PROTOCOL.md`, under "Voice", is the description for whoever writes a
 page or another server. This note is for a site's owner.

@@ -114,7 +114,9 @@ repository is for and how it is to grow.
   Not here: any page code (the microphone, the encoder, playing),
   which is being worked out in Amagasa Street first
   (`src/62-voice.js` there) and is to come here only when it has been
-  lived with in two sites. Nothing has been run behind a web server.
+  lived with in two sites. Amagasa Street was deployed with it on
+  19 December 2026, behind nginx with nothing added for `/voice`, and
+  two people spoke through it. Not tried: PythonAnywhere.
 - `test/server.cjs`: starts a server for a test, with sign-in set up
   against the stand-in. Sites' own tests use it too. `test/place.json` is
   the tests' example place (it is Amagasa Street's).
