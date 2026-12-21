@@ -219,18 +219,16 @@ def test_a_voice_is_first_heard_at_the_radius_and_lost_a_little_beyond_it(h):
     assert h.hears("Ben") == []          # and not heard again at 11 m, only at the radius
 
 
-def test_height_is_left_out_of_the_distance_unless_the_place_counts_it():
-    on_foot = VoiceHarness()
-    on_foot.arrive("Ada", [0, 0, 0])
-    on_foot.arrive("Ben", [0, 30, 0])   # straight above, on a catwalk
-    on_foot.speak("Ada")
-    assert len(on_foot.hears("Ben")) == 1
-
-    swimming = VoiceHarness(dataclasses.replace(VOICE_PLACE, height_counts=True))
-    swimming.arrive("Ada", [0, 0, 0])
-    swimming.arrive("Ben", [0, 30, 0])
-    swimming.speak("Ada")
-    assert swimming.hears("Ben") == []
+def test_height_is_part_of_the_distance_in_every_place():
+    # Whatever the place says of its speed check (max_speed_counts_height), earshot is a straight line.
+    for place in (VOICE_PLACE, dataclasses.replace(VOICE_PLACE, max_speed_counts_height=True)):
+        h = VoiceHarness(place)
+        h.arrive("Ada", [0, 0, 0])
+        h.arrive("Ben", [0, 30, 0])     # straight above, on a catwalk far overhead
+        h.arrive("Cy", [6, 7, 0])       # six along and seven up: a little over nine metres off, inside the radius of ten
+        h.speak("Ada")
+        assert h.hears("Ben") == []
+        assert len(h.hears("Cy")) == 1
 
 
 def test_a_listener_is_sent_only_the_nearest_voices(h):

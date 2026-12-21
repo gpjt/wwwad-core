@@ -10,7 +10,7 @@ A place is described by a small JSON file, for example scenes/amagasa/place.json
       "name": "Amagasa Street",
       "bounds": {"min": [-80, -5, -120], "max": [80, 40, 130]},
       "max_speed": 5.4,
-      "height_counts": false,
+      "max_speed_counts_height": false,
       "arrivals": [
         {"name": "The street", "p": [0.6, 0, 58], "yaw": 0},
         ...
@@ -22,9 +22,9 @@ The first arrival point is the default.
 The same file may list the site's static files, under "static". This module
 does not read that: static.py does.
 
-"height_counts" may be left out, and then it is false. It says how the
-distance of a move is measured when the server asks whether anyone could
-have gone that far in the time:
+"max_speed_counts_height" may be left out, and then it is false. It is about
+the speed check and nothing else: how the distance of a move is measured
+when the server asks whether anyone could have gone that far in the time.
 
     false   along the ground only. For places walked on foot, where stairs,
             lifts and drops are the site's business and a fall is faster
@@ -32,13 +32,20 @@ have gone that far in the time:
     true    in all three directions. For places whose visitors go up and
             down as freely as along: swimming, flying.
 
+Until 21 December 2026 this was called "height_counts", and it also decided
+how the distance between a voice and its listener was measured. That is now
+measured in all three directions in every place (voice.py). A file that
+still says "height_counts" is refused, with the new name in the message,
+so that a place does not lose its check without anyone noticing.
+
 "voice" may be left out, and then the place has no voice. It turns voice on
 and says how far it carries (voice.py has what the server does with it):
 
     "voice": {"radius": 12, "voices": 4}
 
     radius            metres. A denizen is sent the sound of those speaking
-                      within this distance, measured as a move is (above).
+                      within this distance, measured in a straight line:
+                      someone overhead is as far off as they are high.
                       0, or left out, is no voice.
     voices            how many voices one listener is sent at once: the
                       nearest of those speaking. 4 if left out; at least 1.
@@ -89,7 +96,7 @@ class Place:
     bounds_max: list
     max_speed: float  # metres per second, the fastest a visitor can run
     arrivals: list
-    height_counts: bool = False  # is a move's distance measured up and down as well as along?
+    max_speed_counts_height: bool = False  # the speed check: is a move measured up and down as well as along?
     voice: Voice | None = None   # None: no voice here
 
     @property
@@ -100,9 +107,9 @@ class Place:
         """Is the position inside the box the world fits in?"""
         return all(low <= value <= high for value, low, high in zip(p, self.bounds_min, self.bounds_max))
 
-    def distance(self, a, b):
-        """How far a move from ``a`` to ``b`` is, as this place measures it."""
-        if self.height_counts:
+    def move_distance(self, a, b):
+        """How far a move from ``a`` to ``b`` is, for the speed check, as this place measures it."""
+        if self.max_speed_counts_height:
             return math.dist(a, b)
         return math.hypot(b[0] - a[0], b[2] - a[2])
 
@@ -118,16 +125,19 @@ def load_place(path):
     arrivals = [Arrival(a["name"], [float(n) for n in a["p"]], float(a.get("yaw", 0))) for a in data["arrivals"]]
     if not arrivals:
         raise ValueError(f"{path}: a place needs at least one arrival point")
-    height_counts = data.get("height_counts", False)
-    if not isinstance(height_counts, bool):
-        raise ValueError(f"{path}: height_counts must be true or false")
+    if "height_counts" in data:
+        raise ValueError(f'{path}: "height_counts" is now called "max_speed_counts_height": rename it in this file. '
+                         "(It is about the speed check only. Voice is measured in three dimensions everywhere.)")
+    max_speed_counts_height = data.get("max_speed_counts_height", False)
+    if not isinstance(max_speed_counts_height, bool):
+        raise ValueError(f"{path}: max_speed_counts_height must be true or false")
     place = Place(
         name=data["name"],
         bounds_min=[float(n) for n in data["bounds"]["min"]],
         bounds_max=[float(n) for n in data["bounds"]["max"]],
         max_speed=float(data["max_speed"]),
         arrivals=arrivals,
-        height_counts=height_counts,
+        max_speed_counts_height=max_speed_counts_height,
         voice=_read_voice(path, data.get("voice")),
     )
     for arrival in arrivals:

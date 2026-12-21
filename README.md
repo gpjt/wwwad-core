@@ -81,7 +81,8 @@ not assume walking. Four sites depend on this repository, each by a git
 address in its `package.json`: `gpjt/amagasa`, `gpjt/palazzo`,
 `gpjt/hainmoor` and `gpjt/nerathis`, all deployed. Since 12 December 2026 the three
 page-side files have a browser test of their own here, and a place file
-may say that height counts when the server judges how far a move is.
+may say that height counts when the server judges how far a move is
+(`"max_speed_counts_height"`, called `"height_counts"` until 21 December 2026).
 Since 17 December 2026 a place file may list static files, which the
 server serves; no deployed site uses that yet.
 

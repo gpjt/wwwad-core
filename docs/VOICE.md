@@ -43,7 +43,7 @@ setting it does not understand.
 
 | setting | if left out | what it is |
 |---------|-------------|------------|
-| `radius` | 0: no voice | metres within which someone speaking is heard. Measured along the ground, or in all three directions if the place file says `"height_counts": true`. The server knows no walls |
+| `radius` | 0: no voice | metres within which someone speaking is heard. Measured in a straight line, height included, in every place. The server knows no walls and no floors |
 | `voices` | 4 | how many voices one listener is sent at once: the nearest of those speaking. At least 1 |
 | `bytes_per_second` | 6000 | what one page may send. Twice as much is allowed in one go; more is dropped |
 | `message_bytes` | 1200 | the largest single message of sound. A larger one closes that visitor's voice connection |

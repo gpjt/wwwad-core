@@ -100,7 +100,11 @@ repository is for and how it is to grow.
   sent whose sound and does no network (`app.py` does). The server
   never opens the sound: its tests use any bytes at all, and nothing
   about them needs a codec. `docs/PROTOCOL.md` ("Voice") is the
-  contract, `docs/VOICE.md` the owner's guide. Two things in
+  contract, `docs/VOICE.md` the owner's guide. Earshot is a straight
+  line with height counted, in every place (since 21 December 2026).
+  The place file's `"max_speed_counts_height"` is about the speed
+  check only; it was `"height_counts"` until that day, and a file
+  with the old name is refused. Two things in
   `app.py`'s `_voice_request` lean on how the `websockets` library
   works (taking the offer of compression out of the request, and
   setting one connection's size limit), and `tests/test_server.py`

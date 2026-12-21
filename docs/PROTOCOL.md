@@ -43,7 +43,7 @@ moor").
   of the portal asks for it. (Until 14 December 2026 this said that the
   menu must list the same spots as the place file. The four `gpjt.dev`
   sites now leave their portals out.) The place file also gives the box the place fits
-  in, the fastest a visitor can go, and optionally `"height_counts": true`
+  in, the fastest a visitor can go, and optionally `"max_speed_counts_height": true`
   (see "Positions" below). It may also list static files for this
   repository's server to serve (`docs/STATIC.md`). That is between a
   site and its own server, and no part of this contract.
@@ -149,8 +149,9 @@ How it behaves:
   1.5 m of an arrival point*. That exception exists because a site's
   "go to a place" menu is a legitimate jump. Walls are not known to the
   server. How far a move is, is measured along the ground only, unless
-  the place file says `"height_counts": true`, and then in all three
-  directions. On foot, height is left out because stairs, lifts and drops
+  the place file says `"max_speed_counts_height": true`, and then in all three
+  directions. (Called `"height_counts"` until 21 December 2026; a file
+  that still uses that name is refused, with the new one in the message.) On foot, height is left out because stairs, lifts and drops
   are the site's business and a fall is faster than anyone runs. A place
   whose visitors go up and down as freely as along (Nerathis) turns it
   on; without it, a visitor there could go from the seabed to the surface
@@ -253,9 +254,13 @@ server does not care.
 **Who hears whom.**
 
 - A listener is sent the sound of those speaking within `radius` of them.
-  The distance is measured as a move's is: along the ground, or in all
-  three directions where the place file says `"height_counts": true`.
-  Walls are not known to the server.
+  The distance is a straight line between the two positions, height
+  included, in every place: someone on a walkway overhead is as far off
+  as the walkway is high. Walls and floors are not known to the server.
+  (Until 21 December 2026 it was measured as a move's is, so along the
+  ground in a place on foot. `"max_speed_counts_height"` has no part in
+  it now.) A page that fades a voice with distance should measure the
+  same way, or a voice will be cut off while still loud.
 - If more are speaking in earshot than `voices`, the listener is sent the
   nearest.
 - A voice already being heard counts as 1.15 times nearer than it is, so

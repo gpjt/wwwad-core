@@ -20,21 +20,27 @@ def write(tmp_path, **changes):
     return path
 
 
-def test_height_does_not_count_unless_the_place_says_so(tmp_path):
+def test_height_is_no_part_of_a_move_unless_the_place_says_so(tmp_path):
     place = load_place(write(tmp_path))
-    assert place.height_counts is False
-    assert place.distance([0, 0, 0], [3, 100, 4]) == 5
+    assert place.max_speed_counts_height is False
+    assert place.move_distance([0, 0, 0], [3, 100, 4]) == 5
 
 
-def test_a_place_can_say_that_height_counts(tmp_path):
-    place = load_place(write(tmp_path, height_counts=True))
-    assert place.height_counts is True
-    assert place.distance([0, 0, 0], [3, 12, 4]) == 13
+def test_a_place_can_say_that_height_is_part_of_a_move(tmp_path):
+    place = load_place(write(tmp_path, max_speed_counts_height=True))
+    assert place.max_speed_counts_height is True
+    assert place.move_distance([0, 0, 0], [3, 12, 4]) == 13
 
 
-def test_height_counts_must_be_true_or_false(tmp_path):
-    with pytest.raises(ValueError, match="height_counts"):
-        load_place(write(tmp_path, height_counts="yes"))
+def test_max_speed_counts_height_must_be_true_or_false(tmp_path):
+    with pytest.raises(ValueError, match="max_speed_counts_height"):
+        load_place(write(tmp_path, max_speed_counts_height="yes"))
+
+
+def test_the_settings_old_name_is_refused_with_the_new_one_in_the_message(tmp_path):
+    # "height_counts" until 21 December 2026. Ignoring it would leave a place without its check, and nobody told.
+    with pytest.raises(ValueError, match='"height_counts" is now called "max_speed_counts_height"'):
+        load_place(write(tmp_path, height_counts=True))
 
 
 def test_a_place_has_no_voice_unless_its_file_gives_a_radius(tmp_path):

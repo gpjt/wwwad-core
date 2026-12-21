@@ -318,7 +318,7 @@ def test_on_foot_height_is_not_part_of_how_far_a_move_is(h):
 
 
 def test_where_height_counts_a_leap_upward_is_refused_like_any_other():
-    h = Harness(dataclasses.replace(PLACE, height_counts=True))
+    h = Harness(dataclasses.replace(PLACE, max_speed_counts_height=True))
     h.hello("a", "Ada")
     h.hello("b", "Ben")
     h.received("b")

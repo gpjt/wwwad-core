@@ -35,7 +35,9 @@ server always sends it. A site whose figures only stand upright ignores it.
 A move is refused ("too_fast") if it is further than anyone could have gone
 in the time, unless it lands on an arrival point. The distance is measured
 along the ground, or in all three directions if the place file says
-"height_counts": true (place.py).
+"max_speed_counts_height": true (place.py). That setting is about this
+check only: who hears whose voice always goes by distance in all three
+directions (voice.py).
 
 Watchers and denizens. A connection that has not said hello is a watcher.
 It is sent "watching" as soon as it connects, and after that every join,

@@ -219,7 +219,7 @@ class Room:
         # an arrival point, which is what a site's "go to a place" menu does.
         # Whether height is part of the distance is the place's choice: on
         # foot it is left out, since stairs and drops are the site's business.
-        distance = self.place.distance(state.p, p)
+        distance = self.place.move_distance(state.p, p)
         allowed = self.place.max_speed * SPEED_SLACK * (now - state.moved_at) + DISTANCE_SLACK
         if distance > allowed and not self.place.near_arrival(p):
             raise ProtocolError("too_fast", "that is further than you could have gone")

@@ -19,7 +19,10 @@ closed. The tests pass functions that record; app.py passes ones that use
 WebSockets. A connection can be any hashable object.
 
 Who hears whom. A listener is sent the sound of those who are speaking
-within the place's radius of them, measured as a move is. If more are
+within the place's radius of them, measured in a straight line, with height
+counted: someone on a walkway overhead is as far off as the walkway is high.
+(Until 21 December 2026 a place on foot measured this along the ground, as
+its speed check does, and such a voice was heard as if from beside.) If more are
 speaking than the place's number of voices, the listener is sent the
 nearest. Someone standing on the edge would come and go, so a voice already
 being heard is counted as a little nearer than it is (EDGE): it is first
@@ -28,6 +31,7 @@ out by another voice that is only slightly nearer.
 """
 
 import logging
+import math
 import secrets
 import struct
 import time
@@ -178,7 +182,7 @@ class Voices:
             for speaker in speaking:
                 if speaker is listener:
                     continue  # nobody is sent their own voice
-                distance = self.place.distance(listener.person.p, speaker.person.p)
+                distance = math.dist(listener.person.p, speaker.person.p)
                 if speaker.person.id in listener.hears:
                     distance /= EDGE
                 if distance <= self.settings.radius:
