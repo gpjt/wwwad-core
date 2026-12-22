@@ -11,6 +11,10 @@
 //   listener   where the one who listens stands: a few metres off and well within the radius in place.json
 //   onRight    the listener at that same spot, turned so that the speaker is square on their right
 //   onLeft     and turned the other way, so that the speaker is square on their left
+//   ownSound   only for a site with a sound of its own, which it gives to the sound controls as `background`: an expression,
+//              run in the page, that gives how loud that sound is being played now, as a number, and 0 when it is not played.
+//              With it, this test also shows that the loudspeaker and the menu's slider work the site's sound. For example
+//              '__dbg.wind().playing ? __dbg.wind().level : 0', where the page's own hook says what its sound is doing.
 //   phoneDensity   optional: the phone's pixel density (1 for a heavy scene)
 //   cfg        optional: test settings that thin the scene out for this test
 // For a site that uses wwwad-walk, with the speaker due north of the listener (further along -Z):
@@ -67,6 +71,14 @@ const { check, fails } = checker();
     await page.fill('#name', name); await page.press('#name', 'Enter');
     return until(page, 'document.body.dataset.net === "on"');
   }
+  // A control in the menu is moved as a visitor would move it: its value changed and the page told.
+  const control = (page, key, value) => page.evaluate(([key, value]) => {
+    const input = document.querySelector('.wwwad-sound-menu [data-key="' + key + '"] input');
+    input.value = String(value); input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, [key, value]);
+  // How loud the site's own sound is being played, by the site's own account (`ownSound` in test/site.cjs).
+  const own = (page) => page.evaluate(AT.ownSound).then((v) => Number(v) || 0);
+  async function ownSettles(page, test, ms = 8000) { let v = 0; for (const until = Date.now() + ms; Date.now() < until;) { v = await own(page); if (test(v)) break; await page.waitForTimeout(150); } return v; }
   // How many messages of sound a page is sent in a while.
   async function arriving(page, ms) { const before = (await stats(page)).received; await page.waitForTimeout(ms); return (await stats(page)).received - before; }
   // What goes to each ear, read while something is playing.
@@ -80,6 +92,28 @@ const { check, fails } = checker();
   let a = await ui(ada), b = await ui(ben);
   check('a watcher has no microphone', !a.mic && !b.mic, [a, b]);
   check('and no microphone is open', !(await stats(ada)).microphone && !(await stats(ben)).microphone);
+
+  if (AT.ownSound) {
+    console.log('--- the site\'s own sound');
+    // Before anyone has joined in: the site's sound is for every visitor, a watcher too.
+    check('a watcher has a loudspeaker, since the site has a sound of its own, and it is off: a link should not make a noise', a.speaker && !a.sound && b.speaker && !b.sound, [a, b]);
+    check('and the site is playing nothing', (await own(ada)) === 0 && (await own(ben)) === 0, [await own(ada), await own(ben)]);
+    await ada.click('.wwwad-sound-on');
+    const full = await ownSettles(ada, (v) => v > 0);
+    check('she presses the loudspeaker: it is on, and the site\'s own sound plays', (await ui(ada)).sound && full > 0, { ui: await ui(ada), playing: full });
+    await ada.click('.wwwad-sound-more');
+    a = await ui(ada);
+    check('the menu has a slider for the site\'s sound, and none for voices: a watcher hears none', a.menu && a.rows.includes('background') && !a.rows.includes('voices'), a);
+    await control(ada, 'background', 50);
+    const half = await ownSettles(ada, (v) => Math.abs(v - full / 2) < full * 0.05);
+    check('she moves it to 50%: the site plays its sound at half', Math.abs(half - full / 2) < full * 0.05, { full, half });
+    await ada.click('.wwwad-sound-menu [data-key="reset"]');
+    const again = await ownSettles(ada, (v) => Math.abs(v - full) < full * 0.05);
+    check('the reset button puts it back', Math.abs(again - full) < full * 0.05, { full, again });
+    await ada.click('.wwwad-sound-more');
+    await ada.click('.wwwad-sound-on');
+    check('she presses the loudspeaker again: it is off, and the site plays nothing', (await ownSettles(ada, (v) => v === 0)) === 0 && !(await ui(ada)).sound, await own(ada));
+  }
 
   console.log('--- joining in');
   check('both join in', (await join(ada, 'Ada')) && (await join(ben, 'Ben')));
@@ -113,6 +147,7 @@ const { check, fails } = checker();
   await ada.click('.wwwad-sound-more');
   a = await ui(ada);
   check('the arrow opens the sound menu, with a slider for voices', a.menu && a.rows.includes('voices'), a);
+  if (a.rows.includes('background') && !AT.ownSound) console.log('  note: this site gives the sound controls a sound of its own, and "voice" in test/site.cjs has no "ownSound": that sound is not checked here');
   await ada.screenshot({ path: path.join(SITE.shots, 'voice_desktop_menu.jpg'), type: 'jpeg', quality: 85 });
   await ada.click('.wwwad-sound-more');
 

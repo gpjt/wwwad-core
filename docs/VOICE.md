@@ -72,7 +72,9 @@ None has an upper limit. That is yours to judge, from what follows.
 A voice connection is a second WebSocket, at `/voice` beside `/ws`. A web
 server in front must pass the WebSocket upgrade on for it as it does for
 `/ws`. `deploy/nginx.conf` here passes it on for every address, so a site
-set up from it should need nothing new; **this has not been tried**.
+set up from it needs nothing new: three sites have run voice behind
+nginx set up that way, since December 2026, with nothing added for it.
+Any other web server in front has not been tried.
 
 ## The page's side
 
@@ -151,7 +153,28 @@ sound = wwwadSound({ ...,
 - `wake()` is called at later presses and keys while the sound is on.
   Use it to `resume()` a context the browser has suspended.
 - Someone who has never been to the site finds the sound off. After
-  that their browser remembers how they left it.
+  that their browser remembers how they left it, so for someone who
+  left it on, the sound starts at their first press or key anywhere
+  on the page.
+- The slider goes to double. A mix that already fills what can be
+  played has no room above 1, and its loudest moments will distort
+  there. That is expected, and the visitor's own doing: do not make
+  your sound quieter to leave room for it.
+
+**How loud to make it.** Voices and a site's own sound are two
+separate paths: each voice is played as loud as it arrives, less what
+distance takes off, and nothing of the site's (a limiter, a
+compressor) ever sees it. So how the two sit together is set by ear,
+by the site's owner, as the loudness of the site's own sound at
+`level` 1, with someone talking to them from a few metres off. Amagasa
+Street's rain was turned down to about half after its first use by
+two people, who had found themselves raising their voices over it.
+**Do not turn the site's sound down by itself when a voice is heard**
+(`voice.hearing()` would allow it). A place keeps its own loudness: in
+a noisy one people come close together to talk, as they would there,
+and that is wanted. (Giles, 22 December 2026, having tried it in a
+place with loud horns, turned down a little: "people need to huddle
+together in order to talk, which is perfect in-world.")
 
 A site with no sound of its own leaves `background` out: its
 loudspeaker is voices alone, and is shown only to someone who can hear
@@ -209,7 +232,11 @@ Two browsers join in, one speaks, the other must be sent the voice,
 play it, and hear it from the correct side. The site says where the two
 stand, as `voice` in its `test/site.cjs`, and its page gives the tool
 `__dbg.voice` and `__dbg.sound`: the top of the tool and
-`docs/TESTING.md` have the details. No test can say how it sounds.
+`docs/TESTING.md` have the details. A site with a sound of its own
+adds `ownSound` there, an expression that says how loud that sound
+is playing, and the tool then also shows that the loudspeaker and the
+slider work it: off for a new visitor, on at a press, half at 50%,
+off again. No test can say how it sounds.
 That takes two people, or one person with two devices in different
 rooms, on a site with sign-in, served over https (a browser gives a
 microphone to no other page, but for one on `localhost`).
