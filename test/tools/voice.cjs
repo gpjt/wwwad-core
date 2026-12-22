@@ -15,6 +15,11 @@
 //              run in the page, that gives how loud that sound is being played now, as a number, and 0 when it is not played.
 //              With it, this test also shows that the loudspeaker and the menu's slider work the site's sound. For example
 //              '__dbg.wind().playing ? __dbg.wind().level : 0', where the page's own hook says what its sound is doing.
+//              What is wanted is the level set on the sound as a whole (its master gain, say), not whether something in it
+//              happens to be sounding at that instant: a place that is mostly silent still has one.
+//              A sound that fades in and out may give its loudness as it is at that moment: the test waits for it to settle,
+//              and counts under a hundredth of full as not played. If your site makes no sound under test unless a test
+//              asks for it (as the site template's notes recommend), ask for it in `cfg`, below, or this fails at the press.
 //   phoneDensity   optional: the phone's pixel density (1 for a heavy scene)
 //   cfg        optional: test settings that thin the scene out for this test
 // For a site that uses wwwad-walk, with the speaker due north of the listener (further along -Z):
@@ -22,7 +27,8 @@
 // (heading 0 looks north and 90 west: someone facing west has the north on their right.)
 //
 // The page must have, under test: __dbg.view (as for shot.cjs), __dbg.voice (what wwwadVoice returned) and __dbg.sound (what
-// wwwadSound returned). docs/TESTING.md, "What a page must provide".
+// wwwadSound returned, whatever your code calls it: a hook of your own by that name, for your own sound, must take another).
+// docs/TESTING.md, "What a page must provide".
 const path = require('path');
 const { startServer, asUser } = require('../server.cjs');
 const { site, launch, fakeMicrophone, serveLibrary, watch, checker, GL } = require('./browser.cjs');
@@ -79,6 +85,9 @@ const { check, fails } = checker();
   // How loud the site's own sound is being played, by the site's own account (`ownSound` in test/site.cjs).
   const own = (page) => page.evaluate(AT.ownSound).then((v) => Number(v) || 0);
   async function ownSettles(page, test, ms = 8000) { let v = 0; for (const until = Date.now() + ms; Date.now() < until;) { v = await own(page); if (test(v)) break; await page.waitForTimeout(150); } return v; }
+  // Its loudness once it has stopped changing: a sound that fades in reads part of full on the way there. Two readings a
+  // moment apart that agree, and are of a sound that is playing.
+  async function ownAtRest(page, ms = 15000) { let was = -1, v = 0; for (const until = Date.now() + ms; Date.now() < until;) { v = await own(page); if (v > 0 && Math.abs(v - was) <= v * 0.01) break; was = v; await page.waitForTimeout(400); } return v; }
   // How many messages of sound a page is sent in a while.
   async function arriving(page, ms) { const before = (await stats(page)).received; await page.waitForTimeout(ms); return (await stats(page)).received - before; }
   // What goes to each ear, read while something is playing.
@@ -88,7 +97,13 @@ const { check, fails } = checker();
   const ben = await visitor('ben', 'ben@example.com', AT.listener, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: AT.phoneDensity || 1 });
 
   console.log('--- before joining in');
-  check('the page has the hooks this test needs: __dbg.voice and __dbg.sound', await ada.evaluate(() => !!__dbg.voice && typeof __dbg.voice.stats === 'function' && !!__dbg.sound && typeof __dbg.sound.state === 'function'));
+  const hooks = await ada.evaluate(() => ({ voice: !!__dbg.voice && typeof __dbg.voice.stats === 'function', sound: !!__dbg.sound && typeof __dbg.sound.state === 'function' && typeof __dbg.sound.voiceChanged === 'function' }));
+  check('the page has the hooks this test needs: __dbg.voice is what wwwadVoice returned, and __dbg.sound what wwwadSound returned', hooks.voice && hooks.sound, hooks);
+  if (!hooks.voice || !hooks.sound) {
+    console.log('  The rest cannot be run without them. If your site already had a hook called "sound", for its own sound, give that one another name: __dbg.sound must be the shared controls. If the hooks are made before wwwadVoice and wwwadSound are called, write them as getters (docs/TESTING.md).');
+    for (const browser of browsers) await browser.close();
+    await server.stop(); process.exit(1);
+  }
   let a = await ui(ada), b = await ui(ben);
   check('a watcher has no microphone', !a.mic && !b.mic, [a, b]);
   check('and no microphone is open', !(await stats(ada)).microphone && !(await stats(ben)).microphone);
@@ -99,8 +114,9 @@ const { check, fails } = checker();
     check('a watcher has a loudspeaker, since the site has a sound of its own, and it is off: a link should not make a noise', a.speaker && !a.sound && b.speaker && !b.sound, [a, b]);
     check('and the site is playing nothing', (await own(ada)) === 0 && (await own(ben)) === 0, [await own(ada), await own(ben)]);
     await ada.click('.wwwad-sound-on');
-    const full = await ownSettles(ada, (v) => v > 0);
+    const full = await ownAtRest(ada);
     check('she presses the loudspeaker: it is on, and the site\'s own sound plays', (await ui(ada)).sound && full > 0, { ui: await ui(ada), playing: full });
+    if ((await ui(ada)).sound && !(full > 0)) console.log('  The loudspeaker is on and "ownSound" gives nothing. If your site makes no sound under test unless a test asks for it, ask for it in "cfg" under "voice" in test/site.cjs. Otherwise look at what your `background` function does when it is called with (true, 1).');
     await ada.click('.wwwad-sound-more');
     a = await ui(ada);
     check('the menu has a slider for the site\'s sound, and none for voices: a watcher hears none', a.menu && a.rows.includes('background') && !a.rows.includes('voices'), a);
@@ -112,7 +128,7 @@ const { check, fails } = checker();
     check('the reset button puts it back', Math.abs(again - full) < full * 0.05, { full, again });
     await ada.click('.wwwad-sound-more');
     await ada.click('.wwwad-sound-on');
-    check('she presses the loudspeaker again: it is off, and the site plays nothing', (await ownSettles(ada, (v) => v === 0)) === 0 && !(await ui(ada)).sound, await own(ada));
+    check('she presses the loudspeaker again: it is off, and the site plays nothing (under a hundredth of what it was)', (await ownSettles(ada, (v) => v < full * 0.01, 15000)) < full * 0.01 && !(await ui(ada)).sound, { full, now: await own(ada) });
   }
 
   console.log('--- joining in');
@@ -150,6 +166,14 @@ const { check, fails } = checker();
   if (a.rows.includes('background') && !AT.ownSound) console.log('  note: this site gives the sound controls a sound of its own, and "voice" in test/site.cjs has no "ownSound": that sound is not checked here');
   await ada.screenshot({ path: path.join(SITE.shots, 'voice_desktop_menu.jpg'), type: 'jpeg', quality: 85 });
   await ada.click('.wwwad-sound-more');
+  // How loud voices are for Ben, who has moved no slider: the site's own level for them, if its owner has set one (`mix`).
+  const level = await ben.evaluate(() => ({ volume: __dbg.voice.tune.volume, mix: __dbg.sound.state().mix, slider: __dbg.sound.state().voices }));
+  check('voices are played at the site\'s own level for them, ' + level.mix.voices + '% of full, to a visitor who has moved no slider', level.slider === 100 && Math.abs(level.volume - level.mix.voices / 100) < 1e-9, level);
+  // The phone with its menu open: it opens just under the row of buttons, where a title may have been moved to.
+  await ben.tap('.wwwad-sound-more');
+  check('the menu opens on the phone too', (await ui(ben)).menu, await ui(ben));
+  await ben.screenshot({ path: path.join(SITE.shots, 'voice_phone_menu.jpg'), type: 'jpeg', quality: 85 });
+  await ben.tap('.wwwad-sound-more');
 
   console.log('--- turning it off');
   await ada.click('.wwwad-mic');
@@ -160,7 +184,7 @@ const { check, fails } = checker();
   check('no errors or warnings in either page', errs.length === 0, errs);
   for (const browser of browsers) await browser.close();
   await server.stop();
-  console.log('pictures in ' + SITE.shots + ': voice_desktop_menu.jpg, voice_phone.jpg. Look at them.');
+  console.log('pictures in ' + SITE.shots + ': voice_desktop_menu.jpg, voice_phone.jpg, voice_phone_menu.jpg. Look at them.');
   if (fails.length) { console.log(fails.length + ' check(s) FAILED: ' + fails.join('; ')); process.exit(1); }
   console.log('all checks passed');
 })().catch((err) => { console.error(err); process.exit(1); });

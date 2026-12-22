@@ -282,6 +282,48 @@ const { check, finish } = checker();
   check('a visitor who stops being a denizen loses the loudspeaker, the microphone button and the connection', (await until(ben, '!__plain.voice.stats().connected && !__plain.voice.stats().available')) && (await until(ada, '!__plain.voice.stats().connected')) && !(await ui(ada)).mic && !(await ui(ben)).mic && !(await ui(ada)).speaker && !(await ui(ben)).speaker, [await stats(ben), await stats(ada)]);
   check('and at once the microphone is let go', await until(ada, '!__plain.voice.stats().microphone && !__plain.voice.stats().sending', 2000), await stats(ada));
 
+  console.log('--- a site\'s own mix');
+  // A page of a site whose owner has set its mix by ear and given the site what "Copy settings as JSON" copied, whole: to
+  // the voice code as `tune` and to the controls as `mix`. The Plain is told to be such a site before it starts.
+  async function trial(settings, label) {
+    const context = await browsers[0].newContext({ viewport: { width: 1024, height: 576 } }), page = await context.newPage();
+    if (label) watch(page, errs, label + ' ');
+    await page.addInitScript((settings) => { window.__plainTrial = settings; }, settings);
+    return { context, page };
+  }
+  const COPIED = { backgroundPercent: 50, voicesPercent: 65, farEar: 0.3, farDelay: true, farDelayMs: 1, reverb: 0.4, reverbSeconds: 1.2, reverbBright: 4000, reverbDelayMs: 20, reverbFar: 0.5 };
+  const alike = (x, y) => Math.abs(x - y) < 1e-9;
+  const heardBy = (page) => page.evaluate(() => ({ told: __plain.told(), volume: __plain.voice.tune.volume, reverb: __plain.voice.tune.reverb, state: __plain.sound.state() }));
+  const mixed = await trial({ tune: COPIED, mix: COPIED, background: true }, 'mix');
+  await mixed.page.goto(server.http); await mixed.page.waitForFunction('window.__ready === true', null, { timeout: 30000 });
+  await mixed.page.click('.wwwad-sound-on');
+  let m = await heardBy(mixed.page);
+  check('a new visitor to a site with a mix of its own, sliders untouched: the site\'s sound at the site\'s 50%, voices at its 65%, and both sliders read 100%',
+    m.told && m.told.play === true && alike(m.told.level, 0.5) && alike(m.volume, 0.65) && m.state.background === 100 && m.state.voices === 100 && JSON.stringify(m.state.kept) === JSON.stringify({ tune: {}, on: true }), m);
+  check('the copied settings were given whole, and the voice code took its own numbers from them', m.reverb === 0.4, m.reverb);
+  check('what the menu would copy now is what the site was given', JSON.stringify(JSON.parse(m.state.settings)) === JSON.stringify(COPIED), m.state.settings);
+  await mixed.page.click('.wwwad-sound-more');
+  await control(mixed.page, 'background', 50); await control(mixed.page, 'voices', 150);
+  m = await heardBy(mixed.page);
+  check('the sliders are percentages of the site\'s mix: 50% and 150% of it', alike(m.told.level, 0.25) && alike(m.volume, 0.975) && m.state.kept.background === 50 && m.state.kept.voices === 150, m);
+  check('and what would be copied is what is heard, of full: 25% and 97.5%', JSON.parse(m.state.settings).backgroundPercent === 25 && JSON.parse(m.state.settings).voicesPercent === 97.5, m.state.settings);
+  await mixed.page.click('.wwwad-sound-menu [data-key="reset"]');
+  m = await heardBy(mixed.page);
+  check('"Reset the mix" goes back to the site\'s mix, not to full', alike(m.told.level, 0.5) && alike(m.volume, 0.65) && JSON.stringify(m.state.kept) === JSON.stringify({ tune: {}, on: true }), m);
+  await mixed.context.close();
+  // A site that wrote a volume into the voice code's `tune`, as the other numbers are written, and gave the controls no mix.
+  const tuned = await trial({ tune: { volume: 0.8 } }, 'tuned');
+  await tuned.page.goto(server.http); await tuned.page.waitForFunction('window.__ready === true', null, { timeout: 30000 });
+  m = await tuned.page.evaluate(() => ({ mix: __plain.sound.state().mix, volume: __plain.voice.tune.volume }));
+  check('a volume in the voice code\'s `tune`, with no mix: taken as the site\'s level for voices, where the slider used to replace it', m.mix.voices === 80 && alike(m.volume, 0.8), m);
+  await tuned.context.close();
+  // A mix that is not a percentage is refused in words: dropped quietly, an owner's mix would be lost without a sign.
+  const wrong = await trial({ mix: { voicesPercent: '65' } }), refusals = [];
+  wrong.page.on('pageerror', (err) => refusals.push(err.message));
+  await wrong.page.goto(server.http); await wrong.page.waitForTimeout(1500);
+  check('a mix that is not a percentage stops the page, and says which figure', refusals.some((r) => /wwwadSound: mix\.voicesPercent must be a number from 0 to 200/.test(r)), refusals);
+  await wrong.context.close();
+
   check('no errors or warnings on either page', errs.length === 0, errs);
   for (const browser of browsers) await browser.close();
   await server.stop();

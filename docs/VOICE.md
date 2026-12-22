@@ -144,8 +144,9 @@ sound = wwwadSound({ ...,
 - `background(play, level)` is called whenever either may have
   changed, so it must be cheap to call again with the same values.
   `play` says whether the sound should be heard at all. `level` is 1
-  for your own mix, and from 0 to 2 once the visitor has moved the
-  slider: multiply your own loudness by it.
+  for your sound as your code makes it, and is otherwise the owner's
+  mix (`mix`, below) times the visitor's slider, each from 0 to 2:
+  multiply your own loudness by it.
 - It is first called with `play` true at a press or a key, never
   before: a browser will not start sound until then. Make the
   `AudioContext` and whatever plays inside that first call, not as the
@@ -161,14 +162,61 @@ sound = wwwadSound({ ...,
   there. That is expected, and the visitor's own doing: do not make
   your sound quieter to leave room for it.
 
-**How loud to make it.** Voices and a site's own sound are two
-separate paths: each voice is played as loud as it arrives, less what
-distance takes off, and nothing of the site's (a limiter, a
+**How loud to make it: the mix.** Voices and a site's own sound are
+two separate paths: each voice is played as loud as it arrives, less
+what distance takes off, and nothing of the site's (a limiter, a
 compressor) ever sees it. So how the two sit together is set by ear,
-by the site's owner, as the loudness of the site's own sound at
-`level` 1, with someone talking to them from a few metres off. Amagasa
-Street's rain was turned down to about half after its first use by
-two people, who had found themselves raising their voices over it.
+by the site's owner, with someone talking to them from a few metres
+off:
+
+1. The owner moves the two sliders in the sound menu until the place
+   and the voice sit together as they want. In a loud place that is
+   mostly the site's sound coming down; in a quiet one it is voices
+   coming down, so that the place can stay quiet.
+2. They open "Advanced", press "Copy settings as JSON", and give the
+   builder what it copied. It looks like this:
+
+   ```
+   {"backgroundPercent":100,"voicesPercent":65,"farEar":0.3,"farDelay":true,"farDelayMs":1,"reverb":0.15,"reverbSeconds":3,"reverbBright":12000,"reverbDelayMs":25,"reverbFar":0.2}
+   ```
+
+3. The builder puts it into the site whole, and gives it to both
+   pieces of code. Each takes what is its own and does not look at
+   the rest:
+
+   ```
+   const SOUND_SETTINGS = { ...what was copied... };
+   voice = wwwadVoice({ ..., tune: SOUND_SETTINGS });
+   sound = wwwadSound({ ..., mix: SOUND_SETTINGS });
+   ```
+
+   `mix` takes the two percentages: how loud the site's own sound and
+   people's voices are, of full, for a visitor who has touched
+   nothing. `tune` takes the others ("How the place sounds", below).
+4. The owner then presses "Reset the mix" and "Reset advanced" in
+   their own browser, which still remembers the sliders as they left
+   them. Otherwise they hear their changes twice over: the site's new
+   mix, and their own sliders on top of it.
+
+After that both sliders read 100% at the owner's mix for everyone, a
+visitor's own setting is a percentage of it, and what "Copy settings
+as JSON" gives is always what is being heard, of full, so that the
+same four steps work again later. A figure in `mix` that is not a
+number from 0 to 200 stops the page with a message.
+
+Two things that look like other ways, and their standing:
+
+- A site with a sound of its own may instead make that sound quieter
+  or louder in its own code, and leave `backgroundPercent` at 100.
+  Amagasa Street's rain was turned down so, to about half, after its
+  first use by two people, who had found themselves raising their
+  voices over it.
+- `volume` in `tune` is the same thing as `voicesPercent` in `mix`,
+  as a share of 1, and is used if `mix` gives no figure for voices.
+  (Until 22 December 2026 the slider replaced it, so that a site had
+  no way at all to say how loud voices were, and one that wrote it
+  saw nothing happen.)
+
 **Do not turn the site's sound down by itself when a voice is heard**
 (`voice.hearing()` would allow it). A place keeps its own loudness: in
 a noisy one people come close together to talk, as they would there,
@@ -189,8 +237,9 @@ from the side its speaker is on.
 **How the place sounds.** `tune` gives the site's own values for the
 numbers the menu shows under "Advanced": how much the far ear hears of
 someone to one side, and the reverb (how much, how long, how dull, how
-soon, and how it carries with distance). Tune them by ear in the menu,
-press "Copy settings as JSON", and write what it gives into `tune`.
+soon, and how it carries with distance). They are set by ear in the
+menu and copied with the mix, in the same four steps as above: what
+"Copy settings as JSON" gives is given to `tune` whole.
 Amagasa Street's and Nerathis's are in their own sources.
 
 **Your own buttons beside them.** The three buttons are round
@@ -213,8 +262,12 @@ the button's text. The top of the file has the rest.
 **Looks.** The buttons take your own class (`buttonClass`) and are
 round, with pictures drawn by the code. Colours come from the
 variables the chat box uses (`--wwwad-panel`, `--wwwad-text`,
-`--wwwad-dim`, `--wwwad-edge`, `--wwwad-accent`). Where the box sits is
-yours to change: its defaults give way to any rule of your own.
+`--wwwad-dim`, `--wwwad-edge`, `--wwwad-accent`). To colour these
+controls differently from the chat box, set the variables on the two
+elements you gave (`buttons` and `box`), not on `body`. Where the box
+sits is yours to change: its defaults give way to any rule of your
+own. On a narrow screen it opens just under the row of buttons, which
+may be where you moved a title to.
 
 **It needs** a browser with Web Audio and WebCodecs. Where sending or
 playing cannot be done, the visitor is told in a notice.

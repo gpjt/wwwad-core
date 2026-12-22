@@ -17,6 +17,14 @@
 //   A site that makes no sound leaves `background` out. Its loudspeaker is
 //   voices alone, and is shown only to someone who can hear them.
 //
+//   The site's mix is its owner's, set by ear: how loud the site's own sound
+//   and people's voices are for a visitor who has touched nothing. The owner
+//   moves the sliders until it is right, copies the settings, and the site
+//   gives them here as `mix`. Both sliders then read 100% at that mix, and
+//   the button that puts them back goes back to it. (Until 22 December 2026 a
+//   site had no way to say how loud voices were: the Interstice, a quiet
+//   place, had to be made louder to meet them.)
+//
 //   The microphone is a switch, off on every arrival, always. It is there
 //   only for a denizen where the place has voice. Turning it on turns the
 //   sound on too if it was off, and says so: someone speaking who cannot hear
@@ -40,6 +48,9 @@
 //     background: (play, level) => {},      // optional: play the site's own sound or stop it; level is 1 for the site's mix, 0
 //                                           // to 2. Left out by a site that makes no sound
 //     backgroundLabel: 'Rain',              // what the site's own sound is called beside its slider
+//     mix: { backgroundPercent: 100, voicesPercent: 65 },      // optional: the owner's mix, as "Copy settings as JSON" gives
+//                                           // it. That JSON can be given whole: only these two are looked at. `level`, above,
+//                                           // is then this share of full times the visitor's slider, and so are voices
 //     wake: () => {},                       // optional: called at a press or a key while the sound is on, in case the browser
 //                                           // held the site's sound back until one
 //     closeOthers: () => {},                // optional: close the site's other menus, as this one opens
@@ -131,6 +142,19 @@ function wwwadSound(o) {
   const remember = (key, value, usual) => { if (value === usual) delete kept[key]; else kept[key] = value; keep(); };
   const percent = (v) => typeof v === 'number' && isFinite(v) && v >= 0 && v <= MOST;
 
+  // --- the site's own mix -----------------------------------------------------------------------------------------------
+  // What the owner set by ear, as "Copy settings as JSON" gave it: the two percentages, of full. The visitor's sliders are
+  // percentages of these. A figure that is not a percentage stops the page with words, since otherwise the owner's mix
+  // would be dropped without a sign. A site that gives no figure for voices here, and gave the voice code a `volume` in
+  // its `tune`, meant the same thing by it: that is taken as the site's level (it used to be replaced by the slider).
+  function mixed(key, otherwise) {
+    const v = o.mix && typeof o.mix === 'object' ? o.mix[key] : undefined;
+    if (v === undefined) return otherwise;
+    if (!percent(v)) throw new Error('wwwadSound: mix.' + key + ' must be a number from 0 to ' + MOST + ', as "Copy settings as JSON" gives it');
+    return v;
+  }
+  const MIX = { background: mixed('backgroundPercent', 100), voices: mixed('voicesPercent', voice ? Math.min(MOST, Math.round(voice.tune.volume * 100)) : 100) };
+
   let on = kept.on === true;                               // the loudspeaker. Off for someone who has never been here: a link should not make a noise
   let background = percent(kept.background) ? kept.background : 100, voices = percent(kept.voices) ? kept.voices : 100;
   for (const def of ADVANCED) if (def.key in kept.tune && !voice.setTune(def.key, kept.tune[def.key])) delete kept.tune[def.key];
@@ -140,8 +164,9 @@ function wwwadSound(o) {
   // --- making the sound follow the settings ---------------------------------------------------------------------------
   function apply() {
     const play = on && started;
-    if (ownSound) o.background(play, background / 100);
-    if (voice) { voice.setTune('volume', voices / 100); voice.listen(play && voice.available && voices > 0); }
+    // Each is the site's mix times the visitor's slider (two percentages, so divided by a hundred twice).
+    if (ownSound) o.background(play, MIX.background * background / 10000);
+    if (voice) { voice.setTune('volume', MIX.voices * voices / 10000); voice.listen(play && voice.available && voices > 0 && MIX.voices > 0); }
     show();
   }
   // The first press or key anywhere starts the sound, if it is on from last time. Later ones nudge it, in case the browser
@@ -226,9 +251,12 @@ function wwwadSound(o) {
     row.dataset.key = def.key;
   }
   button(advanced, 'Reset advanced', () => { for (const def of ADVANCED) setAdvanced(def, def.value); }).dataset.key = 'resetAdvanced';
-  // Every setting as it is now, changed or not, for whoever is tuning a site to write into its code: the two percentages
-  // are of the site's mix as it stands, and the rest are the voice code's numbers by the names it takes them by.
-  const settings = () => { const all = ownSound ? { backgroundPercent: background, voicesPercent: voices } : { voicesPercent: voices }; if (voice) for (const def of ADVANCED) all[def.key] = voice.tune[def.key]; return JSON.stringify(all); };
+  // Every setting as it is now, changed or not, for whoever is tuning a site to write into its code. The two percentages
+  // are what is heard now, of full: the site's mix and this visitor's sliders together. So, given back to the site as its
+  // `mix`, they are what a visitor who has touched nothing will hear. The rest are the voice code's numbers by the names it
+  // takes them by, for its `tune`. (No more than double is given: a mix cannot be more.)
+  const heardAt = (mix, slider) => Math.min(MOST, Math.round(mix * slider) / 100);
+  const settings = () => { const all = ownSound ? { backgroundPercent: heardAt(MIX.background, background), voicesPercent: heardAt(MIX.voices, voices) } : { voicesPercent: heardAt(MIX.voices, voices) }; if (voice) for (const def of ADVANCED) all[def.key] = voice.tune[def.key]; return JSON.stringify(all); };
   button(advanced, 'Copy settings as JSON', () => {
     const failed = () => { json.focus(); json.select(); note('Could not copy. The settings are selected in the menu: copy them from there.'); };
     try { navigator.clipboard.writeText(json.value).then(() => note('Settings copied.'), failed); } catch (err) { failed(); }
@@ -273,6 +301,6 @@ function wwwadSound(o) {
 
   return {
     get on() { return on; }, setOn, microphone, voiceChanged, note, closeMenu,
-    state: () => ({ on, started, background, voices, kept: JSON.parse(JSON.stringify(kept)), menu: !el.menu.hidden, note: el.note.hidden ? '' : el.note.textContent, settings: settings() }),
+    state: () => ({ on, started, background, voices, mix: { background: MIX.background, voices: MIX.voices }, kept: JSON.parse(JSON.stringify(kept)), menu: !el.menu.hidden, note: el.note.hidden ? '' : el.note.textContent, settings: settings() }),
   };
 }

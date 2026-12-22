@@ -125,15 +125,19 @@ net.bind();
 // With no server there is no voice, and then the sound controls show nothing: the Plain makes no sound of its own. A site
 // that does passes `background` to wwwadSound. The visitor's right-hand side is worked out from the way they face (yaw 0
 // looks along −Z, so their right is +X); a site with a 3D camera takes the camera's.
-let sound = null;
+// A test may set `window.__plainTrial` before the page starts (voice.test.cjs): `tune` and `mix`, as a site would give them, and
+// `background: true` for a stand-in for a site's own sound, which makes none and only remembers what it was last told.
+const trial = window.__plainTrial || {};
+let sound = null, told = null;
 const voice = net.client ? wwwadVoice({
   client: net.client,
   me: () => [me.x, me.y, me.z],
   where: (id) => { const v = net.visitors.get(id); return v ? [v.x, v.y, v.z] : null; },
   right: () => [Math.cos(me.yaw), 0, -Math.sin(me.yaw)],
+  tune: trial.tune,
   changed: (what) => { if (sound) sound.voiceChanged(what); }, notice: (text) => { if (sound) sound.note(text); },
 }) : null;
-sound = wwwadSound({ buttons: $('sound'), box: $('soundBox'), voice, wake: () => { if (voice) voice.wake(); }, refocus: () => canvas.focus({ preventScroll: true }) });
+sound = wwwadSound({ buttons: $('sound'), box: $('soundBox'), voice, mix: trial.mix, background: trial.background ? (play, level) => { told = { play, level }; } : undefined, wake: () => { if (voice) voice.wake(); }, refocus: () => canvas.focus({ preventScroll: true }) });
 
 const arrival = wwwadArrival();                            // what the link that brought them says: where to appear, and who they were at the last site
 net.arrive(arrival);
@@ -152,5 +156,5 @@ function frame(t) {
 requestAnimationFrame(frame);
 
 // For the tests, and for poking at from the console.
-window.__plain = { me, net, ways, keys, goTo, PLACES, PORTAL, voice, sound, picture: () => [picture, compass.naturalWidth, compass.src], others: () => others.map((v) => ({ id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw })) };
+window.__plain = { me, net, ways, keys, goTo, PLACES, PORTAL, voice, sound, told: () => told, picture: () => [picture, compass.naturalWidth, compass.src], others: () => others.map((v) => ({ id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw })) };
 window.__ready = true;

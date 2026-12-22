@@ -29,7 +29,10 @@
 //                                           // voice comes from the side its speaker is on; without it, from the middle
 //     fullWithin: 1.5,                      // optional: metres. Nearer than this a voice is at full volume
 //     tune: { reverb: 0.15, ... },          // optional: this site's own values for the numbers below (TUNE), by key. This is
-//                                           // where a site says how much its place echoes
+//                                           // where a site says how much its place echoes. What "Copy settings as JSON" in the
+//                                           // sound menu gives can be given here whole: a key that is not one of TUNE's is not
+//                                           // looked at. (How loud voices are is not said here but to the sound controls, as
+//                                           // their `mix`, which takes that same JSON.)
 //     changed: (what) => {},                // optional: told when `available`, `listening` or `sending` has changed; what is
 //                                           // 'dropped' when the microphone was let go because the visitor stopped being a denizen
 //     notice: (text) => {},                 // optional: something the visitor should be told (a browser that cannot do it)
@@ -68,7 +71,9 @@ function wwwadVoice(o) {
   // they changed. The far ear's numbers are Giles's, by ear on headphones (20 December 2026), "a starting point"; the
   // reverb's here are guesses, for a site that gives none of its own.
   const TUNE = [
-    { key: 'volume', label: 'Voice volume', min: 0, max: 2, step: 0.05, value: 1 },                       // every voice, times this
+    // Every voice, times this. With the sound controls (wwwad-sound.js) it is the site's own level for voices, which a site
+    // gives to them as `mix`, times the visitor's slider: each goes to double, so this goes to four.
+    { key: 'volume', label: 'Voice volume', min: 0, max: 4, step: 0.05, value: 1 },
     { key: 'farEar', label: 'Far ear volume', min: 0, max: 1, step: 0.05, value: 0.3 },                   // the far ear's share of someone square to one side: 1 is no stereo, 0 is all in one ear
     { key: 'farDelay', label: 'Far ear delay', value: true },                                             // the far ear also hears them a moment later, as ears do
     { key: 'farDelayMs', label: 'Far ear delay, ms', min: 0.1, max: 1.5, step: 0.1, value: 1 },           // how much later, for someone square to one side
