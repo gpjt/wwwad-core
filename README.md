@@ -23,6 +23,9 @@ This repository holds what a site needs whatever it looks like:
 - `client/wwwad-links.js` portal links: building one, reading the one
   that brought a visitor, and what a site does when a visitor nears a
   portal or goes into it.
+- `client/wwwad-icons.js` pictures for the round buttons at the top of
+  a site: a pin, full screen, and the three the sound controls use. It
+  draws a button and does nothing else.
 - `client/wwwad-voice.js` and `client/wwwad-sound.js` voice chat on a
   page: the microphone and playing the people nearby, each quieter with
   distance and from the side they are on; and the loudspeaker, the

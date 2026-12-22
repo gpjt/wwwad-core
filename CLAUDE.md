@@ -125,12 +125,13 @@ repository is for and how it is to grow.
   `net.voice`), asks for a voice connection (`askForVoice()`) and
   hands over the address made whole (the `voice` event), and stops
   there: it opens nothing and knows nothing of sound.
-  Not here: any page code (the microphone, the encoder, playing),
-  which is being worked out in Amagasa Street first
-  (`src/62-voice.js` there) and is to come here only when it has been
-  lived with in two sites. Amagasa Street was deployed with it on
-  19 December 2026, behind nginx with nothing added for `/voice`, and
-  two people spoke through it. Not tried: PythonAnywhere.
+  The pictures on the buttons are `client/wwwad-icons.js` (22
+  December 2026), which the sound controls need before them in a
+  build and which a site's own buttons can use with or without
+  voice: it draws and does nothing else. A site gets none of the
+  three files unless its build lists them. Amagasa Street has been
+  deployed with voice since 19 December 2026, behind nginx with
+  nothing added for `/voice`. Not tried: PythonAnywhere.
 - `test/server.cjs`: starts a server for a test, with sign-in set up
   against the stand-in. Sites' own tests use it too. `test/place.json` is
   the tests' example place (it is Amagasa Street's).

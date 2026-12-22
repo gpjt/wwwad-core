@@ -50,10 +50,12 @@
 //   sound.on, sound.setOn(on), sound.microphone(on)
 //   sound.state()                           // for a test
 //
-// Looks. The buttons are round, 40 px, each a picture drawn here (class
-// "wwwad-icon", with "wwwad-sound-on", "wwwad-sound-more" and "wwwad-mic");
-// a picture's parts for "on" and "off" follow aria-pressed, and the
-// microphone has the class "live" while the visitor's voice is going out.
+// Looks. The buttons are round, 40 px, each a picture from wwwad-icons.js,
+// which this file needs before it in a build (class "wwwad-icon", with
+// "wwwad-sound-on", "wwwad-sound-more" and "wwwad-mic"); a picture's parts
+// for "on" and "off" follow aria-pressed, and the microphone has the class
+// "live" while the visitor's voice is going out. A site's own buttons
+// beside them can have pictures to match: wwwadIcon, in that file.
 // The box gets the class "wwwad-sound-box" and holds "wwwad-sound-note" and
 // "wwwad-sound-menu". Where things sit and what colour they are is written
 // with :where(), so any rule of your own wins; the box is put under the top
@@ -64,14 +66,7 @@
 
 const WWWAD_SOUND_CSS = `
 :where(.wwwad-sound) { display: contents; }
-:where(.wwwad-icon, .wwwad-sound-box button) { color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; background: var(--wwwad-panel, rgba(20, 20, 24, 0.72)); border: 1px solid var(--wwwad-edge, rgba(244, 244, 244, 0.25)); border-radius: 999px; }
-button.wwwad-icon { width: 40px; height: 40px; padding: 0; display: inline-grid; place-items: center; }
-button.wwwad-icon[hidden] { display: none; }
-.wwwad-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-.wwwad-icon .wwwad-on, .wwwad-icon[aria-pressed="true"] .wwwad-off { display: none; }
-.wwwad-icon[aria-pressed="true"] .wwwad-on { display: inline; }
-button.wwwad-icon:disabled { cursor: default; }
-.wwwad-icon:disabled svg { opacity: 0.35; }
+:where(.wwwad-sound-box button) { color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; background: var(--wwwad-panel, rgba(20, 20, 24, 0.72)); border: 1px solid var(--wwwad-edge, rgba(244, 244, 244, 0.25)); border-radius: 999px; }
 .wwwad-pair { display: inline-flex; }
 .wwwad-pair button.wwwad-icon:first-child { border-radius: 999px 0 0 999px; border-right: 0; width: 42px; }
 .wwwad-pair button.wwwad-icon:last-child { border-radius: 0 999px 999px 0; width: 36px; }
@@ -105,19 +100,11 @@ function wwwadSound(o) {
   if (!document.getElementById('wwwad-sound-css')) { const style = make('style'); style.id = 'wwwad-sound-css'; style.textContent = WWWAD_SOUND_CSS; document.head.append(style); }
 
   // --- the buttons, the notice and the menu: made here, in the two elements the site gave --------------------------
-  // A picture is a few strokes on a 24 by 24 square. Each part is [tag, its attributes, and "wwwad-on" or "wwwad-off" where
-  // it is shown only for one state of its button]. Nothing here comes from anyone but this file.
-  const SVG = 'http://www.w3.org/2000/svg', SLASH = ['path', { d: 'M4 3.5l16 17' }, 'wwwad-off'];
-  function picture(parts) {
-    const svg = document.createElementNS(SVG, 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
-    for (const [tag, attributes, when] of parts) { const part = document.createElementNS(SVG, tag); for (const name in attributes) part.setAttribute(name, attributes[name]); if (when) part.setAttribute('class', when); svg.append(part); }
-    return svg;
-  }
-  const icon = (name, parts) => { const b = make('button', 'wwwad-icon ' + name + (o.buttonClass ? ' ' + o.buttonClass : '')); b.append(picture(parts)); return b; };
+  // Their pictures and their round look are wwwad-icons.js's, which a site's own buttons can use too.
+  if (typeof wwwadIcon !== 'function') throw new Error('wwwadSound needs wwwad-icons.js: put it before wwwad-sound.js in your build');
+  const icon = (name, picture) => wwwadIcon(make('button', name + (o.buttonClass ? ' ' + o.buttonClass : '')), picture);
   const el = {
-    soundBtn: icon('wwwad-sound-on', [['path', { d: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z' }], ['path', { d: 'M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.6 7.6 0 0 1 0 11' }, 'wwwad-on'], SLASH]),
-    moreBtn: icon('wwwad-sound-more', [['path', { d: 'M7 10l5 5 5-5' }]]),
-    micBtn: icon('wwwad-mic', [['rect', { x: 9, y: 2.8, width: 6, height: 11.2, rx: 3 }], ['path', { d: 'M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7' }], SLASH]),
+    soundBtn: icon('wwwad-sound-on', 'sound'), moreBtn: icon('wwwad-sound-more', 'more'), micBtn: icon('wwwad-mic', 'microphone'),
     note: make('div', 'wwwad-sound-note'), menu: make('div', 'wwwad-sound-menu'),
   };
   el.menu.id = 'wwwad-sound-menu'; el.menu.hidden = true; el.note.hidden = true; el.note.setAttribute('role', 'status'); el.note.setAttribute('aria-live', 'polite');

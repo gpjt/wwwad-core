@@ -50,6 +50,27 @@ async function alone(browser, file) {
   await page.focus('#view'); await page.keyboard.down('ArrowLeft'); await sleep(500); await page.keyboard.up('ArrowLeft');
   check('and the visitor can still move', await page.evaluate(() => window.__plain.me.x < 11.5), await page.evaluate(() => window.__plain.me));
   check('nothing says where they are, since nobody asked', await page.evaluate(() => !document.querySelector('.wwwad-where')));
+  check('with no server there is no voice, and the Plain makes no sound: no loudspeaker, arrow or microphone is shown', await page.evaluate(() => ['.wwwad-sound-on', '.wwwad-sound-more', '.wwwad-mic'].every((q) => { const b = document.querySelector(q); return !!b && b.getClientRects().length === 0; })));
+
+  // Pictures for a site's own buttons (wwwad-icons.js): a button of words, and one that has a name already.
+  const icons = await page.evaluate(() => {
+    const words = document.createElement('button'), named = document.createElement('button');
+    words.textContent = 'Full screen'; named.textContent = 'Places'; named.setAttribute('aria-label', 'Jump to a place'); named.title = 'Where to?';
+    document.body.append(words, named);
+    const back = wwwadIcon(words, 'fullscreen'); wwwadIcon(named, 'places');
+    const showing = (b) => ['wwwad-off', 'wwwad-on'].map((c) => getComputedStyle(b.querySelector('.' + c)).display !== 'none').join();
+    const unpressed = showing(words); words.setAttribute('aria-pressed', 'true'); const pressed = showing(words);
+    let refused = ''; try { wwwadIcon(document.createElement('button'), 'toaster'); } catch (err) { refused = err.message; }
+    const box = words.getBoundingClientRect();
+    const got = { same: back === words, words: [words.getAttribute('aria-label'), words.title, words.textContent, words.querySelectorAll('svg').length, Math.round(box.width), Math.round(box.height)],
+      named: [named.getAttribute('aria-label'), named.title, named.textContent, named.querySelectorAll('svg circle').length], unpressed, pressed, refused, styles: document.querySelectorAll('#wwwad-icons-css').length };
+    words.remove(); named.remove(); return got;
+  });
+  check('a button of words becomes a round picture, and its words become its name for a screen reader and on hover', icons.same && JSON.stringify(icons.words) === JSON.stringify(['Full screen', 'Full screen', '', 1, 40, 40]), icons);
+  check('a button that has a name keeps it', JSON.stringify(icons.named) === JSON.stringify(['Jump to a place', 'Where to?', '', 1]), icons);
+  check('the picture follows aria-pressed', icons.unpressed === 'true,false' && icons.pressed === 'false,true', icons);
+  check('a picture that does not exist is refused, with the ones that do', /toaster/.test(icons.refused) && /places, fullscreen, sound, more, microphone/.test(icons.refused), icons.refused);
+  check('the styles are put in the page once', icons.styles === 1, icons.styles);
 
   // The readout of where the visitor stands, asked for in the page's address: it needs no server and no sign-in.
   const visit = async (hash) => { await page.goto('about:blank'); await page.goto(FAKE + hash); await ready(page); };      // by way of an empty page, or a change of # alone would not load the page afresh

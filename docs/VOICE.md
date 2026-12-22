@@ -78,11 +78,13 @@ set up from it should need nothing new; **this has not been tried**.
 
 Turning voice on in the place file does nothing a visitor can see or
 hear unless the page has code for it. Core's is two files, each with
-its options written at its top. `test/page/plain.js` is the shortest
-page that uses them.
+its options written at its top, and a third that draws the buttons.
+`test/page/plain.js` is the shortest page that uses them. A site that
+does not list them in its build has none of this in its page.
 
-1. **Put both in your build**, after the other client files:
-   `client/wwwad-voice.js` and `client/wwwad-sound.js`.
+1. **Put three files in your build**, after the other client files
+   and in this order: `client/wwwad-icons.js` (the pictures on the
+   buttons), `client/wwwad-voice.js` and `client/wwwad-sound.js`.
 2. **Give the page two empty elements**: one in your row of buttons,
    for the loudspeaker, its arrow and the microphone, and one for the
    notice and the menu that open under them.
@@ -142,6 +144,23 @@ someone to one side, and the reverb (how much, how long, how dull, how
 soon, and how it carries with distance). Tune them by ear in the menu,
 press "Copy settings as JSON", and write what it gives into `tune`.
 Amagasa Street's and Nerathis's are in their own sources.
+
+**Your own buttons beside them.** The three buttons are round
+pictures. If the buttons already in that row say "Places" and "Full
+screen" in words, they will look odd beside them. `wwwad-icons.js` has
+a pin and a full-screen picture for them, and needs nothing else of
+voice: a site with no voice can use it too.
+
+```
+wwwadIcon(document.getElementById('placesBtn'), 'places');
+wwwadIcon(document.getElementById('fsBtn'), 'fullscreen');
+```
+
+Call it before the code that works the buttons. The button's words
+become its name for a screen reader and on hover, and the picture
+takes their place; what a press does is unchanged. If your own code
+later changes what such a button says, have it set `aria-label`, not
+the button's text. The top of the file has the rest.
 
 **Looks.** The buttons take your own class (`buttonClass`) and are
 round, with pictures drawn by the code. Colours come from the
