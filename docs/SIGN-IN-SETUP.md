@@ -33,8 +33,16 @@ real Google:
   redirect address; people other than the client's owner signing in
   and joining in; signing in from a desktop and from an Android phone.
 
-Not known to have been tried: a client for each site; a deployed site
-whose app is left in "Testing"; signing in on an iPhone. **Nobody but
+- **An app left in "Testing"** (22 December 2026): an account that was
+  not among the project's test users, and had no part in the Google
+  Cloud project, signed in at Google and came back to the site
+  refused by the site's own list.
+  So Google's list of test users keeps nobody out of an app that asks
+  only for what this one asks; "Who can sign in at Google", below, has
+  what Google says about it.
+
+Not known to have been tried: a client for each site; an app that has
+been published ("In production"). **Nobody but
 the people who wrote this guide has yet followed it from the start.**
 
 What it rests on: the rules for clients and redirect addresses were
@@ -42,8 +50,10 @@ checked on 9 December 2026 against Google's help page "Manage OAuth
 Clients" (https://support.google.com/cloud/answer/15549257). The names
 of the console's pages and buttons, and what the consent screen shows
 for an app that has not been verified, are from memory: expect small
-differences. The server's side was read in `server/wwwad_server/auth.py`
-and `app.py`.
+differences. What "Testing" and "In production" mean was checked on 22
+December 2026 against Google's help page "Manage App Audience"
+(https://support.google.com/cloud/answer/15549945). The server's side
+was read in `server/wwwad_server/auth.py` and `app.py`.
 
 The examples use `example.org` for a deployed site and port 8765 for
 development. `<yours>` is a name of your choosing. **Use your own
@@ -55,14 +65,29 @@ of the site's `package.json`, and the one `npm run serve` prints.
 | | Development | Deployed sites |
 |---|---|---|
 | Google Cloud project | `<yours>-dev` | `<yours>` |
-| Who can sign in at Google | only the test users you list | anyone with a Google account |
+| Who can sign in at Google | anyone with a Google account (see below) | the same |
 | OAuth client | one, for `localhost` | one, for all your sites, or one each |
 | Keys | a client ID and a client secret | another client ID and secret |
 | Ours, not Google's | a session secret, a list of allowed emails | the same, for each site |
 
-Two projects, because "who can sign in at Google" is a setting of the
-project, not of the client, and Google's own advice is a separate project
-for production. The sign-in code is the same in both; only the keys differ.
+Two projects, because Google's own advice is a separate project for
+production, and because the name people see on Google's screen is the
+project's. The sign-in code is the same in both; only the keys differ.
+
+## Who can sign in at Google
+
+**The site's list of allowed emails is the only gate.** A new project
+is in "Testing", with a list of "test users", and it is natural to
+think that list keeps everyone else out. For this sign-in it does not.
+Google's page says that an app asking only for a name, an email
+address and a profile (the three scopes below) is an exception: its
+users "do not need to be in the trusted user list", see no warning,
+and are not signed out after seven days. That was seen to be so on 22
+December 2026. An app that asked for anything more would be held to
+its test users.
+
+So there are not two lists to keep, and a friend needs only to be in
+the site's own file.
 
 ## The redirect address
 
@@ -99,10 +124,11 @@ in: signing in at one does not sign anyone in at another.
    `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile`.
    None of them is "sensitive", so Google asks for no review.
 
-4. **List yourself as a test user.** On the "Audience" page the publishing
-   status should say "Testing". Under "Test users", add the Google account
-   you will sign in with, and any others you want to try (up to 100). In
-   "Testing", nobody else can sign in.
+4. **Leave it in "Testing".** On the "Audience" page the publishing
+   status should say "Testing". You may add yourself under "Test
+   users", and it does no harm, but with only these three scopes
+   Google does not hold sign-in to that list ("Who can sign in at
+   Google", above).
 
 5. **Make the client.** On the "Clients" page, press "Create client":
    - Application type: **Web application**.
@@ -151,21 +177,24 @@ Do this when the site has its address. The examples assume
 
 3. **Scopes**: the same three.
 
-4. **Open it to everyone.** On the "Audience" page, press "Publish app" so
-   that the status is "In production". Then anyone with a Google account
-   can get as far as the site's server, and the site's list of allowed
-   emails decides who becomes a denizen. With only these three scopes Google should not
-   ask for a review. Two things to know:
-   - Until the app's branding is verified, Google may show its screen
-     without the app's name or logo, and limits an unverified app to 100
-     users in all. Neither matters for a dozen friends.
-   - Verifying the branding is optional and can wait. It needs proof that
-     you own the domain (through Google Search Console), a home page
-     and a privacy policy page on that domain.
-
-   If you would rather not publish yet, leaving it in "Testing" and
-   listing each friend as a test user also works. It means keeping two
-   lists, Google's and the site's.
+4. **Publishing is optional, and nothing here needs it.** Left in
+   "Testing", anyone with a Google account can already get as far as
+   the site's server, and the site's list of allowed emails decides
+   who becomes a denizen ("Who can sign in at Google", above). The
+   "Publish app" button on the "Audience" page makes the status "In
+   production". Nobody has tried that for this guide. What Google's
+   pages say of it, for an app with only these three scopes:
+   - No review is required, unless you want the app's name and logo
+     shown. Until its branding is verified, Google shows the site's
+     domain in their place.
+   - Verifying the branding needs proof that you own the domain
+     (through Google Search Console), a public home page that is more
+     than a sign-in page, and a privacy policy page on that domain.
+   - Google limits some unverified apps to 100 users in all, for the
+     life of the project. Its pages say this of apps that ask for
+     more than these scopes, and do not say either way for one that
+     does not.
+   - They do not say whether an app can be put back to "Testing".
 
 5. **Make the client**: type Web application, name `<yours> sites`, no
    JavaScript origins, and one redirect URI for each site:
@@ -270,7 +299,7 @@ In development, in the site's folder:
 3. Open the address it prints, such as http://127.0.0.1:8765/. You are a
    watcher, and the page offers "Sign in with Google". (If the server
    is on another machine, see below.)
-4. Press it and sign in with a test-user account that is in the file.
+4. Press it and sign in with an account that is in the file.
    You should come back to the site where you were, with the panel
    asking for a name (your first name offered) and a colour. Press
    "Join in".
@@ -324,8 +353,11 @@ npm run serve -- --host 0.0.0.0
   character: `http` or `https`, `localhost` or `127.0.0.1`, the port, the
   path, a trailing slash. Then wait a few minutes after any change.
 - **"Access blocked: this app has not completed the Google verification
-  process"** or **"Error 403: access_denied"**: the project is in
-  "Testing" and the account signing in is not in its list of test users.
+  process"** or **"Error 403: access_denied"**: by Google's account,
+  this is what someone who is not a test user gets from an app in
+  "Testing" that asks for more than the three scopes above. Check the
+  "Data access" page for a scope that should not be there. (Not seen
+  while writing this guide.)
 - **Signed in at Google, but still a watcher**: the address is not in the
   allowed file as Google reports it. The server's log will say which
   address it was given.
