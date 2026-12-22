@@ -1,0 +1,129 @@
+// Voice chat in a site, end to end: wwwad-core's real server, and two real pages of the site in two browsers. One has a
+// "microphone" (a sound file that the browser plays in place of one) and speaks; the other listens. It shows that the site
+// has joined the shared code up: the buttons are there for a denizen, a voice gets from one page to the other and is played,
+// and it comes from the side its speaker is on. It cannot show how any of it sounds: only a person can, on a real device.
+// How the controls behave in every case is tested once, in wwwad-core (test/voice.test.cjs), not here.
+//   node node_modules/wwwad-core/test/tools/voice.cjs       (from a site's folder, after building it)
+//
+// The site says where the two stand, as `voice` in its test/site.cjs. Each entry is a shot for the page's own __dbg.view,
+// so it is written as the site writes its other shots:
+//   speaker    where the one who speaks stands
+//   listener   where the one who listens stands: a few metres off and well within the radius in place.json
+//   onRight    the listener at that same spot, turned so that the speaker is square on their right
+//   onLeft     and turned the other way, so that the speaker is square on their left
+//   phoneDensity   optional: the phone's pixel density (1 for a heavy scene)
+//   cfg        optional: test settings that thin the scene out for this test
+// For a site that uses wwwad-walk, with the speaker due north of the listener (further along -Z):
+//   voice: { speaker: { walk: [0, 2] }, listener: { walk: [0, 7] }, onRight: { walk: [0, 7], yaw: 90 }, onLeft: { walk: [0, 7], yaw: 270 } },
+// (heading 0 looks north and 90 west: someone facing west has the north on their right.)
+//
+// The page must have, under test: __dbg.view (as for shot.cjs), __dbg.voice (what wwwadVoice returned) and __dbg.sound (what
+// wwwadSound returned). docs/TESTING.md, "What a page must provide".
+const path = require('path');
+const { startServer, asUser } = require('../server.cjs');
+const { site, launch, fakeMicrophone, serveLibrary, watch, checker, GL } = require('./browser.cjs');
+
+const SITE = site(), AT = SITE.voice;
+if (!AT || !AT.speaker || !AT.listener || !AT.onRight || !AT.onLeft) { console.error('test/site.cjs needs a "voice" entry with speaker, listener, onRight and onLeft: the top of ' + __filename + ' says what they are'); process.exit(1); }
+const { check, fails } = checker();
+
+(async () => {
+  const server = await startServer({ place: SITE.place, page: SITE.page });
+  const browsers = [], errs = [], MEDIA = GL.concat(fakeMicrophone());
+  // One browser each, as two people would have.
+  async function visitor(label, email, shot, contextOptions) {
+    const browser = await launch(MEDIA); browsers.push(browser);
+    const context = await browser.newContext(contextOptions), page = await context.newPage();
+    await asUser(context, email);                           // who this browser will be when it is sent to sign in
+    watch(page, errs, label + ' ');
+    await serveLibrary(page);
+    await page.addInitScript(([flag, cfg]) => { window[flag] = cfg; }, [SITE.flag, Object.assign({ manual: false }, AT.cfg)]);
+    await page.goto(server.http);
+    await page.waitForFunction('window.__ready === true', null, { timeout: 120000 });
+    await page.waitForFunction('document.body.dataset.net === "watch"', null, { timeout: 60000 });
+    await page.evaluate((shot) => { __dbg.view(shot); }, shot);       // a watcher may be put anywhere; they are still there after signing in
+    return page;
+  }
+  const until = (page, js, ms = 20000) => page.waitForFunction(js, null, { timeout: ms }).then(() => true, () => false);
+  const stats = (page) => page.evaluate(() => __dbg.voice.stats());
+  // The controls as a visitor finds them.
+  const ui = (page) => page.evaluate(() => {
+    const shown = (el) => !!el && el.getClientRects().length > 0, by = (name) => document.querySelector('.wwwad-' + name);
+    return { speaker: shown(by('sound-on')), mic: shown(by('mic')), micOn: !!by('mic') && by('mic').getAttribute('aria-pressed') === 'true', sound: !!by('sound-on') && by('sound-on').getAttribute('aria-pressed') === 'true',
+      menu: shown(by('sound-menu')), rows: [...document.querySelectorAll('.wwwad-sound-menu [data-key]')].filter(shown).map((el) => el.dataset.key), note: shown(by('sound-note')) ? by('sound-note').textContent : '' };
+  });
+  // Sign in (to the stand-in for Google and back, which loads the page again) and join in under a name.
+  async function join(page, name) {
+    await page.evaluate(() => { window.__before = true; });
+    const back = page.waitForResponse((r) => r.url().includes('/auth/google/callback'), { timeout: 30000 });
+    await page.click('#chat .wwwad-join'); await back;
+    for (let tries = 0; ; tries++) {
+      try { await page.waitForFunction('window.__ready === true && !window.__before', null, { timeout: 120000 }); break; }
+      catch (err) { if (tries > 5 || !/context|navigat/i.test(err.message)) throw err; }
+    }
+    await page.waitForFunction('!document.getElementById("who").hidden', null, { timeout: 30000 });
+    await page.fill('#name', name); await page.press('#name', 'Enter');
+    return until(page, 'document.body.dataset.net === "on"');
+  }
+  // How many messages of sound a page is sent in a while.
+  async function arriving(page, ms) { const before = (await stats(page)).received; await page.waitForTimeout(ms); return (await stats(page)).received - before; }
+  // What goes to each ear, read while something is playing.
+  async function earsOf(page) { let ears = [0, 0]; for (let i = 0; i < 80 && Math.max(...ears) < 0.03; i++) { ears = (await stats(page)).ears || [0, 0]; if (Math.max(...ears) < 0.03) await page.waitForTimeout(100); } return ears; }
+
+  const ada = await visitor('ada', 'ada@example.com', AT.speaker, { viewport: { width: 1024, height: 576 } });
+  const ben = await visitor('ben', 'ben@example.com', AT.listener, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: AT.phoneDensity || 1 });
+
+  console.log('--- before joining in');
+  check('the page has the hooks this test needs: __dbg.voice and __dbg.sound', await ada.evaluate(() => !!__dbg.voice && typeof __dbg.voice.stats === 'function' && !!__dbg.sound && typeof __dbg.sound.state === 'function'));
+  let a = await ui(ada), b = await ui(ben);
+  check('a watcher has no microphone', !a.mic && !b.mic, [a, b]);
+  check('and no microphone is open', !(await stats(ada)).microphone && !(await stats(ben)).microphone);
+
+  console.log('--- joining in');
+  check('both join in', (await join(ada, 'Ada')) && (await join(ben, 'Ben')));
+  check('voice is on in this place: the server told both pages so (place.json has a "voice" entry)', (await until(ada, '__dbg.voice.stats().available')) && (await until(ben, '__dbg.voice.stats().available')), await stats(ada));
+  a = await ui(ada); b = await ui(ben);
+  check('a denizen has a loudspeaker and a microphone, and the microphone is off', a.speaker && b.speaker && a.mic && b.mic && !a.micOn && !b.micOn, [a, b]);
+  check('nothing is going out, and no microphone is open, before anyone presses anything', !(await stats(ada)).sending && !(await stats(ada)).microphone && !(await stats(ben)).sending && !(await stats(ben)).microphone);
+
+  console.log('--- speaking and listening');
+  if (!b.sound) await ben.tap('.wwwad-sound-on');
+  check('Ben turns his sound on: he is listening, and no microphone is open for it', (await until(ben, '__dbg.voice.stats().listening && __dbg.voice.stats().connected')) && !(await stats(ben)).microphone, await stats(ben));
+  await ada.click('.wwwad-mic');
+  check('Ada presses the microphone: it is on, and her sound with it', (await until(ada, '__dbg.voice.stats().sending && __dbg.voice.stats().microphone')) && (await ui(ada)).micOn && (await ui(ada)).sound, await ui(ada));
+  check('the button glows while her voice is going out', await until(ada, 'document.querySelector(".wwwad-mic").classList.contains("live")', 8000));
+  check('Ben is sent her voice and plays it', await until(ben, '__dbg.voice.stats().played > 40'), await stats(ben));
+  const heard = (await stats(ben)).speakers;
+  check('his page knows where she is: one voice, some metres off, played at some part of full', heard.length === 1 && heard[0].distance > 0.5 && heard[0].level > 0 && heard[0].level <= 1, heard);
+  check('and something comes out of his page', await until(ben, '__dbg.voice.stats().peak > 0.01', 8000), (await stats(ben)).peak);
+  await ben.screenshot({ path: path.join(SITE.shots, 'voice_phone.jpg'), type: 'jpeg', quality: 85 });
+
+  console.log('--- which side');
+  // Measured with no reverb: the echo comes from all round, in both ears alike, and so narrows the difference between them.
+  await ben.evaluate(() => __dbg.voice.setTune('reverb', 0));
+  async function turned(shot) { await ben.evaluate((shot) => { __dbg.view(shot); }, shot); await ben.waitForTimeout(600); const ears = await earsOf(ben), s = (await stats(ben)).speakers[0]; return { ears, side: s ? s.side : null }; }
+  const right = await turned(AT.onRight), left = await turned(AT.onLeft);
+  check('with her on his right (the shot "onRight"), her voice is louder in his right ear', right.ears[1] > right.ears[0] * 1.5, right);
+  check('with her on his left (the shot "onLeft"), it is louder in his left ear', left.ears[0] > left.ears[1] * 1.5, left);
+  await ben.evaluate((shot) => { __dbg.view(shot); }, AT.listener);
+
+  console.log('--- the menu');
+  await ada.click('.wwwad-sound-more');
+  a = await ui(ada);
+  check('the arrow opens the sound menu, with a slider for voices', a.menu && a.rows.includes('voices'), a);
+  await ada.screenshot({ path: path.join(SITE.shots, 'voice_desktop_menu.jpg'), type: 'jpeg', quality: 85 });
+  await ada.click('.wwwad-sound-more');
+
+  console.log('--- turning it off');
+  await ada.click('.wwwad-mic');
+  check('Ada presses the microphone again: it is let go', (await until(ada, '!__dbg.voice.stats().sending && !__dbg.voice.stats().microphone')) && !(await ui(ada)).micOn, await stats(ada));
+  await ben.waitForTimeout(800);
+  check('and Ben is sent no more of her', (await arriving(ben, 2500)) === 0);
+
+  check('no errors or warnings in either page', errs.length === 0, errs);
+  for (const browser of browsers) await browser.close();
+  await server.stop();
+  console.log('pictures in ' + SITE.shots + ': voice_desktop_menu.jpg, voice_phone.jpg. Look at them.');
+  if (fails.length) { console.log(fails.length + ' check(s) FAILED: ' + fails.join('; ')); process.exit(1); }
+  console.log('all checks passed');
+})().catch((err) => { console.error(err); process.exit(1); });

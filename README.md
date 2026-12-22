@@ -47,8 +47,8 @@ This repository holds what a site needs whatever it looks like:
   in its `place.json`. The server's side is built, and the client
   asks for it (19 December 2026); the page's side is not here yet.
 - `test/tools/` what a site's own browser tests can use: `prod.cjs`,
-  `fail.cjs`, `shot.cjs`, and `browser.cjs` for tests a site writes
-  itself. `docs/TESTING.md` says how, and what a page must provide.
+  `fail.cjs`, `shot.cjs`, `voice.cjs` (voice chat in the site, in two
+  browsers), and `browser.cjs` for tests a site writes itself. `docs/TESTING.md` says how, and what a page must provide.
 - `scripts/serve.cjs` runs a site on a developer's machine, from that
   site's folder.
 - `test/page/` the Plain: the least a site can be, a flat square drawn on

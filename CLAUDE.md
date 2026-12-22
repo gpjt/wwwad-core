@@ -59,7 +59,9 @@ repository is for and how it is to grow.
   December 2026; before that each site had a copy). `browser.cjs` is the
   helper (which site, start a browser, serve a page offline, collect
   errors, report); `prod.cjs` the page as published; `fail.cjs` what it
-  says when it cannot start; `shot.cjs` pictures and expectations. They
+  says when it cannot start; `shot.cjs` pictures and expectations;
+  `voice.cjs` (22 December 2026) voice chat as a site has joined it
+  up, in two browsers, first run by the site template. They
   run from a site's folder and read its `test/site.cjs`. Nothing in them
   may assume how visitors move: tools for walking are `wwwad-walk`'s,
   built on these. `docs/TESTING.md` lists what the tools need of a page.

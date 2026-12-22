@@ -127,10 +127,35 @@ What a visitor then has:
 - Their browser remembers what they changed, for that site, and
   nothing else.
 
-**A site with a sound of its own** (rain, the sea) passes
-`background: (play, level) => {}` and `backgroundLabel`, and the menu
-gains its slider. A site with none leaves them out: its loudspeaker is
-voices alone, and is shown only to someone who can hear them.
+**A site with a sound of its own** (rain, the sea) gives it to the
+controls, and has no sound button of its own: one loudspeaker works
+everything a visitor hears, and the menu has a slider for the site's
+sound beside the one for voices.
+
+```
+sound = wwwadSound({ ...,
+  background: (play, level) => { /* play it, or stop it */ },
+  backgroundLabel: 'Rain',                 // what the slider is called
+  wake: () => { /* resume it */ if (voice) voice.wake(); } });
+```
+
+- `background(play, level)` is called whenever either may have
+  changed, so it must be cheap to call again with the same values.
+  `play` says whether the sound should be heard at all. `level` is 1
+  for your own mix, and from 0 to 2 once the visitor has moved the
+  slider: multiply your own loudness by it.
+- It is first called with `play` true at a press or a key, never
+  before: a browser will not start sound until then. Make the
+  `AudioContext` and whatever plays inside that first call, not as the
+  page loads.
+- `wake()` is called at later presses and keys while the sound is on.
+  Use it to `resume()` a context the browser has suspended.
+- Someone who has never been to the site finds the sound off. After
+  that their browser remembers how they left it.
+
+A site with no sound of its own leaves `background` out: its
+loudspeaker is voices alone, and is shown only to someone who can hear
+them.
 
 **How far and how loud.** A voice is at full volume within
 `fullWithin` metres (1.5 unless you say) and falls evenly to nothing at
@@ -171,9 +196,23 @@ yours to change: its defaults give way to any rule of your own.
 **It needs** a browser with Web Audio and WebCodecs. Where sending or
 playing cannot be done, the visitor is told in a notice.
 
-`test/voice.test.cjs` checks all of this in two browsers on the Plain,
-one with a sound file for a microphone. A site's own test need only
-show that the site has wired it in.
+**Testing it.** `test/voice.test.cjs` here checks how all of this
+behaves, in two browsers on the Plain, one with a sound file for a
+microphone. A site need only show that it has joined the pieces up,
+and there is a tool for that, run from the site's folder:
+
+```
+node node_modules/wwwad-core/test/tools/voice.cjs
+```
+
+Two browsers join in, one speaks, the other must be sent the voice,
+play it, and hear it from the correct side. The site says where the two
+stand, as `voice` in its `test/site.cjs`, and its page gives the tool
+`__dbg.voice` and `__dbg.sound`: the top of the tool and
+`docs/TESTING.md` have the details. No test can say how it sounds.
+That takes two people, or one person with two devices in different
+rooms, on a site with sign-in, served over https (a browser gives a
+microphone to no other page, but for one on `localhost`).
 
 ## Not done
 

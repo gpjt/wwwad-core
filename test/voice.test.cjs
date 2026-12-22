@@ -5,11 +5,9 @@
 // device. The Plain has no 3D scene, so two browsers at once are cheap. A site's own test need only show that the site has
 // wired these in.
 //   node test/voice.test.cjs          (npm run test:voice)
-const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { startServer, asUser } = require('./server.cjs');
-const { launch, watch, checker } = require('./tools/browser.cjs');
+const { launch, fakeMicrophone, watch, checker } = require('./tools/browser.cjs');
 const { buildPage } = require('./page/build.cjs');
 
 const PLACE = path.join(__dirname, 'page', 'place.json');      // its voice carries 12 m
@@ -18,28 +16,10 @@ const SHOTS = path.join(__dirname, 'page', 'dist');            // pictures of th
 const HER = [0, 0, 8], HIM = [0, 0, 2];
 const { check, finish } = checker();
 
-// The "microphone": a second and a half of a buzz that rises and falls as a voice does, then two seconds of nothing, over and
-// over. So the gate has something to open for and something to close on.
-function microphoneFile() {
-  const rate = 48000, seconds = 3.5, samples = new Int16Array(rate * seconds);
-  for (let i = 0; i < rate * 1.5; i++) {
-    const t = i / rate, swell = Math.sin(Math.PI * t / 1.5) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 4 * t));
-    samples[i] = Math.round(9000 * swell * (Math.sin(2 * Math.PI * 180 * t) + 0.5 * Math.sin(2 * Math.PI * 360 * t) + 0.3 * Math.sin(2 * Math.PI * 900 * t)));
-  }
-  const data = Buffer.from(samples.buffer), head = Buffer.alloc(44);
-  head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
-  head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40);
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wwwad-voice-')), 'microphone.wav');
-  fs.writeFileSync(file, Buffer.concat([head, data]));
-  return file;
-}
-
 (async () => {
   const server = await startServer({ place: PLACE, page: buildPage(), quiet: true });
   const browsers = [], errs = [];
-  // A browser that says yes when a page asks for the microphone, and plays the file as one. Sound may start without a press, as
-  // it may for a person who has pressed a button.
-  const MEDIA = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-audio-capture=' + microphoneFile(), '--autoplay-policy=no-user-gesture-required'];
+  const MEDIA = fakeMicrophone();                           // a browser that says yes when asked for the microphone, and plays a sound file as one
   // Stand someone at a spot, facing a way (degrees: 0 is north, 90 west). A watcher may be put anywhere; a denizen is moved
   // by walk(), below, since the server refuses a jump.
   const put = (page, at, yaw) => page.evaluate(([at, yaw]) => { const me = __plain.me; me.x = at[0]; me.y = at[1]; me.z = at[2]; me.yaw = yaw * Math.PI / 180; me.tx = null; }, [at, yaw]);

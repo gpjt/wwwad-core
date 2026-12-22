@@ -50,6 +50,24 @@ function three(route, url) {
 const GL = ['--use-angle=swiftshader', '--use-gl=angle', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'];       // WebGL drawn in software
 const launch = (args) => require('playwright').chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, headless: true, args: args || GL });
 
+// For a test of voice: what to start a browser with so that it has a "microphone". It says yes when a page asks for one, and
+// plays a sound file in its place: a second and a half of a buzz that rises and falls as a voice does, then two seconds of
+// nothing, over and over, so that the voice code's gate has something to open for and something to close on. Sound may start
+// without a press, as it may for a person who has pressed a button.   launch(GL.concat(fakeMicrophone()))
+function fakeMicrophone() {
+  const rate = 48000, seconds = 3.5, samples = new Int16Array(rate * seconds);
+  for (let i = 0; i < rate * 1.5; i++) {
+    const t = i / rate, swell = Math.sin(Math.PI * t / 1.5) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 4 * t));
+    samples[i] = Math.round(9000 * swell * (Math.sin(2 * Math.PI * 180 * t) + 0.5 * Math.sin(2 * Math.PI * 360 * t) + 0.3 * Math.sin(2 * Math.PI * 900 * t)));
+  }
+  const data = Buffer.from(samples.buffer), head = Buffer.alloc(44);
+  head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40);
+  const file = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'wwwad-voice-')), 'microphone.wav');
+  fs.writeFileSync(file, Buffer.concat([head, data]));
+  return ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-audio-capture=' + file, '--autoplay-policy=no-user-gesture-required'];
+}
+
 // Serve a site as if from its own address, with no server behind it: its built page, and the static files its place.json lists.
 // Each is answered as the site's real server answers it, and so is anything else asked of that address: 404. (Which file a
 // request finds is decided by scripts/static.cjs, a copy of the server's rules that is tested against the same cases.)
@@ -113,4 +131,4 @@ function checker() {
   return { check, fails, finish };
 }
 
-module.exports = { CDN, GL, site, threeFolder, launch, serve, serveLibrary, open, watch, refused, checker };
+module.exports = { CDN, GL, site, threeFolder, launch, fakeMicrophone, serve, serveLibrary, open, watch, refused, checker };
