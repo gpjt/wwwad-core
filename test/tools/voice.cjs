@@ -55,8 +55,10 @@ const { check, fails } = checker();
   // Sign in (to the stand-in for Google and back, which loads the page again) and join in under a name.
   async function join(page, name) {
     await page.evaluate(() => { window.__before = true; });
-    const back = page.waitForResponse((r) => r.url().includes('/auth/google/callback'), { timeout: 30000 });
-    await page.click('#chat .wwwad-join'); await back;
+    // Leaving a heavy scene for the sign-in page can take a browser that draws in software a good while, with two of them
+    // at it: the press is given as long as the page is given to come back.
+    const back = page.waitForResponse((r) => r.url().includes('/auth/google/callback'), { timeout: 120000 });
+    await page.click('#chat .wwwad-join', { timeout: 120000 }); await back;
     for (let tries = 0; ; tries++) {
       try { await page.waitForFunction('window.__ready === true && !window.__before', null, { timeout: 120000 }); break; }
       catch (err) { if (tries > 5 || !/context|navigat/i.test(err.message)) throw err; }
