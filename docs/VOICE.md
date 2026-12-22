@@ -1,16 +1,16 @@
 # Voice
 
-**Status, 19 December 2026.** The server's side is built and tested: it
-hands out voice connections and passes sound between the people near each
-other. `client/wwwad.js` tells a page of it and asks for a connection.
-**Core has no page code for the microphone, for sending or for playing**,
-so turning voice on in a place file does nothing a visitor can see or
-hear unless the site's own page has that code. It is being worked out in
-one site first (Amagasa Street, a first cut), and will come here when it
-has been lived with. That site was deployed with it the same day,
-behind nginx set up as `deploy/nginx.conf` here and with nothing added
-for voice, and two people spoke through it, a desktop and an iPhone, each
-hearing the other. Not tried: PythonAnywhere, or any other web server.
+**Status, 21 December 2026.** Both sides are here. The server hands out
+voice connections and passes sound between the people near each other
+(since 19 December). The page's side is two files in `client/`, since 21
+December: `wwwad-voice.js`, which works the microphone and plays the
+people nearby, and `wwwad-sound.js`, the buttons and menu a visitor
+works them with. They were worked out in Amagasa Street and brought to
+Nerathis as a second site before coming here; both sites are deployed
+with them, behind nginx set up as `deploy/nginx.conf` here with nothing
+added for voice, and people have spoken through both, on desktops, an
+Android phone and an iPhone. Not tried: PythonAnywhere, any other web
+server, Firefox, Safari on a Mac, more than two people at once.
 
 `docs/PROTOCOL.md`, under "Voice", is the description for whoever writes a
 page or another server. This note is for a site's owner.
@@ -74,9 +74,91 @@ server in front must pass the WebSocket upgrade on for it as it does for
 `/ws`. `deploy/nginx.conf` here passes it on for every address, so a site
 set up from it should need nothing new; **this has not been tried**.
 
+## The page's side
+
+Turning voice on in the place file does nothing a visitor can see or
+hear unless the page has code for it. Core's is two files, each with
+its options written at its top. `test/page/plain.js` is the shortest
+page that uses them.
+
+1. **Put both in your build**, after the other client files:
+   `client/wwwad-voice.js` and `client/wwwad-sound.js`.
+2. **Give the page two empty elements**: one in your row of buttons,
+   for the loudspeaker, its arrow and the microphone, and one for the
+   notice and the menu that open under them.
+
+   ```
+   <span id="sound"></span>
+   <div id="soundBox"></div>
+   ```
+
+3. **Start them once the page has its connection** (after
+   `net.bind()`, if you use `wwwadVisitors`):
+
+   ```
+   let sound = null;
+   const voice = net.client ? wwwadVoice({
+     client: net.client,
+     me: () => [x, y, z],                     // where the visitor is
+     where: (id) => { const v = net.visitors.get(id); return v ? [v.x, v.y, v.z] : null; },
+     right: () => [rx, ry, rz],               // the way the view's right-hand side points
+     changed: (what) => { if (sound) sound.voiceChanged(what); },
+     notice: (text) => { if (sound) sound.note(text); },
+   }) : null;
+   sound = wwwadSound({ buttons: document.getElementById('sound'), box: document.getElementById('soundBox'),
+     buttonClass: 'chip', voice, wake: () => { if (voice) voice.wake(); } });
+   ```
+
+What a visitor then has:
+
+- **A loudspeaker**, a switch. On is the site's mix: its own sound, if
+  it has one, and the voices nearby. Off for someone who has never
+  been to the site, so that a link makes no noise. An arrow beside it
+  opens a menu: a slider for each, a button to put them back, and
+  under "Advanced" the numbers below.
+- **A microphone**, a switch, for a denizen where the place has voice.
+  It is off on every arrival and is never turned on from memory or by
+  a link: nothing leaves a microphone before its owner presses that
+  button in this visit, and the browser asks as well. It is let go the
+  moment they stop being a denizen. Turning it on turns the sound on
+  too, and says so.
+- Their browser remembers what they changed, for that site, and
+  nothing else.
+
+**A site with a sound of its own** (rain, the sea) passes
+`background: (play, level) => {}` and `backgroundLabel`, and the menu
+gains its slider. A site with none leaves them out: its loudspeaker is
+voices alone, and is shown only to someone who can hear them.
+
+**How far and how loud.** A voice is at full volume within
+`fullWithin` metres (1.5 unless you say) and falls evenly to nothing at
+the place file's `radius`, where the server stops sending it. Both
+measure a straight line, height included. With `right`, a voice comes
+from the side its speaker is on.
+
+**How the place sounds.** `tune` gives the site's own values for the
+numbers the menu shows under "Advanced": how much the far ear hears of
+someone to one side, and the reverb (how much, how long, how dull, how
+soon, and how it carries with distance). Tune them by ear in the menu,
+press "Copy settings as JSON", and write what it gives into `tune`.
+Amagasa Street's and Nerathis's are in their own sources.
+
+**Looks.** The buttons take your own class (`buttonClass`) and are
+round, with pictures drawn by the code. Colours come from the
+variables the chat box uses (`--wwwad-panel`, `--wwwad-text`,
+`--wwwad-dim`, `--wwwad-edge`, `--wwwad-accent`). Where the box sits is
+yours to change: its defaults give way to any rule of your own.
+
+**It needs** a browser with Web Audio and WebCodecs. Where sending or
+playing cannot be done, the visitor is told in a notice.
+
+`test/voice.test.cjs` checks all of this in two browsers on the Plain,
+one with a sound file for a microphone. A site's own test need only
+show that the site has wired it in.
+
 ## Not done
 
-- Any page code: the microphone, sending, playing, a way to mute.
+- A way to mute one person, or to see who is speaking.
 - Voice for bots.
 - A message that says who is speaking to people out of earshot.
 - Anything that lets a site's owner listen in, record, or silence a

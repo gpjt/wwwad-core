@@ -12,6 +12,8 @@
   #places { position: fixed; right: 12px; top: 8px; display: flex; gap: 6px; }
   button { font: inherit; }
   #places button { color: inherit; background: rgba(20, 20, 24, 0.72); border: 1px solid rgba(244, 244, 244, 0.25); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+  #sound { position: fixed; right: 12px; top: 48px; display: flex; gap: 6px; }       /* the loudspeaker and the microphone, when there are any, under the places */
+  #soundBox { top: 96px; }
   #door { position: fixed; left: 50%; top: 44px; white-space: nowrap; font-size: 14px; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; background: rgba(20, 20, 24, 0.85); opacity: 0; transition: opacity 0.15s; pointer-events: none; }
   #door.on { opacity: 1; }
   #who label { display: block; font-size: 13px; margin-bottom: 4px; }
@@ -27,6 +29,9 @@
 <canvas id="view" tabindex="0" aria-label="The Plain, seen from above"></canvas>
 <h1>The Plain</h1>
 <nav id="places" aria-label="Jump to a place"></nav>
+<!-- The sound controls: wwwad-sound.js fills these two. -->
+<div id="sound"></div>
+<div id="soundBox"></div>
 <div id="door" aria-live="polite"></div>
 <div id="who" hidden>
   <label for="name">Your name</label>

@@ -1,8 +1,8 @@
 // ===========================================================================
 // The Plain: the least a site can be. A flat square seen from above, drawn on
 // a 2D canvas, with visitors as discs. It exists so that the chat box, the
-// visitors code and the portal links can be tested here, in a browser, with
-// no 3D scene and no three.js (test/page.test.cjs). It is also the shortest
+// visitors code, the portal links and voice can be tested here, in a browser,
+// with no 3D scene and no three.js (test/page.test.cjs, test/voice.test.cjs). It is also the shortest
 // example of how a site uses them: everything a site must supply is in this
 // file. `npm run plain` serves it.
 //
@@ -120,6 +120,21 @@ PLACES.forEach((p, i) => { const b = document.createElement('button'); b.type = 
 // --- start-up ------------------------------------------------------------------------------------------------------------
 addEventListener('resize', resize); resize();
 net.bind();
+
+// --- voice, and the buttons for it: both from the shared code ------------------------------------------------------------
+// With no server there is no voice, and then the sound controls show nothing: the Plain makes no sound of its own. A site
+// that does passes `background` to wwwadSound. The visitor's right-hand side is worked out from the way they face (yaw 0
+// looks along −Z, so their right is +X); a site with a 3D camera takes the camera's.
+let sound = null;
+const voice = net.client ? wwwadVoice({
+  client: net.client,
+  me: () => [me.x, me.y, me.z],
+  where: (id) => { const v = net.visitors.get(id); return v ? [v.x, v.y, v.z] : null; },
+  right: () => [Math.cos(me.yaw), 0, -Math.sin(me.yaw)],
+  changed: (what) => { if (sound) sound.voiceChanged(what); }, notice: (text) => { if (sound) sound.note(text); },
+}) : null;
+sound = wwwadSound({ buttons: $('sound'), box: $('soundBox'), voice, wake: () => { if (voice) voice.wake(); }, refocus: () => canvas.focus({ preventScroll: true }) });
+
 const arrival = wwwadArrival();                            // what the link that brought them says: where to appear, and who they were at the last site
 net.arrive(arrival);
 goTo(Math.max(0, PLACES.findIndex((p) => wwwadSlug(p[0]) === arrival.arrive)));       // an unknown place, or none, means the first
@@ -137,5 +152,5 @@ function frame(t) {
 requestAnimationFrame(frame);
 
 // For the tests, and for poking at from the console.
-window.__plain = { me, net, ways, keys, goTo, PLACES, PORTAL, picture: () => [picture, compass.naturalWidth, compass.src], others: () => others.map((v) => ({ id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw })) };
+window.__plain = { me, net, ways, keys, goTo, PLACES, PORTAL, voice, sound, picture: () => [picture, compass.naturalWidth, compass.src], others: () => others.map((v) => ({ id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw })) };
 window.__ready = true;

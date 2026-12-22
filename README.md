@@ -23,6 +23,11 @@ This repository holds what a site needs whatever it looks like:
 - `client/wwwad-links.js` portal links: building one, reading the one
   that brought a visitor, and what a site does when a visitor nears a
   portal or goes into it.
+- `client/wwwad-voice.js` and `client/wwwad-sound.js` voice chat on a
+  page: the microphone and playing the people nearby, each quieter with
+  distance and from the side they are on; and the loudspeaker, the
+  microphone button and the sound menu a visitor works it with.
+  `docs/VOICE.md` is the guide.
 - `docs/STATIC.md` static files: the pictures, models and sounds a site
   keeps beside its page. A site lists them in its `place.json`; its page
   asks for them by name (`client/wwwad-static.js`); the server serves
@@ -45,7 +50,8 @@ This repository holds what a site needs whatever it looks like:
   site's folder.
 - `test/page/` the Plain: the least a site can be, a flat square drawn on
   a 2D canvas with visitors as discs and one portal. The page-side files
-  are tested against it (`test/page.test.cjs`), and `plain.js` in it is
+  are tested against it (`test/page.test.cjs`, and `test/voice.test.cjs`
+  for voice), and `plain.js` in it is
   the shortest example of a site that uses them.
 - `docs/DEPLOY.md` putting a site on the internet, with an example
   service file and nginx configuration in `deploy/`.
@@ -112,6 +118,7 @@ npm run test:server
 npm run test:client
 npm run test:tools
 npm run test:page
+npm run test:voice    # voice and the sound controls, in two browsers on the Plain; about three minutes
 npm run plain         # the Plain, on http://127.0.0.1:8769/
 ```
 

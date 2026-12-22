@@ -34,7 +34,8 @@ repository is for and how it is to grow.
   function to draw people.
 - `test/page/`: the Plain, the least a site can be: a flat square seen
   from above on a 2D canvas, visitors as discs, one portal. It is what
-  the three page-side files are tested against (`test/page.test.cjs`),
+  the page-side files are tested against (`test/page.test.cjs`, and
+  `test/voice.test.cjs` for voice),
   and the shortest example of a site using them. `build.cjs` joins it
   into one page, as a site's build does. Keep it plain: it is not a
   scene, and nothing in it should need three.js.
@@ -92,8 +93,17 @@ repository is for and how it is to grow.
   test fail. The nginx lines that `scripts/static.cjs` prints have not
   been run by anyone.
 - Voice (decision 32 in the project's design note, 19 December 2026;
-  milestone 8). **The server's side is here, and the asking in
-  `client/wwwad.js`; the page's side is not.** A place file's `"voice": {"radius": ...}` turns it on
+  milestone 8). **Both sides are here**: the server's, the asking in
+  `client/wwwad.js`, and since 21 December 2026 the page's side,
+  `client/wwwad-voice.js` (the microphone, sending, playing; it draws
+  nothing) and `client/wwwad-sound.js` (the buttons and the menu, which
+  bring their own markup and styles as the chat box does). Those two
+  began in Amagasa Street and went through Nerathis first; how the
+  controls behave was designed point by point with Giles (the street's
+  `docs/DESIGN.md`, "The sound controls"): change it only at his
+  word. The microphone is never turned on without a press in this
+  visit. `test/voice.test.cjs` checks them in two browsers on the
+  Plain (`npm run test:voice`, about three minutes). A place file's `"voice": {"radius": ...}` turns it on
   (`place.py`); a denizen's page asks with `{"type": "voice"}` and is
   given the address of a second WebSocket, with a ticket in it
   (`room.py`); `server/wwwad_server/voice.py` holds the rules of who is
@@ -155,7 +165,7 @@ repository is for and how it is to grow.
 ```
 npm install
 npx playwright install chromium     # once, for test:page; or set CHROME_PATH
-npm test              # test:server (pytest), test:client (the client against the real server, in Node), test:tools (static files outside the server, in Node and a browser), test:page (the page-side files in a browser); half a minute
+npm test              # test:server (pytest), test:client (the client against the real server, in Node), test:tools (static files outside the server, in Node and a browser), test:page (the page-side files in a browser), test:voice (voice in two browsers); about four minutes
 npm run plain         # build the Plain and serve it on http://127.0.0.1:8769/ (no sign-in: everyone watches)
 ```
 
