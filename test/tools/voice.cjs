@@ -167,8 +167,11 @@ const { check, fails } = checker();
   await ada.screenshot({ path: path.join(SITE.shots, 'voice_desktop_menu.jpg'), type: 'jpeg', quality: 85 });
   await ada.click('.wwwad-sound-more');
   // How loud voices are for Ben, who has moved no slider: the site's own level for them, if its owner has set one (`mix`).
-  const level = await ben.evaluate(() => ({ volume: __dbg.voice.tune.volume, mix: __dbg.sound.state().mix, slider: __dbg.sound.state().voices }));
+  const level = await ben.evaluate(() => ({ volume: __dbg.voice.tune.volume, mix: __dbg.sound.state().mix, slider: __dbg.sound.state().voices, ownSlider: __dbg.sound.state().background }));
   check('voices are played at the site\'s own level for them, ' + level.mix.voices + '% of full, to a visitor who has moved no slider', level.slider === 100 && Math.abs(level.volume - level.mix.voices / 100) < 1e-9, level);
+  // The site's own sound's share of the mix is only said here, for the builder to see that it is the owner's figure: what the
+  // site's code does with it is the site's own, and the checks of `ownSound` above measure against the first reading.
+  if (a.rows.includes('background')) check('and the site\'s own sound at ' + level.mix.background + '% of what its code makes', level.ownSlider === 100, level);
   // The phone with its menu open: it opens just under the row of buttons, where a title may have been moved to.
   await ben.tap('.wwwad-sound-more');
   check('the menu opens on the phone too', (await ui(ben)).menu, await ui(ben));

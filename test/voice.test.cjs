@@ -323,6 +323,14 @@ const { check, finish } = checker();
   await wrong.page.goto(server.http); await wrong.page.waitForTimeout(1500);
   check('a mix that is not a percentage stops the page, and says which figure', refusals.some((r) => /wwwadSound: mix\.voicesPercent must be a number from 0 to 200/.test(r)), refusals);
   await wrong.context.close();
+  // A number in `tune` that does not fit is not used, and the page says which: a warning, not a stop.
+  const unfit = await trial({ tune: { reverb: 0.4, reverbSeconds: 99, farDelay: 'true' } }), warnings = [];
+  unfit.page.on('console', (msg) => { if (msg.type() === 'warning') warnings.push(msg.text()); });
+  await unfit.page.goto(server.http); await unfit.page.waitForFunction('window.__ready === true', null, { timeout: 30000 });
+  m = await unfit.page.evaluate(() => ({ reverb: __plain.voice.tune.reverb, seconds: __plain.voice.tune.reverbSeconds, delay: __plain.voice.tune.farDelay }));
+  check('a number in `tune` that does not fit is not used, the ones that fit are, and a warning names each that was not',
+    m.reverb === 0.4 && m.seconds !== 99 && m.delay === true && warnings.length === 2 && warnings.some((w) => /wwwadVoice: tune\.reverbSeconds is not used: it must be a number from /.test(w)) && warnings.some((w) => /wwwadVoice: tune\.farDelay is not used: it must be true or false/.test(w)), { m, warnings });
+  await unfit.context.close();
 
   check('no errors or warnings on either page', errs.length === 0, errs);
   for (const browser of browsers) await browser.close();

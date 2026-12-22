@@ -6,10 +6,13 @@
 // A page whose scene draws with files that arrive after it is ready (docs/STATIC.md) may also give window.__dbg.loaded(), a promise
 // that settles when they have all arrived or been given up: it is waited for before anything else, so that pictures show the same
 // thing each time. A file the page asks for and does not get is a problem, like a failed expectation.
-// spec: { html, w, h, touch, mobile, cfg, noStatic, shots:[{out, ...view}], eval:[...], after:[...], tol, timeout }
+// spec: { html, w, h, touch, mobile, reduced, cfg, noStatic, shots:[{out, ...view}], eval:[...], after:[...], tol, timeout }
+// reduced: true makes the browser a visitor whose device asks for less motion (`prefers-reduced-motion: reduce`), to picture and
+// test what the page leaves out or holds still for them.
 // noStatic: true answers 404 for every static file, to see and test the place as it is when they do not come.
 // An eval entry is a JS string, or { js, expect } to assert on the result. Numbers match within
-// `tol` (default 0.15); objects need only contain the expected keys. Any failed expectation or
+// `tol` (default 0.15, which suits positions in metres: give a smaller one in a spec that asserts levels of sound or other small
+// numbers, or 0.375 passes for 0.5); objects need only contain the expected keys. Any failed expectation or
 // page error makes the exit code 1.
 // RECORD=new with a spec file writes an expectation for each entry that has none (a route just added), from the result just seen.
 // Entries that have one are checked as usual, and if any fails nothing is written: record new ones only when the old ones pass.
@@ -49,6 +52,7 @@ const { site, launch, serve, refused } = require('./browser.cjs');
     deviceScaleFactor: spec.dpr || 1,
     hasTouch: !!spec.touch,
     isMobile: !!spec.mobile,
+    ...(spec.reduced ? { reducedMotion: 'reduce' } : {}),
   });
   const page = await ctx.newPage();
   const t0 = Date.now();

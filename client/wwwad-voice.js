@@ -32,7 +32,8 @@
 //                                           // where a site says how much its place echoes. What "Copy settings as JSON" in the
 //                                           // sound menu gives can be given here whole: a key that is not one of TUNE's is not
 //                                           // looked at. (How loud voices are is not said here but to the sound controls, as
-//                                           // their `mix`, which takes that same JSON.)
+//                                           // their `mix`, which takes that same JSON.) A value for one of TUNE's keys that
+//                                           // does not fit its range is not used, and a console warning names it
 //     changed: (what) => {},                // optional: told when `available`, `listening` or `sending` has changed; what is
 //                                           // 'dropped' when the microphone was let go because the visitor stopped being a denizen
 //     notice: (text) => {},                 // optional: something the visitor should be told (a browser that cannot do it)
@@ -88,7 +89,17 @@ function wwwadVoice(o) {
   ];
   const tune = {};
   const fits = (def, value) => (typeof def.value === 'boolean' ? typeof value === 'boolean' : typeof value === 'number' && isFinite(value) && value >= def.min && value <= def.max);
-  for (const def of TUNE) { if (o.tune && fits(def, o.tune[def.key])) def.value = o.tune[def.key]; tune[def.key] = def.value; }
+  // A site's own value for one of these that does not fit is not used, and the page says so: dropped in silence, an owner's
+  // number would be lost without a sign (settings copied under an older range, say, on a site that has moved its pin). A
+  // warning and not a stop, since the place still sounds as the shared code makes it; the tests count a warning as a failure.
+  for (const def of TUNE) {
+    const given = o.tune ? o.tune[def.key] : undefined;
+    if (given !== undefined) {
+      if (fits(def, given)) def.value = given;
+      else console.warn('wwwadVoice: tune.' + def.key + ' is not used: it must be ' + (typeof def.value === 'boolean' ? 'true or false' : 'a number from ' + def.min + ' to ' + def.max) + '. The shared value, ' + def.value + ', is kept');
+    }
+    tune[def.key] = def.value;
+  }
   function setTune(key, value) {
     const def = TUNE.find((d) => d.key === key);
     if (!def || !fits(def, value)) return false;

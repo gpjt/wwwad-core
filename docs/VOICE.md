@@ -149,7 +149,10 @@ sound = wwwadSound({ ...,
   multiply your own loudness by it.
 - It is first called with `play` true at a press or a key, never
   before: a browser will not start sound until then. Make the
-  `AudioContext` and whatever plays inside that first call, not as the
+  `AudioContext` and whatever plays inside that first call, at the
+  `level` it carries, which may not be 1 (the owner's mix, or a
+  slider the visitor left moved): a sound made at full and turned
+  to `level` afterwards is heard too loud for a moment. Not as the
   page loads.
 - `wake()` is called at later presses and keys while the sound is on.
   Use it to `resume()` a context the browser has suspended.
@@ -193,10 +196,15 @@ off:
    `mix` takes the two percentages: how loud the site's own sound and
    people's voices are, of full, for a visitor who has touched
    nothing. `tune` takes the others ("How the place sounds", below).
-4. The owner then presses "Reset the mix" and "Reset advanced" in
-   their own browser, which still remembers the sliders as they left
-   them. Otherwise they hear their changes twice over: the site's new
-   mix, and their own sliders on top of it.
+4. The owner then presses "Reset the mix" in their own browser,
+   which still remembers the two sliders as they left them.
+   Otherwise they hear the mix twice over: the site's new one, and
+   their own sliders on top of it. So does anyone else who moved
+   those sliders while it was tuned, the person who talked to them
+   for one: the owner tells whom they can. And they press "Reset
+   advanced", for another reason: the numbers a browser remembers
+   there take the place of the site's, so they sound right now, and
+   would go on being used when the site's change again.
 
 After that both sliders read 100% at the owner's mix for everyone, a
 visitor's own setting is a percentage of it, and what "Copy settings
@@ -239,7 +247,10 @@ numbers the menu shows under "Advanced": how much the far ear hears of
 someone to one side, and the reverb (how much, how long, how dull, how
 soon, and how it carries with distance). They are set by ear in the
 menu and copied with the mix, in the same four steps as above: what
-"Copy settings as JSON" gives is given to `tune` whole.
+"Copy settings as JSON" gives is given to `tune` whole. A number in
+`tune` that does not fit its range is not used, and the page says
+which in a console warning, which the voice test counts as a
+failure.
 Amagasa Street's and Nerathis's are in their own sources.
 
 **Your own buttons beside them.** The three buttons are round
