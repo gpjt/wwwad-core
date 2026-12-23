@@ -248,7 +248,7 @@ server does not care.
 | bytes | what |
 |-------|------|
 | 1     | the format. `1`: Opus, 48 kHz, one channel, 20 ms a frame. A page ignores a format it does not know. |
-| 2     | a count of 20 ms steps since this speaker's page began to send, most significant byte first, going round to 0 after 65,535. It says where a frame belongs after a pause, when nothing was sent. |
+| 2     | a count of 20 ms steps since this speaker's page began to send, most significant byte first, going round to 0 after 65,535. It says where a frame belongs after a pause, when nothing was sent. It begins again at 0 when the speaker turns the microphone off and on: a page that plays it must not take that for a pause. (Core's did until 23 December 2026, and played nothing more of that speaker for up to twenty-two minutes.) |
 | the rest | one frame |
 
 **Who hears whom.**

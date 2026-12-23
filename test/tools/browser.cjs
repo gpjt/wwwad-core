@@ -54,11 +54,13 @@ const launch = (args) => require('playwright').chromium.launch({ executablePath:
 // plays a sound file in its place: a second and a half of a buzz that rises and falls as a voice does, then two seconds of
 // nothing, over and over, so that the voice code's gate has something to open for and something to close on. Sound may start
 // without a press, as it may for a person who has pressed a button.   launch(GL.concat(fakeMicrophone()))
-function fakeMicrophone() {
-  const rate = 48000, seconds = 3.5, samples = new Int16Array(rate * seconds);
-  for (let i = 0; i < rate * 1.5; i++) {
-    const t = i / rate, swell = Math.sin(Math.PI * t / 1.5) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 4 * t));
-    samples[i] = Math.round(9000 * swell * (Math.sin(2 * Math.PI * 180 * t) + 0.5 * Math.sin(2 * Math.PI * 360 * t) + 0.3 * Math.sin(2 * Math.PI * 900 * t)));
+// For a test with several speakers, each can be given a voice of their own: { speaks, rests } are the seconds of buzz and of
+// nothing, and { hz } is how low the buzz is (180 unless said).   fakeMicrophone({ speaks: 3, rests: 0.6, hz: 140 })
+function fakeMicrophone({ speaks = 1.5, rests = 2, hz = 180 } = {}) {
+  const rate = 48000, seconds = speaks + rests, samples = new Int16Array(Math.round(rate * seconds));
+  for (let i = 0; i < rate * speaks; i++) {
+    const t = i / rate, swell = Math.sin(Math.PI * t / speaks) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 4 * t));
+    samples[i] = Math.round(9000 * swell * (Math.sin(2 * Math.PI * hz * t) + 0.5 * Math.sin(2 * Math.PI * 2 * hz * t) + 0.3 * Math.sin(2 * Math.PI * 5 * hz * t)));
   }
   const data = Buffer.from(samples.buffer), head = Buffer.alloc(44);
   head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);

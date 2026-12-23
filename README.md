@@ -54,7 +54,7 @@ This repository holds what a site needs whatever it looks like:
 - `test/page/` the Plain: the least a site can be, a flat square drawn on
   a 2D canvas with visitors as discs and one portal. The page-side files
   are tested against it (`test/page.test.cjs`, and `test/voice.test.cjs`
-  for voice), and `plain.js` in it is
+  and `test/voices.test.cjs` for voice), and `plain.js` in it is
   the shortest example of a site that uses them.
 - `docs/DEPLOY.md` putting a site on the internet, with an example
   service file and nginx configuration in `deploy/`.
@@ -122,6 +122,7 @@ npm run test:client
 npm run test:tools
 npm run test:page
 npm run test:voice    # voice and the sound controls, in two browsers on the Plain; about three minutes
+npm run test:voices   # several people speaking at once, in four browsers on the Plain; under a minute
 npm run plain         # the Plain, on http://127.0.0.1:8769/
 ```
 

@@ -240,6 +240,8 @@ function wwwadVoice(o) {
       speakers.set(id, s);
     }
     // The count goes round after 65,535. Unwound here into one that only rises, so a pause can be told from the next message.
+    // It also begins again at nothing when they turn their microphone off and on, and unwound that looks like a pause of up
+    // to twenty-two minutes: play(), below, is where such a "pause" is not left.
     s.step = s.last === null ? 0 : s.step + (((step - s.last) & 0xffff) || 1);
     s.last = step;
     s.steps.push(s.step);                                  // the decoder gives its sound back in the order it was given the frames
@@ -254,7 +256,12 @@ function wwwadVoice(o) {
     s.playedStep = step;
     if (!speakers.has(s.id) || !listening) return;
     const now = ctx.currentTime;
-    if (gap > 1) s.next += (gap - 1) * STEP;               // they paused: leave the same pause
+    // They paused: leave the same pause. But not one that would put this sound further ahead than sound is ever kept (the
+    // test for a pile, below). That is no pause. Their count began again, because they turned the microphone off and on; or
+    // it went round more than once while they were out of earshot; or this is a pile after a stall with a pause inside it.
+    // Left as a pause, it had everything they said thrown away until the clock caught up with it, which after a microphone
+    // was turned off and on was most of twenty-two minutes (found on 23 December 2026 by test/voices.test.cjs).
+    if (gap > 1 && s.next + (gap - 1) * STEP <= now + s.behind + PILE) s.next += (gap - 1) * STEP;
     if (s.next < now + 0.005) {                            // nothing is waiting to be played
       if (gap === 1) { count.dry++; s.behind = Math.min(BEHIND_MOST, s.behind + BEHIND_MORE); }       // in the middle of speech: it ran dry, so play further behind for a while
       else if (gap >= PAUSE_STEPS) s.behind = Math.max(BEHIND, s.behind - BEHIND_LESS);                // a new stretch of speech: come back toward the usual

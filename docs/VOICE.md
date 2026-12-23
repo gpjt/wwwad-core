@@ -285,7 +285,10 @@ playing cannot be done, the visitor is told in a notice.
 
 **Testing it.** `test/voice.test.cjs` here checks how all of this
 behaves, in two browsers on the Plain, one with a sound file for a
-microphone. A site need only show that it has joined the pieces up,
+microphone. `test/voices.test.cjs` has four browsers there, all
+speaking at once: each plays the other three together, and the rest
+carry on when one of them turns a microphone off and on, walks out of
+earshot, leaves, or loads the page again. A site need only show that it has joined the pieces up,
 and there is a tool for that, run from the site's folder:
 
 ```
@@ -308,6 +311,12 @@ microphone to no other page, but for one on `localhost`).
 ## Not done
 
 - A way to mute one person, or to see who is speaking.
+- Anything that holds down how loud several voices are together.
+  Each is played as loud as it arrives, turned down for distance,
+  and they are added: several people close by who all speak at once
+  may be louder than a device can play, which is heard as
+  distortion. Nobody has heard it: as of 23 December 2026 no more
+  than two people have used voice together.
 - Voice for bots.
 - A message that says who is speaking to people out of earshot.
 - Anything that lets a site's owner listen in, record, or silence a
