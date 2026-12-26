@@ -490,6 +490,15 @@ it, and not evenly in hertz.)
   what it sends to the echo alike. So the end of a syllable is heard
   fading as a door shuts, and nothing after it. The echo of words
   already heard dies away by itself.
+  - That fall is one fall for the whole voice, and not a gain for
+    each piece. So where little is waiting to be played, sound that
+    arrives just after a door shuts is played under the end of the
+    fall, not at nothing. At the shortest wait, 0.12 seconds, the
+    first such piece begins at about a tenth and the voice is at a
+    hundredth 0.11 seconds later. At a wait of 0.3 seconds it begins
+    at about a four-hundredth. "Played at nothing", of sound that arrived
+    while a door was shut, means that nothing is where it is taken:
+    it is exact from about half a second after the door shut.
 - **Except when nothing of that voice can be heard**, and then every
   number is set outright, there being nothing to click. There are
   two such cases:
@@ -516,7 +525,7 @@ is waiting 0.3 seconds to be played:
 | 0.00 s | they are speaking, the door open | the voice |
 | 1.00 s | the door shuts. The page asks within 0.02 s | the voice begins to fall, in the middle of the words that arrived before 1.00 and were waiting |
 | 1.11 s | | a tenth of it |
-| 1.23 s | | a hundredth. The rest of those words, to 1.30, and all that arrive after, are played at nothing |
+| 1.23 s | | a hundredth, and still falling. The rest of those words, to 1.30, and all that arrive after, are played at next to nothing, and from about 1.45 at nothing exactly |
 | 2.00 s | the door opens. The answer is clear again | still nothing: what plays until 2.30 arrived while the door was shut |
 | 2.30 s | the first sound that arrived after 2.00 is played | the voice begins to rise, at the level and in the band the answer now gives |
 | 2.41 s | | nine tenths of it |
