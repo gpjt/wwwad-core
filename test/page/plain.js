@@ -62,7 +62,7 @@ compass.src = wwwadStatic('pictures', 'compass.svg');
 
 // --- what lies between two people ----------------------------------------------------------------------------------------
 // The voice code plays each voice by distance and by side, and knows nothing of what is in the way. A site that does know
-// gives it a function, `between`, which is asked about each voice fifty times a second and answers with a few numbers
+// gives it a function, `between`, which is asked about each voice fifty times a second or more and answers with a few numbers
 // (wwwad-voice.js has them; docs/VOICE.md, "What lies between two people", is the guide). The Plain's are these:
 //   - a wall running north to south, with a door in it that is the whole wall: shut, a voice through it is quieter and
 //     duller; open, it is as if there were no wall;

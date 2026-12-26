@@ -26,17 +26,30 @@
 //                { name: 'through the side wall', speaker: { walk: [3, -12] }, listener: { walk: [0, -12] }, metres: 3, hears: 'less' }
 //              speaker and listener are shots, as above; without `speaker`, the speaker stays where the case before left
 //              them. metres, if given, is how far apart the two should be found to be, within half a metre: it shows that
-//              both got there. hears is one of
+//              both got somewhere like it. speakerAt and listenerAt, if given, are where the listener's page should take
+//              each to be, [x, y, z] as the site's own `where` and `me` give it, within a quarter of a metre: give them
+//              where it matters which of two spots someone is at (two floors, the two sides of a door), since a distance
+//              cannot tell. hears is one of
 //                'as usual'   the site says nothing of this voice: it is played as distance makes it
 //                'less'       the site makes it quieter than distance alone would, or duller, or thinner, and it is still heard
-//                'nothing'    the site makes it silent, though the server is still sending it
+//                'nothing'    the site's function makes it silent, though the server is still sending it. (Not for a voice
+//                             past the radius, of which the site is not asked: use { direct: 0 } there.)
 //                { ... }      numbers the page should report for this voice, each to within a twentieth, and a filter to within
-//                             a fiftieth of itself: any of level, distanceLevel, gain, direct, side, lowpassHz, highpassHz
-//                             (null for a filter that lets everything through), stereo and reverb. A radio might be
+//                             a fiftieth of itself: any of distance, level, distanceLevel, gain, direct, side, lowpassHz,
+//                             highpassHz (null for a filter that lets everything through), stereo and reverb. A radio might be
 //                             { level: 0.6, side: 0, reverb: 0 }
+//                             They are what voice.stats() gives for her (docs/VOICE.md, "Finding out what it is doing"), but
+//                             for stereo and reverb, which are the site's last answer (1 where it gave none). side is after
+//                             the site's stereo. The numbers are read once both have stood for a second and a half, and
+//                             through the four and a half seconds after: settled, with no glide in them.
+//              'as usual' wants the site's function to have answered nothing (an object that changes nothing does not
+//              pass). 'as usual' and 'less' also want sound at his ears, and 'nothing' wants none; numbers are checked as
+//              numbers and nothing else.
 //              The two are moved from case to case by a jump, six seconds after their last move: the server lets someone
-//              who has stood that long go nine times the place's max_speed, and two metres, in one move. Keep the spots of
-//              one case that near those of the last. These cases are run with the listener's reverb at nothing, as the
+//              who has stood that long go nine times the place's max_speed, and two metres, in one move. That is for each
+//              of the two, measured as the place's speed check measures (along the ground, unless its file counts height).
+//              Keep the spots of one case that near those of the last, and those of the first that near `speaker` and
+//              `listener`, which is where the two are when the cases begin. These cases are run with the listener's reverb at nothing, as the
 //              sides are measured: what the site says of the echo is in the numbers and not in the sound. No test can say
 //              how any of it sounds.
 //   phoneDensity   optional: the phone's pixel density (1 for a heavy scene)
@@ -54,7 +67,7 @@ const { site, launch, fakeMicrophone, serveLibrary, watch, checker, GL } = requi
 
 const SITE = site(), AT = SITE.voice;
 if (!AT || !AT.speaker || !AT.listener || !AT.onRight || !AT.onLeft) { console.error('test/site.cjs needs a "voice" entry with speaker, listener, onRight and onLeft: the top of ' + __filename + ' says what they are'); process.exit(1); }
-const HEARS = ['as usual', 'less', 'nothing'], NUMBERS = ['level', 'distanceLevel', 'gain', 'direct', 'side', 'lowpassHz', 'highpassHz', 'stereo', 'reverb'];
+const HEARS = ['as usual', 'less', 'nothing'], NUMBERS = ['distance', 'level', 'distanceLevel', 'gain', 'direct', 'side', 'lowpassHz', 'highpassHz', 'stereo', 'reverb'];
 if (AT.between !== undefined && !(Array.isArray(AT.between) && AT.between.every((c) => c && typeof c.name === 'string' && c.listener && (HEARS.includes(c.hears) || (c.hears && typeof c.hears === 'object' && Object.keys(c.hears).every((key) => NUMBERS.includes(key))))))) {
   console.error('test/site.cjs: "between" under "voice" must be a list of cases, each with a name, a listener and what it hears (' + HEARS.map((h) => '\'' + h + '\'').join(', ') + ', or some of the numbers ' + NUMBERS.join(', ') + '): the top of ' + __filename + ' says what they are'); process.exit(1);
 }
@@ -210,7 +223,10 @@ const { check, fails } = checker();
       const where = '"' + c.name + '": ';
       if (!n) { check(where + 'her voice reaches his page there', false, { arrived: got.arrived, hint: 'nothing of her voice was waiting to be played. Are the two within the radius in place.json of each other, and within reach of the case before (the top of this tool)?' }); continue; }
       if (c.metres !== undefined) check(where + 'they are ' + c.metres + ' metres apart, as the case says', Math.abs(n.distance - c.metres) <= 0.5, { found: n.distance });
-      const said = { distance: n.distance, distanceLevel: n.distanceLevel, level: n.level, between: n.between, gain: n.gain, lowpassHz: n.lowpassHz, highpassHz: n.highpassHz, direct: n.direct, side: n.side, loudest: got.loudest, arrived: got.arrived };
+      for (const [key, who, found] of [['speakerAt', 'she', n.them], ['listenerAt', 'he', n.me]]) {
+        if (c[key] !== undefined) check(where + who + ' is at ' + JSON.stringify(c[key]) + ', by his page\'s account', Array.isArray(found) && Array.isArray(c[key]) && c[key].length === 3 && Math.hypot(found[0] - c[key][0], found[1] - c[key][1], found[2] - c[key][2]) <= 0.25, { found });
+      }
+      const said = { me: n.me, them: n.them, distance: n.distance, distanceLevel: n.distanceLevel, level: n.level, between: n.between, gain: n.gain, lowpassHz: n.lowpassHz, highpassHz: n.highpassHz, direct: n.direct, side: n.side, loudest: got.loudest, arrived: got.arrived };
       if (c.hears === 'as usual') check(where + 'the site says nothing of her voice, and it is played as distance makes it', n.between === null && Math.abs(n.direct - n.distanceLevel) < 0.02 && got.loudest > 0.0003, said);
       else if (c.hears === 'less') check(where + 'the site makes her quieter than distance alone would, or duller, or thinner, and she is still heard', n.between !== null && (n.direct < n.distanceLevel - 0.02 || n.lowpassHz !== null || n.highpassHz !== null) && got.loudest > 0.0003, said);
       else if (c.hears === 'nothing') check(where + 'the site makes her silent, though her voice is still being sent', n.between !== null && n.direct < 0.001 && got.loudest < 0.002 && got.arrived > 20, said);

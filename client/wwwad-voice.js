@@ -367,6 +367,7 @@ function wwwadVoice(o) {
       }
     }
     s.level = level; s.side = side; s.distance = d; s.distanceLevel = distanceLevel; s.between = said;
+    s.me = a || null; s.them = b || null;                  // for stats(), so that a test can see where the page took the two to be
     let first = s.set === undefined;                       // their first sound: nothing to glide from
     if (first) s.set = {};
     let share = 1 / 3;                                     // how much of the way each number goes this time: see `ease`
@@ -393,7 +394,12 @@ function wwwadVoice(o) {
       // outright. That is the start of each stretch of speech. Someone who was moved by a Places menu while they were
       // silent, or who turned their microphone off and on behind a wall, is heard as they should be from their first word.
       if (!sounding) first = true;
+      // The same goes for every number but the gain while that gain is at nothing and is to stay there: nothing of theirs can
+      // be heard, in the voice or in the echo. So someone speaking all the while, who comes back into hearing through a
+      // door or from another room, comes back as they should be: the rest was put right while they could not be heard.
+      const unheard = s.set.wall === 0 && gain === 0;
       ease(s, 'wall', s.wall.gain, gain, first, share);
+      if (unheard) first = true;
       easeHz(s, 'dull', s.dull.frequency, Math.min(lowpassHz, ctx.sampleRate / 2), first, share);
       easeHz(s, 'band', s.band.frequency, said ? said.highpassHz : 0, first, share);
     }
@@ -580,7 +586,8 @@ registerProcessor('wwwad-voice-chop', Chop);`;
         gateOpen: !!mic && mic.step - 1 <= mic.openUntil, room: mic ? mic.room : null, loud: mic ? mic.loud : null,
         // For each voice: what hearing() gives, and what is set on its sound (`set`), how far behind it is played and how much
         // of it is waiting to be played, in seconds.
-        speakers: [...speakers.values()].map((s) => Object.assign(heard(s), { id: s.id, played: s.played, set: Object.assign({}, s.set), behind: s.behind, queued: Math.max(0, s.next - now) })) }, count);
+        // `me` and `them` are where the site last said the visitor and the speaker were.
+        speakers: [...speakers.values()].map((s) => Object.assign(heard(s), { id: s.id, played: s.played, set: Object.assign({}, s.set), behind: s.behind, queued: Math.max(0, s.next - now), me: s.me || null, them: s.them || null })) }, count);
     },
   };
 }

@@ -282,6 +282,28 @@ const near = (x, y, by = 0.03) => typeof x === 'number' && Math.abs(x - y) <= by
     return { was: start.set.wall, between: rows.some((row) => row[1] > 0.35 && row[1] < 0.95), there: there ? there[0] : null, wall: rows[rows.length - 1][1], dull: rows[rows.length - 1][2] };
   }, ben.id);
   check('she jumps behind the wall while he is speaking: he glides to what the wall makes him, in under half a second', jump.was === 1 && jump.there !== null && jump.there < 0.5 && near(jump.wall, 0.3, 0.005) && near(jump.dull, 800, 10), jump);
+  // Someone who speaks all the while and cannot be heard (a shut door): when the answer changes, every number but the gain is
+  // put right at once, there being nothing of him to click, so that when he is heard again he is as he should be. It is
+  // done inside one stretch of his speech (his sound file rests every three seconds, and nothing of him arrives while it
+  // does), so that it is this rule that is seen and not the start of a stretch.
+  const back = await ada.page.evaluate(async (id) => {
+    const his = () => __plain.voice.stats().speakers.find((s) => s.id === id);
+    const sleep = (ms) => new Promise((done) => setTimeout(done, ms)), limit = performance.now() + 12000;
+    while (his().queued > 0 && performance.now() < limit) await sleep(4);        // his rest
+    while (his().queued === 0 && performance.now() < limit) await sleep(4);      // and his next word
+    await sleep(300);
+    __plain.lies.forced = { gain: 0 };
+    while (his().set.wall !== 0 && performance.now() < limit) await sleep(4);
+    __plain.lies.forced = { level: 0.6, lowpassHz: 3400, highpassHz: 300, stereo: 0, reverb: 0 };
+    const t0 = performance.now(), rows = [];
+    while (performance.now() - t0 < 1000) { const s = his(); rows.push([s.set.wall, s.set.dull, s.set.band, s.set.gain, s.set.send, (performance.now() - t0) / 1000, s.queued]); await sleep(4); }
+    const right = (row) => row[1] === 3400 && row[2] === 300 && row[3] === 0.6 && row[4] === 0;
+    const heard = rows.filter((row) => row[0] > 0), there = rows.find(right);
+    return { there: there ? there[5] : null, heardFrom: heard.length ? heard[0][5] : null, wall: rows[rows.length - 1][0], first: heard[0], wrong: heard.filter((row) => !right(row)).length, rested: rows.some((row) => row[6] === 0) };
+  }, ben.id);
+  // (Left to glide, the filter would take a quarter of a second to get there and the level longer: no faster than he comes back.)
+  check('he speaks all the while behind a shut door, and the answer becomes a radio\'s: at once, while nothing of him can be heard, he is put in the radio\'s band, at its level and dry, and so he is from the first of him that is heard again', !back.rested && back.there !== null && back.there < 0.12 && back.heardFrom !== null && back.there < back.heardFrom && back.wrong === 0 && back.wall > 0.9, back);
+  await unforce();
 
   console.log('--- someone else speaking');
   await through({ gain: 0 });
