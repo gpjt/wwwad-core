@@ -620,7 +620,7 @@ two floors one above the other.
 - `'as usual'` and `'less'` also want sound at the listener's ears,
   and `'nothing'` wants none. Numbers are checked as numbers and
   nothing else: each within 0.05, whatever its size, and a filter
-  within a fiftieth of itself. So `direct: 0.07` would pass at
+  within a fiftieth of itself. So `direct: 0.04` would pass at
   nothing: for a faint voice check `gain`, which is not small.
 - `metres` is loose, to half a metre. Where it matters which of two
   spots someone is at (two floors, the two sides of a door), give
