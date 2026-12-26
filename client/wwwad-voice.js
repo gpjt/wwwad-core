@@ -34,6 +34,10 @@
 //                                           // looked at. (How loud voices are is not said here but to the sound controls, as
 //                                           // their `mix`, which takes that same JSON.) A value for one of TUNE's keys that
 //                                           // does not fit its range is not used, and a console warning names it
+//     between: ({ id, me, them, distance, distanceLevel }) => null or { level, gain, lowpassHz, highpassHz, stereo, reverb },
+//                                           // optional: what lies between the visitor and someone they hear, by this site's own
+//                                           // geometry: a wall, a floor, a shut door, a radio. Asked for every 20 ms of each
+//                                           // voice. "What lies between two people", below, has what each number does
 //     changed: (what) => {},                // optional: told when `available`, `listening` or `sending` has changed; what is
 //                                           // 'dropped' when the microphone was let go because the visitor stopped being a denizen
 //     notice: (text) => {},                 // optional: something the visitor should be told (a browser that cannot do it)
@@ -44,7 +48,8 @@
 //   voice.speak(on), voice.sending          // open the microphone, or let it go. A promise: it fails with an Error whose message
 //                                           // can be shown when the microphone cannot be had
 //   voice.beingSent                         // true while the visitor is speaking and it is going out
-//   voice.hearing()                         // who is being heard now: [{ distance, level, side }]
+//   voice.hearing()                         // who is being heard now: [{ distance, level, side, distanceLevel, between, gain,
+//                                           // lowpassHz, highpassHz, direct }], the last six for what the site's `between` is doing
 //   voice.wake()                            // call at a press or a key while listening: a browser may hold sound back until one
 //   voice.TUNE, voice.tune, voice.setTune(key, value)       // the numbers that can be tuned, what they are now, and setting one
 //   voice.stats()                           // counts, for a test or for someone looking into a fault
@@ -112,6 +117,48 @@ function wwwadVoice(o) {
   const GATE_LEAST = 0.004;                                // and never less than this (-48 dB), however quiet the room
   const GATE_HOLD = 25;                                    // messages (half a second) sent on after the last loud one, so the end of a word is not cut
   const GATE_BEFORE = 3;                                   // messages from just before the first loud one that are sent too, so the start is not cut
+
+  // --- what lies between two people ------------------------------------------------------------------------------------
+  // A site may say, for each voice, what its own geometry puts between the visitor and the speaker: `between`, which is given
+  // { id, me, them, distance, distanceLevel } and returns nothing (a clear path: the voice is played as it always was) or some
+  // of these. docs/VOICE.md, "What lies between two people", is the guide.
+  //   gain        0 to 1. Multiplies the voice and what it sends to the echo alike. A wall, a floor; 0 is a shut door
+  //   lowpassHz   200 to 20000. What is above this is dulled, by 12 dB an octave, in the voice and in its echo alike
+  //   level       0 to 1. Takes the place of what distance would make it (distanceLevel). `gain` still multiplies it
+  //   highpassHz  20 to 5000. What is below this is thinned, likewise: with lowpassHz, the narrow band of a radio
+  //   stereo      0 to 1. Multiplies how far to one side the voice is put. 0 is the middle of the head, with no far-ear delay
+  //   reverb      0 to 1. Multiplies what this voice sends to the echo, after `gain`. 0 is a dry voice
+  // me and them are what the site's own `me` and `where` gave a moment before; distance is the straight line between them;
+  // distanceLevel is how loud distance alone would make this voice, 0 to 1; id is the speaker's, for a site that keeps what it
+  // worked out for them. It is not asked about someone whose place is not known, nor about someone beyond the radius: they
+  // are played at nothing. Without `between`, none of this is in the page's sound at all.
+  const between = typeof o.between === 'function' ? o.between : null;
+  const BETWEEN = { level: [0, 1], gain: [0, 1], lowpassHz: [200, 20000], highpassHz: [20, 5000], stereo: [0, 1], reverb: [0, 1] };
+  const SOON = 0.04;                                       // seconds: sound that will be playing this soon is counted as playing (volume, below)
+  // A function that throws, or returns what it may not, is told of once for each kind of fault, and that voice is played as
+  // if it had returned nothing: a site's mistake should not take voice away. The tests count a warning as a failure.
+  const complained = new Set();
+  function complain(kind, text) {
+    if (complained.has(kind)) return;
+    complained.add(kind); console.warn('wwwadVoice: between ' + text + '. That voice is played as if it had returned nothing');
+  }
+  // Ask the site about one voice. Gives null for a clear path, or every number with what was left out filled in (but for
+  // `level`, which stays undefined: left out, distance decides).
+  function ask(s, a, b, d, distanceLevel) {
+    let said;
+    try { said = between({ id: s.id, me: a, them: b, distance: d, distanceLevel }); }
+    catch (err) { complain('threw', 'threw an error (' + (err && err.message) + ')'); return null; }
+    if (said === null || said === undefined) return null;
+    if (typeof said !== 'object') { complain('shape', 'returned a ' + typeof said + ', where it must return nothing or an object'); return null; }
+    for (const key of Object.keys(said)) {
+      const range = BETWEEN[key], value = said[key];
+      if (!range) { complain('key ' + key, 'returned "' + key + '", which is not one of ' + Object.keys(BETWEEN).join(', ')); return null; }
+      if (value === undefined || value === null) continue;
+      if (typeof value !== 'number' || !isFinite(value) || value < range[0] || value > range[1]) { complain('value ' + key, 'returned ' + key + ': ' + String(value) + ', which must be a number from ' + range[0] + ' to ' + range[1]); return null; }
+    }
+    const or = (value, otherwise) => (value === undefined || value === null ? otherwise : value);
+    return { level: or(said.level, undefined), gain: or(said.gain, 1), lowpassHz: or(said.lowpassHz, Infinity), highpassHz: or(said.highpassHz, 0), stereo: or(said.stereo, 1), reverb: or(said.reverb, 1) };
+  }
 
   let settings = null;                                     // the place's voice settings while we are a denizen where there is voice, else null
   let listening = false, sending = false;                  // what has been asked for: to hear, and to be heard
@@ -233,6 +280,16 @@ function wwwadVoice(o) {
       s.input.connect(s.gain); s.gain.connect(s.left); s.gain.connect(s.right); s.left.connect(s.leftLate); s.right.connect(s.rightLate);
       s.leftLate.connect(s.both, 0, 0); s.rightLate.connect(s.both, 0, 1); s.both.connect(out);
       s.input.connect(s.send); s.send.connect(reverb.into);
+      s.head = s.input;                                     // where their sound goes in
+      if (between) {
+        // What lies between: their sound is thinned, dulled and turned down before anything else is done to it, so that the
+        // echo is sent what the ear is. A high-pass at nothing and a low-pass at half the sample rate let everything through.
+        s.band = ctx.createBiquadFilter(); s.band.type = 'highpass'; s.band.Q.value = -3; s.band.frequency.value = 0;
+        s.dull = ctx.createBiquadFilter(); s.dull.type = 'lowpass'; s.dull.Q.value = -3; s.dull.frequency.value = ctx.sampleRate / 2;
+        s.wall = ctx.createGain();
+        s.band.connect(s.dull); s.dull.connect(s.wall); s.wall.connect(s.input);
+        s.head = s.band; s.queue = [];                      // queue: what the site said of each piece of their sound still to be played
+      }
       try {
         s.decoder = new AudioDecoder({ output: (sound) => play(s, sound), error: () => forgetSpeaker(id) });
         s.decoder.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1 });
@@ -267,50 +324,111 @@ function wwwadVoice(o) {
       else if (gap >= PAUSE_STEPS) s.behind = Math.max(BEHIND, s.behind - BEHIND_LESS);                // a new stretch of speech: come back toward the usual
       s.next = now + s.behind;
     } else if (s.next > now + s.behind + PILE) { count.thrownAway++; return; }       // a pile arrived at once after a stall: sound that late is worth nothing
-    volume(s, now);
+    volume(s, now, frames / rate);
     const buffer = ctx.createBuffer(1, frames, rate); buffer.copyToChannel(samples, 0);
-    const source = ctx.createBufferSource(); source.buffer = buffer; source.connect(s.input); source.start(s.next);
+    const source = ctx.createBufferSource(); source.buffer = buffer; source.connect(s.head); source.start(s.next);
     s.next += frames / rate; s.played++; count.played++;
+    if (between && !again) again = setInterval(askAgain, STEP * 1000);
+  }
+  // A site that says what lies between two people is asked again every 20 ms for as long as any of a voice is still waiting
+  // to be played, even when no more of it arrives: a door may shut on the last words of a sentence. (A browser slows a
+  // page's timers when the page is not being looked at, to one a second: there, those last words may be shut out late.)
+  let again = null;
+  function askAgain() {
+    const now = ctx ? ctx.currentTime : 0; let waiting = false;
+    for (const s of speakers.values()) {
+      if (s.next <= now) continue;
+      waiting = true;
+      if (performance.now() - s.asked >= STEP * 900) volume(s, now);       // not if their own sound has just asked
+    }
+    if (!waiting) { clearInterval(again); again = null; }
   }
   // How loud someone is: full when close, falling away evenly to nothing at the place's radius, which is where the server stops
   // sending them. Measured in a straight line, height included, as the server measures it in every place.
   // And which side they are on: -1 is straight to the visitor's left, 1 straight to the right, 0 ahead, behind, above or below.
-  function volume(s, now) {
+  //
+  // `queuing` is given when this is called for a piece of their sound about to be queued: how many seconds of it there are.
+  function volume(s, now, queuing) {
     const a = o.me(), b = o.where(s.id);
-    let level = 0, side = 0, d = null;
+    let level = 0, side = 0, d = null, distanceLevel = 0, said = null;
     if (a && b) {
       const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
       d = Math.hypot(dx, dy, dz);
-      if (settings) level = Math.max(0, Math.min(1, (settings.radius - d) / Math.max(0.1, settings.radius - FULL_WITHIN)));
+      if (settings) distanceLevel = Math.max(0, Math.min(1, (settings.radius - d) / Math.max(0.1, settings.radius - FULL_WITHIN)));
+      // What the site says lies between them, if it says anything (ask, above). Its own level takes the place of distance's.
+      if (between && settings && d <= settings.radius) said = ask(s, a, b, d, distanceLevel);
+      level = said && said.level !== undefined ? said.level : distanceLevel;
       if (settings && d > SIDE_FROM) {
         // How much of the way to them is to the right: read off the visitor's right-hand side.
         let across = 0;
         if (o.right) { const r = o.right(), long = Math.hypot(r[0], r[1], r[2]); if (long > 0.001) across = (dx * r[0] + dy * r[1] + dz * r[2]) / long; }
         side = Math.max(-1, Math.min(1, across / d)) * Math.min(1, (d - SIDE_FROM) / (SIDE_BY - SIDE_FROM));
+        if (said) side *= said.stereo;
       }
     }
-    s.level = level; s.side = side; s.distance = d;
-    const first = s.set === undefined;                     // their first sound: nothing to glide from
+    s.level = level; s.side = side; s.distance = d; s.distanceLevel = distanceLevel; s.between = said;
+    let first = s.set === undefined;                       // their first sound: nothing to glide from
     if (first) s.set = {};
-    ease(s, 'gain', s.gain.gain, level, first);
+    let share = 1 / 3;                                     // how much of the way each number goes this time: see `ease`
+    if (between) {
+      // Here this is called by the clock as well as by their sound, so the share is worked out from how long it is since
+      // the last time: a third for 20 ms, as it is when their sound alone calls it, and a change takes as long either way.
+      const clock = performance.now();
+      if (s.asked !== undefined) share = 1 - Math.pow(2 / 3, Math.min(10, (clock - s.asked) / (STEP * 1000)));
+      s.asked = clock;
+      // The site's gain and low-pass are what stand for a wall or a door, and for those a piece of sound is heard only as
+      // far as the path allowed both when it arrived and while it is played: the lower of the two answers. So a door that
+      // shuts cuts off words already waiting to be played, and a door that opens lets through nothing that arrived while it
+      // was shut: the voice comes up only when what is playing is sound that arrived after. Each piece's answer is kept
+      // until it has been played. (The other numbers follow the answer of the moment, as distance does.)
+      let gain = said ? said.gain : 1, lowpassHz = said ? said.lowpassHz : Infinity, sounding = false, counted = 0;
+      if (queuing) s.queue.push({ at: s.next, end: s.next + queuing, gain, lowpassHz });
+      while (s.queue.length && s.queue[0].end <= now) s.queue.shift();
+      for (const piece of s.queue) {                       // in the order they play: what is playing, what will be within SOON, or failing those the next
+        if (counted && piece.at > now + SOON) break;
+        if (piece.at <= now) sounding = true;
+        gain = Math.min(gain, piece.gain); lowpassHz = Math.min(lowpassHz, piece.lowpassHz); counted++;
+      }
+      // With nothing of theirs sounding at this moment there is nothing to click, so nothing glides: every number is set
+      // outright. That is the start of each stretch of speech. Someone who was moved by a Places menu while they were
+      // silent, or who turned their microphone off and on behind a wall, is heard as they should be from their first word.
+      if (!sounding) first = true;
+      ease(s, 'wall', s.wall.gain, gain, first, share);
+      easeHz(s, 'dull', s.dull.frequency, Math.min(lowpassHz, ctx.sampleRate / 2), first, share);
+      easeHz(s, 'band', s.band.frequency, said ? said.highpassHz : 0, first, share);
+    }
+    ease(s, 'gain', s.gain.gain, level, first, share);
     const late = tune.farDelay ? tune.farDelayMs / 1000 : 0;
-    ease(s, 'left', s.left.gain, 1 - (1 - tune.farEar) * Math.max(0, side), first);
-    ease(s, 'right', s.right.gain, 1 - (1 - tune.farEar) * Math.max(0, -side), first);
-    ease(s, 'leftLate', s.leftLate.delayTime, late * Math.max(0, side), first);
-    ease(s, 'rightLate', s.rightLate.delayTime, late * Math.max(0, -side), first);
-    ease(s, 'send', s.send.gain, level > 0 ? Math.pow(level, tune.reverbFar) : 0, first);
+    ease(s, 'left', s.left.gain, 1 - (1 - tune.farEar) * Math.max(0, side), first, share);
+    ease(s, 'right', s.right.gain, 1 - (1 - tune.farEar) * Math.max(0, -side), first, share);
+    ease(s, 'leftLate', s.leftLate.delayTime, late * Math.max(0, side), first, share);
+    ease(s, 'rightLate', s.rightLate.delayTime, late * Math.max(0, -side), first, share);
+    ease(s, 'send', s.send.gain, (level > 0 ? Math.pow(level, tune.reverbFar) : 0) * (said ? said.reverb : 1), first, share);
   }
   // Move one of a speaker's volumes (or delays) a third of the way to where it should be, and set it outright. This is called
-  // for every 20 ms of their sound, so a change is spread over a tenth of a second or so and nothing clicks.
+  // for every 20 ms of their sound, so a change is spread over a tenth of a second or so and nothing clicks. (`share` is
+  // that third. Where a site says what lies between people it is called by the clock as well, and `share` is then what
+  // makes a change take as long: volume, above.)
   //
   // It used to be left to the browser, by asking each time for a glide to the new value (setTargetAtTime). Chrome did as
   // asked. On an iPhone, in Safari, a voice stayed as loud as it first was however far its speaker walked, until the server
   // stopped sending it (Giles and a second person, 20 December 2026). Asking for a new glide fifty times a second is the
   // likely cause: WebKit has a report of it behaving unpredictably. Setting a value outright is the plainest thing a page can
   // ask for, and the number is kept here, not read back, since a browser need not report a value it is gliding.
-  function ease(s, name, param, target, outright) {
+  function ease(s, name, param, target, outright, share) {
     const from = s.set[name];
-    const next = outright || from === undefined || Math.abs(target - from) < 1e-4 ? target : from + (target - from) / 3;
+    const next = outright || from === undefined || Math.abs(target - from) < 1e-4 ? target : from + (target - from) * share;
+    if (next !== from) { s.set[name] = next; param.value = next; }
+  }
+  // The same for where a filter begins, by ratio and not by hertz: from 4000 Hz to 1000 is as far, to an ear, as from 1000
+  // to 250. Below 20 Hz there is nothing to hear, so a high-pass on its way to nothing is set to nothing once it is there.
+  function easeHz(s, name, param, target, outright, share) {
+    const from = s.set[name];
+    let next = target;
+    if (!outright && from !== undefined) {
+      const a = Math.log(Math.max(20, from)), b = Math.log(Math.max(20, target));
+      if (Math.abs(b - a) > 0.02) next = Math.exp(a + (b - a) * share);
+    }
     if (next !== from) { s.set[name] = next; param.value = next; }
   }
   function forgetSpeaker(id) {
@@ -318,7 +436,7 @@ function wwwadVoice(o) {
     if (!s) return;
     speakers.delete(id);
     try { s.decoder.close(); } catch (err) { /* closed already */ }
-    for (const node of [s.input, s.gain, s.send, s.left, s.right, s.leftLate, s.rightLate, s.both]) node.disconnect();
+    for (const node of [s.band, s.dull, s.wall, s.input, s.gain, s.send, s.left, s.right, s.leftLate, s.rightLate, s.both]) if (node) node.disconnect();
   }
   function forgetSpeakers() { for (const id of [...speakers.keys()]) forgetSpeaker(id); }
 
@@ -433,21 +551,36 @@ registerProcessor('wwwad-voice-chop', Chop);`;
     settle();
   }
 
+  // What the page is doing with one voice, in numbers. level is how loud it is before the site's gain: what distance makes
+  // it (distanceLevel), unless the site gave a level of its own. between is what the site last answered, with what it left
+  // out filled in, or null. gain, lowpassHz and highpassHz are what is in use at this moment, which for the first two may
+  // be lower than the last answer (volume, above); a filter that is letting everything through is null. direct is how loud
+  // the voice itself is played, before which ear and the visitor's own volume: level times gain.
+  function heard(s) {
+    const set = s.set || {}, gain = set.wall === undefined ? 1 : set.wall, said = s.between;
+    return { distance: s.distance, level: s.level, side: s.side, distanceLevel: s.distanceLevel,
+      between: said ? { level: said.level, gain: said.gain, lowpassHz: isFinite(said.lowpassHz) ? said.lowpassHz : null, highpassHz: said.highpassHz || null, stereo: said.stereo, reverb: said.reverb } : null,
+      gain, lowpassHz: set.dull !== undefined && set.dull < ctx.sampleRate / 2 ? set.dull : null, highpassHz: set.band || null, direct: s.level * gain };
+  }
+
   return {
     get available() { return !!settings; }, get listening() { return listening; }, get sending() { return sending; }, listen, speak,
     get beingSent() { return !!mic && mic.step - 1 <= mic.openUntil; },
     // Whoever is being heard at this moment: how far off each is, and how loud they are being played (0 to 1). For the sound
     // menu to show, so that what the page means to do can be set beside what is heard.
-    hearing() { const now = ctx ? ctx.currentTime : 0; return [...speakers.values()].filter((s) => s.next > now - 0.5 && s.distance !== null && s.distance !== undefined).map((s) => ({ distance: s.distance, level: s.level, side: s.side })); },
+    hearing() { const now = ctx ? ctx.currentTime : 0; return [...speakers.values()].filter((s) => s.next > now - 0.5 && s.distance !== null && s.distance !== undefined).map(heard); },
     wake() { if (ctx && ctx.state !== 'running') { const r = ctx.resume(); if (r && r.catch) r.catch(() => {}); } },       // at a press or a key, in case the browser held the sound back until one
     TUNE: TUNE.map((d) => Object.assign({}, d)), get tune() { return Object.assign({}, tune); }, setTune,
     stats() {
       let peak = 0;
       if (meter) { const wave = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(wave); for (const v of wave) peak = Math.max(peak, Math.abs(v)); }
       const loudest = (a) => { const wave = new Float32Array(a.fftSize); let most = 0; a.getFloatTimeDomainData(wave); for (const v of wave) most = Math.max(most, Math.abs(v)); return most; };
+      const now = ctx ? ctx.currentTime : 0;
       return Object.assign({ ears: ears ? ears.map(loudest) : null, available: !!settings, listening, sending, microphone: !!mic && mic.stream.getTracks().some((t) => t.readyState === 'live'), connected: !!socket && socket.readyState === 1, peak, context: ctx ? ctx.state : null,
         gateOpen: !!mic && mic.step - 1 <= mic.openUntil, room: mic ? mic.room : null, loud: mic ? mic.loud : null,
-        speakers: [...speakers.values()].map((s) => ({ id: s.id, played: s.played, level: s.level, side: s.side, distance: s.distance, set: s.set, behind: s.behind })) }, count);
+        // For each voice: what hearing() gives, and what is set on its sound (`set`), how far behind it is played and how much
+        // of it is waiting to be played, in seconds.
+        speakers: [...speakers.values()].map((s) => Object.assign(heard(s), { id: s.id, played: s.played, set: Object.assign({}, s.set), behind: s.behind, queued: Math.max(0, s.next - now) })) }, count);
     },
   };
 }

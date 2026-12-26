@@ -242,6 +242,11 @@ the place file's `radius`, where the server stops sending it. Both
 measure a straight line, height included. With `right`, a voice comes
 from the side its speaker is on.
 
+**Walls, floors, doors, a radio.** The voice code knows none of
+them: a voice is the same through a wall as through an open door.
+A site that wants otherwise gives it a function, `between`: "What
+lies between two people", below.
+
 **How the place sounds.** `tune` gives the site's own values for the
 numbers the menu shows under "Advanced": how much the far ear hears of
 someone to one side, and the reverb (how much, how long, how dull, how
@@ -288,7 +293,10 @@ behaves, in two browsers on the Plain, one with a sound file for a
 microphone. `test/voices.test.cjs` has four browsers there, all
 speaking at once: each plays the other three together, and the rest
 carry on when one of them turns a microphone off and on, walks out of
-earshot, leaves, or loads the page again. A site need only show that it has joined the pieces up,
+earshot, leaves, or loads the page again. `test/between.test.cjs`
+has four there too, for a site's `between`: what each of its numbers
+does to the sound that comes out, and what happens to words waiting
+to be played when a door shuts or opens. A site need only show that it has joined the pieces up,
 and there is a tool for that, run from the site's folder:
 
 ```
@@ -308,9 +316,223 @@ That takes two people, or one person with two devices in different
 rooms, on a site with sign-in, served over https (a browser gives a
 microphone to no other page, but for one on `localhost`).
 
+## What lies between two people
+
+Left to itself, the voice code knows how far off someone is and which
+side they are on, and nothing more: a voice is the same through a wall
+as through an open door. A site knows its own walls. It may give
+`wwwadVoice` a function, `between`, which is asked about each voice
+being played and answers with up to six numbers; the voice code makes
+that one voice quieter, duller, centred or dry accordingly. It is
+optional. A site that gives none has none of it in its page's sound,
+and sounds exactly as it did.
+
+```
+voice = wwwadVoice({
+  ...,
+  between: ({ id, me, them, distance, distanceLevel }) => {
+    if (clearPath(me, them)) return null;      // nothing in the way: as it always was
+    return { gain: 0.3, lowpassHz: 1200 };     // a wall
+  },
+});
+```
+
+It came from two sites that wanted it (26 December 2026): Tallowwick,
+for walls and floors, and Vaporum Base, for a voice that must not pass
+between air and vacuum, a helmet radio, and an airlock. The Plain has
+the shortest example (`test/page/plain.js`: a wall with a door in it,
+and a patch with no air; `npm run plain`, then add `?between` to the
+address).
+
+**It changes what a page plays, and nothing else.** Nothing changes
+on the server or in the place file. Read these three before you build
+on it:
+
+- **It keeps nothing private.** The server still sends the voice, and
+  a page that is not ours could play it. A wall here is no more
+  private than speaking quietly eleven metres off. Never say or
+  suggest otherwise to a visitor.
+- **A voice you silence still takes a place.** The server sends each
+  listener the nearest `voices` people speaking (4 unless the place
+  file says more), whatever your page then does with them. Four
+  people talking behind a wall can keep a fifth, in plain view, from
+  being heard. Raising `voices` costs about 25 kbit/s for each
+  further voice a listener is sent.
+- **The radius is still the edge of everything.** Past it a voice is
+  played at nothing, whatever you return, and you are not asked.
+
+### What it is given
+
+| | |
+|---|---|
+| `me` | where the listener is: exactly what your own `me()` returned a moment before |
+| `them` | where the speaker is: exactly what your own `where(id)` returned |
+| `distance` | metres between those two points in a straight line |
+| `distanceLevel` | how loud distance alone would make this voice, 0 to 1: what is played if you return nothing |
+| `id` | the speaker's number for this visit, so that you can keep what you worked out for them between calls. Not for treating one person differently from another |
+
+The positions are your own, in your own coordinates: usually feet,
+since that is what the server is told. For a line from mouth to ear,
+add the height yourself. It is not asked about someone whose place is
+not known, nor about someone past the radius: both are played at
+nothing.
+
+### What it may return
+
+Nothing (`null` or `undefined`) for a clear path, or an object with
+any of these. A key left out, or given as `null`, is as the last
+column says.
+
+| key | range | what it does | left out |
+|---|---|---|---|
+| `gain` | 0 to 1 | Multiplies the voice **and** what it sends to the echo. A wall, a floor. 0 is silence: a shut door, vacuum | 1 |
+| `lowpassHz` | 200 to 20000 | Dulls the voice **and** what it sends to the echo: what is above this is taken down by 12 dB an octave | nothing is dulled |
+| `level` | 0 to 1 | Takes the place of `distanceLevel` for this voice: 1 is as loud as someone beside you. `gain` still multiplies it | distance decides |
+| `highpassHz` | 20 to 5000 | Thins the voice and what it sends to the echo: what is below this is taken down likewise. With `lowpassHz`, the narrow band of a radio | nothing is thinned |
+| `stereo` | 0 to 1 | Multiplies how far to one side the voice is put. 0 is the middle of the head, with no far-ear delay, however the listener turns | 1 |
+| `reverb` | 0 to 1 | Multiplies what this voice sends to the echo, after `gain`. 0 is a dry voice | 1 |
+
+Nothing here can make a voice louder than someone standing beside
+you, and the visitor's loudspeaker and Voices slider work every voice
+as before.
+
+**`level` takes the place of the distance curve. `gain` multiplies
+the result.** They are easy to confuse. For a wall, leave `level` out,
+so that walking away still makes a voice fade. Suppose a speaker 6.75
+metres off where the radius is 12: halfway from full at 1.5 metres to
+nothing, so `distanceLevel` is 0.5. This is what the voice itself is
+played at, before which ear and the visitor's own volume:
+
+| `between` returns | sum | played at |
+|---|---|---|
+| nothing | the distance curve | 0.5 |
+| `{ gain: 0.3 }` | 0.5 × 0.3 | 0.15 |
+| `{ level: 0.3 }` | 0.3 in place of the curve | 0.3 |
+| `{ level: 0.6, gain: 0.3 }` | 0.6 × 0.3 | 0.18 |
+
+The trap shows further off. At 9.9 metres `distanceLevel` is 0.2.
+Returning `{ level: 0.3 }` for a wall there would make the speaker
+louder through the wall than through the open door; `{ gain: 0.3 }`
+gives 0.06 and keeps the fade. (The example and the warning are
+Tallowwick's.)
+
+Some answers, with numbers that are only places to start: set your
+own by ear.
+
+| | returned |
+|---|---|
+| through a wall | `{ gain: 0.3, lowpassHz: 1200 }` |
+| through an open door | nothing |
+| one in air, one in vacuum | `{ gain: 0 }` |
+| both outside, by helmet radio | `{ level: 0.6, stereo: 0, reverb: 0, highpassHz: 300, lowpassHz: 3400 }` |
+| both in an airlock, with `p` of its air, from 0 to 1 | `{ level: 0.6 + (distanceLevel - 0.6) * p, stereo: p, reverb: p }` |
+
+### When it is asked, and how soon a change is heard
+
+- **For every 20 ms of each voice, as that sound is queued to be
+  played, and again every 20 ms for as long as any of it is still
+  waiting.** About fifty times a second for each person being heard,
+  never more than twice that, and the server sends four people at
+  most. So it is asked again and again while someone speaks, whether
+  or not anybody moves: it may look at a clock or a door. It is not
+  asked about someone who is silent. Keep it cheap, or keep your
+  answer for a pair and work it out again every tenth of a second.
+- **For `gain` and `lowpassHz`, a piece of sound is heard only as
+  far as the path allowed both when it arrived and while it is
+  played: the lower of the two answers.** Sound waits 0.12 to 0.4
+  seconds between arriving and being played. So a door that shuts
+  cuts off the words already waiting, and does so even if the speaker
+  has just stopped and no more of their voice arrives. And a door
+  that opens lets through nothing that arrived while it was shut: the
+  voice comes up only when what is playing arrived after. The other
+  four numbers follow the answer of the moment, as distance does.
+- **A change glides over about a tenth of a second**, as a change of
+  distance does, so that nothing clicks. The echo of words already
+  heard dies away by itself.
+- **Except when nothing of that voice is sounding**, which is the
+  start of every stretch of speech. Then every number is set
+  outright, there being nothing to click. Someone who was moved by a
+  Places menu while they were silent, or who turned a microphone off
+  and on behind a wall, is right from their first word.
+- A browser slows a page's timers when the page is not being looked
+  at, to about one a second. There, a door that shuts on someone's
+  last words may shut them out late.
+
+### When your function is wrong
+
+If it throws, or returns something that is not an object, a key that
+is not one of the six, or a number outside its range, the page says
+so in a console warning, once for each kind of fault, and that voice
+is played as if nothing had been returned. Voice goes on working. The
+shared tests count a warning as a failure, so you will see it.
+
+### Finding out what it is doing
+
+- `voice.hearing()` gives, for each voice being heard, `distance`,
+  `distanceLevel`, `level` (before your gain), `between` (what you
+  last answered, with what you left out filled in, or `null`),
+  `gain`, `lowpassHz` and `highpassHz` as they are in use at that
+  moment (a filter that lets everything through is `null`), `direct`
+  (`level` times `gain`: what the table above calls "played at") and
+  `side`. `voice.stats().speakers` has the same, by `id`, with `set`
+  (every value set on that voice's sound) and `queued` (seconds of it
+  waiting to be played). Enough for a view of your own while you
+  tune.
+- Under "Advanced" in the sound menu, the line about the nearest
+  voice tells your part from distance's: "played at 50% for distance
+  × 30% from the site = 15% direct, dulled above 1200 Hz".
+- "Copy settings as JSON" is unchanged. Your wall and radio numbers
+  live in your own code.
+
+### Testing it in your site
+
+`test/tools/voice.cjs` checks pairs of spots, if you list them as
+`between` under `voice` in your `test/site.cjs`:
+
+```
+voice: { speaker: ..., listener: ..., onRight: ..., onLeft: ...,
+  between: [
+    { name: 'through the open arch', speaker: { walk: [3.73, -12.1] }, listener: { walk: [3.73, -9.1] }, metres: 3, hears: 'as usual' },
+    { name: 'through the side wall', listener: { walk: [0.73, -12.1] }, metres: 3, hears: 'less' },
+    { name: 'under the deck', speaker: { walk: [-8, -14], under: 5 }, listener: { walk: [-8, -14], under: 1 }, metres: 4, hears: 'nothing' },
+    { name: 'on the radio', speaker: { walk: [33, -10] }, listener: { walk: [33, 0] }, metres: 10, hears: { level: 0.6, side: 0, reverb: 0 } },
+  ] },
+```
+
+`hears` is `'as usual'` (you say nothing of that voice), `'less'`
+(quieter than distance alone, or duller, or thinner, and still
+heard), `'nothing'` (silent, though still sent), or some of the
+numbers the page should report. The top of the tool has the rest,
+with how far apart the spots of one case may be from those of the
+last. Give a case on each side of whatever you model: the same
+distance through a wall and through its door, two floors one above
+the other. What each number does to the sound, and the timing above,
+are tested here, in `test/between.test.cjs`, not by the tool. No test
+can say how it sounds: that takes two people, and the numbers want
+setting by ear.
+
+### Three more things to know
+
+- **Each listener's page decides alone.** If your answer depends on a
+  clock, two devices whose clocks differ will disagree for that long:
+  one may hear the other a moment before being heard. Core gives a
+  page no shared clock.
+- **Several voices are added together, with nothing holding the
+  total down** ("Not done", below). A voice given a `level` does not
+  fade with distance, so four people on a radio at a constant full
+  level would be louder than a device can play. Set a radio's `level`
+  well under 1.
+- **Do not make it the only sign of a wall.** A visitor who is
+  watching, or whose sound is off, hears none of it.
+
 ## Not done
 
 - A way to mute one person, or to see who is speaking.
+- More of what lies between two people than the six numbers above: a
+  voice that seems to come through a doorway and not through the wall
+  beside it, a different echo for each room, and for a radio more
+  than a narrow band (a compressor, say). Asked for by the two sites
+  it was built for, and left until the six have been heard.
 - Anything that holds down how loud several voices are together.
   Each is played as loud as it arrives, turned down for distance,
   and they are added: several people close by who all speak at once

@@ -10,9 +10,14 @@
 // in the south-west is a portal. By default it leads back to this page's own
 // "Far side"; a test points it at a second server. The compass in the
 // north-east is a picture: the Plain's one static file.
+//
+// With ?between in the address (or when a test asks) the Plain also has a wall
+// and a patch with no air, to show how a site says what lies between two
+// people who hear each other: "What lies between two people", below.
 // ===========================================================================
 
 const TEST = window.__PLAIN_TEST__ || {};                  // { portal: ':8770/' } points the portal at another site
+const trial = window.__plainTrial || {};                   // what a test of voice asks of the page: see "voice, and the buttons for it", below
 const $ = (id) => document.getElementById(id);
 const HALF = 20, SPEED = 4;                                // the place is 40 m square (place.json's bounds); the visitor moves at 4 m/s, under the place's max_speed
 const PLACES = [['Middle', 0, 0, 0, 0], ['Far side', 12, 0, -8, 90]];      // name, x, y, z, heading in degrees: the same spots as place.json's arrivals
@@ -55,9 +60,44 @@ const compass = new Image(); let picture = 'asked for';
 compass.onload = () => { picture = 'here'; }; compass.onerror = () => { picture = 'missing'; };
 compass.src = wwwadStatic('pictures', 'compass.svg');
 
+// --- what lies between two people ----------------------------------------------------------------------------------------
+// The voice code plays each voice by distance and by side, and knows nothing of what is in the way. A site that does know
+// gives it a function, `between`, which is asked about each voice fifty times a second and answers with a few numbers
+// (wwwad-voice.js has them; docs/VOICE.md, "What lies between two people", is the guide). The Plain's are these:
+//   - a wall running north to south, with a door in it that is the whole wall: shut, a voice through it is quieter and
+//     duller; open, it is as if there were no wall;
+//   - a patch in the south-east with no air. Two people in it hear each other by radio: as loud at twelve metres as at one,
+//     in the middle of the head, with no echo, in a narrow band. Someone in it and someone out of it hear nothing of each
+//     other at all.
+// This changes what a page plays and nothing else. The server still sends the voice, so none of it keeps anything private.
+const WALLED = !!trial.between || /[?&]between\b/.test(location.search);
+const WALL = { x: 3, z0: -10, z1: 2, open: false, through: { gain: 0.3, lowpassHz: 800 } };
+const RADIO = { x0: 8, x1: 20, z0: 6, z1: 20, on: { level: 0.6, stereo: 0, reverb: 0, highpassHz: 300, lowpassHz: 3400 } };
+const onRadio = (p) => p[0] >= RADIO.x0 && p[0] <= RADIO.x1 && p[2] >= RADIO.z0 && p[2] <= RADIO.z1;
+function throughWall(a, b) {                                // does the straight line from a to b cross the wall?
+  if ((a[0] - WALL.x) * (b[0] - WALL.x) >= 0) return false; // both on one side of it
+  const z = a[2] + (b[2] - a[2]) * (WALL.x - a[0]) / (b[0] - a[0]);
+  return z >= WALL.z0 && z <= WALL.z1;
+}
+const lies = { asked: 0, forced: undefined };              // for a test: how often the voice code has asked, and an answer to give whatever the geometry
+function between({ me, them }) {                           // where the listener is and where the speaker is, as this page gave them to the voice code
+  lies.asked++;
+  if (lies.forced !== undefined) { if (lies.forced === 'throw') throw new Error('made to fail'); return lies.forced; }
+  if (onRadio(me) !== onRadio(them)) return { gain: 0 };   // one has air round them and the other has none: nothing passes
+  if (onRadio(me)) return RADIO.on;
+  if (!WALL.open && throughWall(me, them)) return WALL.through;
+  return null;                                             // nothing in the way: the voice is played as it always was
+}
+
 function paint() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   g.clearRect(0, 0, w, h);
+  if (WALLED) {
+    g.fillStyle = 'rgba(120, 160, 255, 0.10)'; g.fillRect(sx(RADIO.x0), sy(0, RADIO.z0), (RADIO.x1 - RADIO.x0) * scale, (RADIO.z1 - RADIO.z0) * scale);
+    g.fillStyle = 'rgba(244, 244, 244, 0.5)'; g.font = '12px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('No air: radio', sx((RADIO.x0 + RADIO.x1) / 2), sy(0, RADIO.z1) - 8);
+    g.beginPath(); g.moveTo(sx(WALL.x), sy(0, WALL.z0)); g.lineTo(sx(WALL.x), sy(0, WALL.z1));
+    g.strokeStyle = '#f4f4f4'; g.lineWidth = 4; g.setLineDash(WALL.open ? [4, 8] : []); g.stroke(); g.setLineDash([]);
+  }
   if (picture === 'here') g.drawImage(compass, sx(HALF - 5), sy(0, -HALF + 1), 4 * scale, 4 * scale);
   g.strokeStyle = 'rgba(244, 244, 244, 0.08)'; g.lineWidth = 1;
   for (let i = -HALF; i <= HALF; i += 5) { g.beginPath(); g.moveTo(sx(i), sy(0, -HALF)); g.lineTo(sx(i), sy(0, HALF)); g.moveTo(sx(-HALF), sy(0, i)); g.lineTo(sx(HALF), sy(0, i)); g.stroke(); }
@@ -125,9 +165,9 @@ net.bind();
 // With no server there is no voice, and then the sound controls show nothing: the Plain makes no sound of its own. A site
 // that does passes `background` to wwwadSound. The visitor's right-hand side is worked out from the way they face (yaw 0
 // looks along −Z, so their right is +X); a site with a 3D camera takes the camera's.
-// A test may set `window.__plainTrial` before the page starts (voice.test.cjs): `tune` and `mix`, as a site would give them, and
-// `background: true` for a stand-in for a site's own sound, which makes none and only remembers what it was last told.
-const trial = window.__plainTrial || {};
+// A test may set `window.__plainTrial` before the page starts (voice.test.cjs): `tune` and `mix`, as a site would give them,
+// `background: true` for a stand-in for a site's own sound, which makes none and only remembers what it was last told, and
+// `between: true` for the wall and the radio (between.test.cjs).
 let sound = null, told = null;
 const voice = net.client ? wwwadVoice({
   client: net.client,
@@ -135,6 +175,7 @@ const voice = net.client ? wwwadVoice({
   where: (id) => { const v = net.visitors.get(id); return v ? [v.x, v.y, v.z] : null; },
   right: () => [Math.cos(me.yaw), 0, -Math.sin(me.yaw)],
   tune: trial.tune,
+  between: WALLED ? between : undefined,                    // what lies between two people, for a site that knows: above
   changed: (what) => { if (sound) sound.voiceChanged(what); }, notice: (text) => { if (sound) sound.note(text); },
 }) : null;
 sound = wwwadSound({ buttons: $('sound'), box: $('soundBox'), voice, mix: trial.mix, background: trial.background ? (play, level) => { told = { play, level }; } : undefined, wake: () => { if (voice) voice.wake(); }, refocus: () => canvas.focus({ preventScroll: true }) });
@@ -156,5 +197,5 @@ function frame(t) {
 requestAnimationFrame(frame);
 
 // For the tests, and for poking at from the console.
-window.__plain = { me, net, ways, keys, goTo, PLACES, PORTAL, voice, sound, told: () => told, picture: () => [picture, compass.naturalWidth, compass.src], others: () => others.map((v) => ({ id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw })) };
+window.__plain = { me, net, ways, keys, goTo, PLACES, PORTAL, WALL, RADIO, lies, voice, sound, told: () => told, picture: () => [picture, compass.naturalWidth, compass.src], others: () => others.map((v) => ({ id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw })) };
 window.__ready = true;

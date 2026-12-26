@@ -20,6 +20,25 @@
 //              A sound that fades in and out may give its loudness as it is at that moment: the test waits for it to settle,
 //              and counts under a hundredth of full as not played. If your site makes no sound under test unless a test
 //              asks for it (as the site template's notes recommend), ask for it in `cfg`, below, or this fails at the press.
+//   between    only for a site that gives wwwadVoice a `between` function, to say what lies between two people
+//              (docs/VOICE.md, "What lies between two people"): a list of cases, each a pair of spots and what the listener's
+//              page should make of the voice there.
+//                { name: 'through the side wall', speaker: { walk: [3, -12] }, listener: { walk: [0, -12] }, metres: 3, hears: 'less' }
+//              speaker and listener are shots, as above; without `speaker`, the speaker stays where the case before left
+//              them. metres, if given, is how far apart the two should be found to be, within half a metre: it shows that
+//              both got there. hears is one of
+//                'as usual'   the site says nothing of this voice: it is played as distance makes it
+//                'less'       the site makes it quieter than distance alone would, or duller, or thinner, and it is still heard
+//                'nothing'    the site makes it silent, though the server is still sending it
+//                { ... }      numbers the page should report for this voice, each to within a twentieth, and a filter to within
+//                             a fiftieth of itself: any of level, distanceLevel, gain, direct, side, lowpassHz, highpassHz
+//                             (null for a filter that lets everything through), stereo and reverb. A radio might be
+//                             { level: 0.6, side: 0, reverb: 0 }
+//              The two are moved from case to case by a jump, six seconds after their last move: the server lets someone
+//              who has stood that long go nine times the place's max_speed, and two metres, in one move. Keep the spots of
+//              one case that near those of the last. These cases are run with the listener's reverb at nothing, as the
+//              sides are measured: what the site says of the echo is in the numbers and not in the sound. No test can say
+//              how any of it sounds.
 //   phoneDensity   optional: the phone's pixel density (1 for a heavy scene)
 //   cfg        optional: test settings that thin the scene out for this test
 // For a site that uses wwwad-walk, with the speaker due north of the listener (further along -Z):
@@ -35,6 +54,10 @@ const { site, launch, fakeMicrophone, serveLibrary, watch, checker, GL } = requi
 
 const SITE = site(), AT = SITE.voice;
 if (!AT || !AT.speaker || !AT.listener || !AT.onRight || !AT.onLeft) { console.error('test/site.cjs needs a "voice" entry with speaker, listener, onRight and onLeft: the top of ' + __filename + ' says what they are'); process.exit(1); }
+const HEARS = ['as usual', 'less', 'nothing'], NUMBERS = ['level', 'distanceLevel', 'gain', 'direct', 'side', 'lowpassHz', 'highpassHz', 'stereo', 'reverb'];
+if (AT.between !== undefined && !(Array.isArray(AT.between) && AT.between.every((c) => c && typeof c.name === 'string' && c.listener && (HEARS.includes(c.hears) || (c.hears && typeof c.hears === 'object' && Object.keys(c.hears).every((key) => NUMBERS.includes(key))))))) {
+  console.error('test/site.cjs: "between" under "voice" must be a list of cases, each with a name, a listener and what it hears (' + HEARS.map((h) => '\'' + h + '\'').join(', ') + ', or some of the numbers ' + NUMBERS.join(', ') + '): the top of ' + __filename + ' says what they are'); process.exit(1);
+}
 const { check, fails } = checker();
 
 (async () => {
@@ -158,6 +181,48 @@ const { check, fails } = checker();
   check('with her on his right (the shot "onRight"), her voice is louder in his right ear', right.ears[1] > right.ears[0] * 1.5, right);
   check('with her on his left (the shot "onLeft"), it is louder in his left ear', left.ears[0] > left.ears[1] * 1.5, left);
   await ben.evaluate((shot) => { __dbg.view(shot); }, AT.listener);
+
+  if (AT.between) {
+    console.log('--- what lies between them');
+    // Someone who has stood for six seconds may be moved a long way in one go (the top of this file).
+    async function move(speaker, listener) {
+      await ben.waitForTimeout(6000);
+      if (speaker) await ada.evaluate((shot) => { __dbg.view(shot); }, speaker);
+      await ben.evaluate((shot) => { __dbg.view(shot); }, listener);
+      await ben.waitForTimeout(1500);                       // while his page eases her to where she now is, and the numbers glide
+    }
+    // What his page makes of her voice over one whole stretch of her speech: the numbers as they were while her sound was
+    // last waiting to be played, the loudest that reached either ear, and how many messages of sound arrived.
+    async function listened(ms = 4500) {
+      const start = (await stats(ben)).received; let numbers = null, loudest = 0, arrived = 0;
+      for (const end = Date.now() + ms; Date.now() < end;) {
+        const s = await stats(ben), her = s.speakers[0];
+        if (her && her.queued > 0) numbers = her;
+        loudest = Math.max(loudest, ...(s.ears || [0, 0])); arrived = s.received - start;
+        await ben.waitForTimeout(100);
+      }
+      return { numbers, loudest, arrived };
+    }
+    const about = (found, wanted, key) => (wanted === null ? found === null : typeof found === 'number' && Math.abs(found - wanted) <= (/Hz$/.test(key) ? wanted / 50 : 0.05));
+    for (const c of AT.between) {
+      await move(c.speaker, c.listener);
+      const got = await listened(), n = got.numbers;
+      const where = '"' + c.name + '": ';
+      if (!n) { check(where + 'her voice reaches his page there', false, { arrived: got.arrived, hint: 'nothing of her voice was waiting to be played. Are the two within the radius in place.json of each other, and within reach of the case before (the top of this tool)?' }); continue; }
+      if (c.metres !== undefined) check(where + 'they are ' + c.metres + ' metres apart, as the case says', Math.abs(n.distance - c.metres) <= 0.5, { found: n.distance });
+      const said = { distance: n.distance, distanceLevel: n.distanceLevel, level: n.level, between: n.between, gain: n.gain, lowpassHz: n.lowpassHz, highpassHz: n.highpassHz, direct: n.direct, side: n.side, loudest: got.loudest, arrived: got.arrived };
+      if (c.hears === 'as usual') check(where + 'the site says nothing of her voice, and it is played as distance makes it', n.between === null && Math.abs(n.direct - n.distanceLevel) < 0.02 && got.loudest > 0.0003, said);
+      else if (c.hears === 'less') check(where + 'the site makes her quieter than distance alone would, or duller, or thinner, and she is still heard', n.between !== null && (n.direct < n.distanceLevel - 0.02 || n.lowpassHz !== null || n.highpassHz !== null) && got.loudest > 0.0003, said);
+      else if (c.hears === 'nothing') check(where + 'the site makes her silent, though her voice is still being sent', n.between !== null && n.direct < 0.001 && got.loudest < 0.002 && got.arrived > 20, said);
+      else {
+        const found = Object.assign({}, n, { stereo: n.between ? n.between.stereo : 1, reverb: n.between ? n.between.reverb : 1 });
+        const off = Object.keys(c.hears).filter((key) => !about(found[key], c.hears[key], key));
+        check(where + 'his page reports ' + JSON.stringify(c.hears) + ' for her voice', off.length === 0, Object.assign({ wrong: off }, said, { stereo: found.stereo, reverb: found.reverb }));
+      }
+      if (n.between === null && c.hears !== 'as usual' && !(await ben.evaluate(() => __dbg.voice.stats().speakers.some((s) => s.set && s.set.wall !== undefined)))) console.log('  This page gives wwwadVoice no `between` function, or it is not the page that was built: nothing here can pass without one.');
+    }
+    await move(AT.speaker, AT.listener);
+  }
 
   console.log('--- the menu');
   await ada.click('.wwwad-sound-more');

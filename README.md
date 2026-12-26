@@ -30,7 +30,10 @@ This repository holds what a site needs whatever it looks like:
   page: the microphone and playing the people nearby, each quieter with
   distance and from the side they are on; and the loudspeaker, the
   microphone button and the sound menu a visitor works it with.
-  `docs/VOICE.md` is the guide.
+  `docs/VOICE.md` is the guide. A site that knows its own walls may
+  say what lies between two people (`between`: a wall, a floor, a
+  shut door, a helmet radio), and each voice is made quieter, duller,
+  centred or dry accordingly: "What lies between two people" there.
 - `docs/STATIC.md` static files: the pictures, models and sounds a site
   keeps beside its page. A site lists them in its `place.json`; its page
   asks for them by name (`client/wwwad-static.js`); the server serves
@@ -53,8 +56,8 @@ This repository holds what a site needs whatever it looks like:
   site's folder.
 - `test/page/` the Plain: the least a site can be, a flat square drawn on
   a 2D canvas with visitors as discs and one portal. The page-side files
-  are tested against it (`test/page.test.cjs`, and `test/voice.test.cjs`
-  and `test/voices.test.cjs` for voice), and `plain.js` in it is
+  are tested against it (`test/page.test.cjs`, and `test/voice.test.cjs`,
+  `test/voices.test.cjs` and `test/between.test.cjs` for voice), and `plain.js` in it is
   the shortest example of a site that uses them.
 - `docs/DEPLOY.md` putting a site on the internet, with an example
   service file and nginx configuration in `deploy/`.
@@ -123,6 +126,7 @@ npm run test:tools
 npm run test:page
 npm run test:voice    # voice and the sound controls, in two browsers on the Plain; about three minutes
 npm run test:voices   # several people speaking at once, in four browsers on the Plain; under a minute
+npm run test:between  # what a site says lies between two people (a wall, a door, a radio), in four browsers on the Plain; about three minutes
 npm run plain         # the Plain, on http://127.0.0.1:8769/
 ```
 

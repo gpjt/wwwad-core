@@ -11,7 +11,8 @@
     "test:page": "node test/page.test.cjs",
     "test:voice": "node test/voice.test.cjs",
     "test:voices": "node test/voices.test.cjs",
-    "test": "npm run test:server && npm run test:client && npm run test:tools && npm run test:page && npm run test:voice && npm run test:voices",
+    "test:between": "node test/between.test.cjs",
+    "test": "npm run test:server && npm run test:client && npm run test:tools && npm run test:page && npm run test:voice && npm run test:voices && npm run test:between",
     "plain": "node test/page/build.cjs && uv run --project server wwwad-server --place test/page/place.json --page test/page/dist/index.html --port 8769"
   },
   "devDependencies": {

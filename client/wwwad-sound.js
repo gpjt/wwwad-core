@@ -263,11 +263,22 @@ function wwwadSound(o) {
   }).dataset.key = 'copy';
   json.readOnly = true; json.rows = 3; json.setAttribute('aria-label', 'Settings as JSON'); advanced.append(json);
   // What the page is doing with the voices it hears, in words: for setting beside what is actually heard, when the two differ.
+  // Where the site says what lies between two people (wwwad-voice.js, `between`), its part is told apart from distance's:
+  // "played at 50% for distance × 30% from the site = 15% direct, dulled above 1200 Hz".
   const heard = make('p', 'wwwad-sound-heard'); advanced.append(heard);
+  const ofFull = (part) => Math.round(part * 100) + '%';
+  function playedAt(v) {
+    let how = v.between && v.between.level !== undefined ? ofFull(v.level) + ' set by the site in place of ' + ofFull(v.distanceLevel) + ' for distance' : ofFull(v.level) + ' for distance';
+    if (v.gain < 0.995) how += ' × ' + ofFull(v.gain) + ' from the site = ' + ofFull(v.direct) + ' direct';
+    if (v.lowpassHz) how += ', dulled above ' + Math.round(v.lowpassHz) + ' Hz';
+    if (v.highpassHz) how += ', thinned below ' + Math.round(v.highpassHz) + ' Hz';
+    if (v.between && v.between.reverb < 1) how += v.between.reverb > 0 ? ', with ' + ofFull(v.between.reverb) + ' of its echo' : ', with no echo';
+    return how;
+  }
   if (voice) setInterval(() => {
     if (el.menu.hidden || !advanced.open) return;
     const all = voice.hearing().sort((a, b) => a.distance - b.distance);
-    heard.textContent = all.length ? 'Hearing ' + all.length + (all.length === 1 ? ' voice: ' : ' voices, the nearest ') + all[0].distance.toFixed(1) + ' m away, played at ' + Math.round(all[0].level * 100) + '% for distance'
+    heard.textContent = all.length ? 'Hearing ' + all.length + (all.length === 1 ? ' voice: ' : ' voices, the nearest ') + all[0].distance.toFixed(1) + ' m away, played at ' + playedAt(all[0])
       + (Math.abs(all[0].side) > 0.05 ? ', to the ' + (all[0].side > 0 ? 'right' : 'left') : ', in the middle') + '.' : 'Hearing no voices at the moment.';
   }, 400);
   el.menu.append(advanced);

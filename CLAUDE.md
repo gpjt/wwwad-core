@@ -35,7 +35,8 @@ repository is for and how it is to grow.
 - `test/page/`: the Plain, the least a site can be: a flat square seen
   from above on a 2D canvas, visitors as discs, one portal. It is what
   the page-side files are tested against (`test/page.test.cjs`, and
-  `test/voice.test.cjs` and `test/voices.test.cjs` for voice),
+  `test/voice.test.cjs`, `test/voices.test.cjs` and
+  `test/between.test.cjs` for voice),
   and the shortest example of a site using them. `build.cjs` joins it
   into one page, as a site's build does. Keep it plain: it is not a
   scene, and nothing in it should need three.js.
@@ -116,7 +117,32 @@ repository is for and how it is to grow.
   who had heard them before, for up to twenty-two minutes (`play()`
   in `client/wwwad-voice.js` has the cure and the reason). Nothing
   holds down the sum of several voices; the test prints how loud
-  three are together and checks nothing of it. A place file's `"voice": {"radius": ...}` turns it on
+  three are together and checks nothing of it.
+  **A site may say what lies between two people** (26 December 2026;
+  `between`, an option of `wwwadVoice`; `docs/VOICE.md`, "What lies
+  between two people"): for each voice being played the site's own
+  function is asked, and answers with up to six numbers (`gain`,
+  `lowpassHz`, `level`, `highpassHz`, `stereo`, `reverb`) that make
+  that one voice quieter, duller, centred or dry. Asked for by
+  Tallowwick (walls and floors) and Vaporum Base (vacuum, a helmet
+  radio, an airlock), whose agents commented on a proposal before it
+  was built (this repository's `26d8fff` has the proposal). It is in
+  the listening page and nowhere else: the server and the protocol
+  did not change, a silenced voice still takes one of a listener's
+  places, and it keeps nothing private, which no site may suggest
+  it does (Giles). For `gain` and `lowpassHz` a piece of sound is
+  heard only as far as the path allowed both when it arrived and
+  while it is played, so a door that shuts cuts off words waiting
+  to be played and a door that opens lets through none that arrived
+  while it was shut; the page asks again by the clock while anything
+  is waiting. A site without `between` has none of it in its sound.
+  `test/between.test.cjs` (`npm run test:between`, about three
+  minutes) checks each number by what reaches a listener's ears,
+  beside a second listener whose page has no `between`, and the
+  timing. The Plain has a wall and a patch with no air for it
+  (`?between` in the address). `test/tools/voice.cjs` checks pairs
+  of spots in a site that lists them. Nobody has yet heard it: the
+  numbers want setting by ear, by two people. A place file's `"voice": {"radius": ...}` turns it on
   (`place.py`); a denizen's page asks with `{"type": "voice"}` and is
   given the address of a second WebSocket, with a ticket in it
   (`room.py`); `server/wwwad_server/voice.py` holds the rules of who is
@@ -179,7 +205,7 @@ repository is for and how it is to grow.
 ```
 npm install
 npx playwright install chromium     # once, for test:page; or set CHROME_PATH
-npm test              # test:server (pytest), test:client (the client against the real server, in Node), test:tools (static files outside the server, in Node and a browser), test:page (the page-side files in a browser), test:voice (voice in two browsers), test:voices (four browsers, all speaking at once); about five minutes
+npm test              # test:server (pytest), test:client (the client against the real server, in Node), test:tools (static files outside the server, in Node and a browser), test:page (the page-side files in a browser), test:voice (voice in two browsers), test:voices (four browsers, all speaking at once), test:between (what a site says lies between two people); about eight minutes
 npm run plain         # build the Plain and serve it on http://127.0.0.1:8769/ (no sign-in: everyone watches)
 ```
 
