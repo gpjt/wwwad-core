@@ -192,6 +192,22 @@ repository is for and how it is to grow.
   something to be typed (`read`) gets a command block to itself: pasted
   together with the lines after it, it can take the next line as its
   answer.
+- Avatars (milestone 9 in the project's design note, 27 December
+  2026): a figure of a visitor's own, in a file. **Only the reader is
+  here**: `server/wwwad_server/avatar.py` takes the bytes of a glTF
+  binary and gives back a plain form for a page to draw from, or
+  refuses with the reason; `docs/AVATARS.md` says what a file must be,
+  the limits (all provisional) and what is not built, which is
+  everything else. Nothing calls it yet. **It is written to be handed
+  any bytes by a stranger**: every position the file names is checked
+  (`_index`: Python would take -1 and True), nothing is read from
+  outside the file, and the two ways a small file could ask for a great
+  deal (one shape used by many nodes, one row of keys used by many
+  tracks) are counted before anything is built. A change there gets a
+  test that fails without it. `test/avatars/` has four figures made by
+  a script, which the tests read; no file from a modelling program has
+  been tried. The plain form is a draft until the sending and serving
+  are decided, which is a change to the protocol and Giles's to make.
 - Not here: walking. It is in a repository of its own, `wwwad-walk`
   (Giles, 12 December 2026), because nothing here may assume how
   visitors move. The browser test tools for walking are there too,

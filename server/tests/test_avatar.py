@@ -1,0 +1,485 @@
+"""The reader of avatars: what it takes, what it makes of it, and above all what it refuses.
+
+The files here are of three kinds. Small ones built for the purpose
+(tests/glb.py), whose sizes can be worked out by hand. The same ones broken in
+every way thought of, each of which must be refused by name. And the four
+made by test/avatars/make.mjs, a figure with a skin, one of a hundred boxes,
+one with two parts and a cat, with a few thousand copies of them damaged at
+random: whatever is done to a file, the reader must take it or refuse it, and
+never fail in some other way.
+"""
+
+import json
+import math
+import random
+import time
+from pathlib import Path
+
+import pytest
+
+from glb import Glb, turn, unpack
+from wwwad_server import avatar
+from wwwad_server.avatar import Refused, read_avatar
+
+FILES = Path(__file__).resolve().parents[2] / "test" / "avatars"
+PERSON = ((-0.2, 0, -0.15), (0.2, 1.8, 0.15))      # a box the size of someone standing
+
+
+def person():
+    g = Glb()
+    g.node(mesh=g.box(*PERSON))
+    return g
+
+
+def refusal(data):
+    with pytest.raises(Refused) as caught:
+        read_avatar(data)
+    return str(caught.value)
+
+
+# --- what is made of a file ----------------------------------------------------------------------------------------
+
+def test_a_box_is_read():
+    found = read_avatar(person().bytes())
+    r = found.report
+    assert (r["triangles"], r["points"], r["bones"]) == (12, 8, 1)
+    assert r["size"] == {"wide": 0.4, "tall": 1.8, "long": 0.3}
+    assert r["scale"] == 1 and r["top"] == 1.8 and r["movements"] == {} and r["notes"] == []
+    header, rows = unpack(found.plain)
+    # Nothing in it moves, so there are no nodes, and its one bone is the figure itself.
+    assert (header["nodes"], header["bones"], header["points"], header["triangles"]) == (0, 1, 8, 12)
+    assert rows["bone_nodes"] == (-1,) and rows["bone_matrices"] == avatar.IDENTITY
+    assert header["parts"] == [{"colour": "#ffffff", "triangles": 12}]
+    assert sorted(set(rows["triangles"])) == list(range(8))
+    assert set(zip(*[iter(rows["shares"])] * 4)) == {(1, 0, 0, 0)}
+
+
+def test_a_colour_is_as_a_screen_shows_it():
+    g = Glb()
+    g.node(mesh=g.box(*PERSON, light=(0.2158605, 1, 0)))      # glTF keeps light; this much is half way to white on a screen
+    g.node(mesh=g.box((0.3, 0, 0), (0.4, 1, 0.1), light=(0, 0, 1)))
+    header, rows = unpack(read_avatar(g.bytes()).plain)
+    assert header["parts"] == [{"colour": "#80ff00", "triangles": 12}, {"colour": "#0000ff", "triangles": 12}]
+    # The triangles come in the order of the parts: the first twelve are the first box's.
+    assert max(rows["triangles"][:36]) == 7 and min(rows["triangles"][36:]) == 8
+
+
+def test_nodes_that_never_move_are_worked_into_the_points():
+    g = Glb()
+    up = g.node(translation=[0, 1, 0])
+    g.node(parent=up, scale=[2, 2, 2], mesh=g.box((-0.1, -0.1, -0.1), (0.1, 0.1, 0.1)))
+    g.node(matrix=[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0.5, 1], mesh=g.box((-0.1, 0, -0.1), (0.1, 0.1, 0.1)))   # moved 0.5 along z
+    found = read_avatar(g.bytes())
+    assert found.report["size"] == {"wide": 0.4, "tall": 1.2, "long": 1.2}
+    header, _rows = unpack(found.plain)
+    assert header["nodes"] == 0 and header["bones"] == 1
+
+
+def test_a_node_that_moves_is_kept_and_measured_as_it_turns():
+    g = Glb()
+    body = g.node(mesh=g.box((-0.2, 0, -0.1), (0.2, 1, 0.1)))
+    g.movement("walk", [(body, "rotation", [0, 1], [turn("y", 0), turn("y", math.pi / 2)])], speed=1.5)
+    found = read_avatar(g.bytes())
+    # A corner is 0.2 one way and 0.1 the other from the middle, and reaches furthest when the turn points it
+    # straight along an axis. The nearest of the sixteen moments looked at is within two degrees of that.
+    reach = 2 * math.hypot(0.2, 0.1)
+    assert found.report["size"] == pytest.approx({"wide": reach, "tall": 1.0, "long": reach}, abs=1e-3)
+    assert found.report["movements"] == {"walk": {"seconds": 1.0, "speed": 1.5}}
+    header, rows = unpack(found.plain)
+    assert (header["nodes"], header["bones"]) == (1, 1) and rows["parents"] == (-1,) and rows["bone_nodes"] == (0,)
+    assert header["movements"]["walk"]["tracks"] == [[0, "r", 2, 0]]
+    times, values = rows["tracks"]["walk"][0]
+    assert times == (0, 1) and values[:4] == (0, 0, 0, 1) and values[4:] == pytest.approx(turn("y", math.pi / 2))
+
+
+@pytest.mark.parametrize("low, high, scale", [
+    ((-0.2, 0, -0.15), (0.2, 4, 0.15), 0.5),            # twice too tall
+    ((-1, 0, -0.15), (1, 1.8, 0.15), 0.5),              # twice too wide
+    ((-0.2, 0, -1.5), (0.2, 1, 1.5), 2 / 3),            # 3 m long where 2 is allowed
+    ((-0.2, 0, 0), (0.2, 1, 1.2), 2 / 2.4),             # 1.2 m long, all of it ahead of the middle: it counts as 2.4
+    ((-0.05, 0, -0.05), (0.05, 0.1, 0.05), 3),          # a tenth of a metre: made larger, to 0.3
+    ((-0.3, 0, -0.9), (0.3, 1.9, 0.9), 1),              # a tall person in full stride: as it is
+])
+def test_a_figure_is_scaled_to_the_box(low, high, scale):
+    g = Glb()
+    g.node(mesh=g.box(low, high))
+    assert read_avatar(g.bytes()).report["scale"] == pytest.approx(scale, abs=1e-4)
+
+
+def test_with_no_stand_it_stands_as_the_file_has_it():
+    g = Glb()
+    body = g.node(mesh=g.box((-0.2, 0, -0.1), (0.2, 1, 0.1)))
+    g.movement("run", [(body, "translation", [0, 1], [(0, 0, 0), (0, 0.5, 0)])])
+    r = read_avatar(g.bytes()).report
+    assert r["top"] == 1.0 and r["size"]["tall"] == pytest.approx(1.5 - 0.5 / 16, abs=1e-3)     # the last of sixteen moments is just short of the end
+
+
+def bent_bar(weights=None):
+    """A bar 2 m tall with a joint half way up, which "stand" bends flat to one side."""
+    g = Glb()
+    ring = [(-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1)]
+    points = [(x, y, z) for y in (0, 1, 2) for x, z in ring]
+    corners = [c for level in (0, 4) for k in range(4) for c in (level + k, level + 4 + k, level + (k + 1) % 4,
+                                                                level + (k + 1) % 4, level + 4 + k, level + 4 + (k + 1) % 4)]
+    joints = [(0, 1, 0, 0)] * 12
+    weights = weights or [(1, 0, 0, 0)] * 4 + [(0.5, 0.5, 0, 0)] * 4 + [(0, 1, 0, 0)] * 4
+    lower = g.node()
+    upper = g.node(parent=lower, translation=[0, 1, 0])
+    back_down = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1]       # from the bar's own space to the upper joint's
+    skin = g.skin([lower, upper], [[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], back_down])
+    g.node(mesh=g.mesh(points, corners, joints=joints, weights=weights), skin=skin, translation=[5, 5, 5])   # where a skinned node is does not count
+    g.movement("stand", [(upper, "rotation", [0], [turn("z", math.pi / 2)])])
+    return g
+
+
+def test_a_skin_is_measured_as_it_bends():
+    found = read_avatar(bent_bar().bytes())
+    r = found.report
+    # The top half lies along -x from the joint: 1 m out, where the bar at rest reaches 0.1.
+    assert r["size"] == {"wide": 2.0, "tall": 1.1, "long": 0.2} and r["scale"] == 0.5 and r["top"] == 0.55
+    assert (r["points"], r["bones"]) == (12, 2)
+    header, rows = unpack(found.plain)
+    assert rows["parents"] == (-1, 0) and rows["bone_nodes"] == (0, 1)
+    assert rows["bone_matrices"][12:] == (1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 1, 0)
+    assert holding(rows) == {0: ((0, 0, 0, 0), (1, 0, 0, 0)), 1: ((0, 1, 0, 0), (0.5, 0.5, 0, 0)), 2: ((1, 0, 0, 0), (1, 0, 0, 0))}
+
+
+def holding(rows):
+    """For the bar: at each height, the bones that hold its points and how much each does. Points are numbered as
+    triangles first use them, so they are found here by where they are."""
+    found = {}
+    for k in range(len(rows["points"]) // 3):
+        found.setdefault(rows["points"][k * 3 + 1], set()).add((rows["held"][k * 4:k * 4 + 4], rows["shares"][k * 4:k * 4 + 4]))
+    assert all(len(ways) == 1 for ways in found.values())
+    return {height: ways.pop() for height, ways in found.items()}
+
+
+def test_shares_that_do_not_add_up_are_made_to():
+    g = bent_bar([(2, 0, 0, 0)] * 4 + [(1, 3, 0, 0)] * 4 + [(0, 7, 0, 0)] * 4)
+    _header, rows = unpack(read_avatar(g.bytes()).plain)
+    assert holding(rows) == {0: ((0, 0, 0, 0), (1, 0, 0, 0)), 1: ((0, 1, 0, 0), (0.25, 0.75, 0, 0)), 2: ((1, 0, 0, 0), (1, 0, 0, 0))}
+
+
+def test_the_same_point_twice_is_one_point_and_points_unused_are_dropped():
+    g = Glb()
+    square = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 0, 0), (1, 1, 0), (0, 1, 0)]      # two triangles, each with its own three points
+    g.node(mesh=g.mesh(square + [(9, 9, 9)], corners=[0, 1, 2, 3, 4, 5]))           # and a point no triangle uses
+    r = read_avatar(g.bytes()).report
+    assert (r["triangles"], r["points"]) == (2, 4) and r["size"]["tall"] == 1
+
+
+def test_movements_are_known_by_name():
+    g = person()
+    body = 0
+    g.movement(" Walk ", [(body, "translation", [0, 1], [(0, 0, 0), (0, 0, 0.1)])], speed=1.4)
+    g.movement("Wave <script>", [(body, "translation", [0, 1], [(0, 0, 0), (0, 9, 0)])])
+    g.movement("swim", [(body, "translation", [0, 2], [(0, 0, 0), (0, 0, 0.1)])], speed="fast")
+    g.movement("stand", [(body, "scale", [0, 3], [(1, 1, 1), (1, 1.01, 1)])])
+    r = read_avatar(g.bytes()).report
+    assert r["movements"] == {"walk": {"seconds": 1.0, "speed": 1.4}, "swim": {"seconds": 2.0, "speed": None},
+                              "stand": {"seconds": 3.0, "speed": None}}
+    assert r["size"]["tall"] < 2            # the wave, 9 m up, was left out
+    assert len(r["notes"]) == 2 and "Wave ?script?" in r["notes"][0] and r["notes"][1].startswith("swim does not say")
+
+
+def test_a_track_that_steps_is_kept_as_one():
+    g = person()
+    g.movement("always", [(0, "translation", [0, 1, 2], [(0, 0, 0), (0, 0.1, 0), (0, 0, 0)])], joined="STEP")
+    header, _rows = unpack(read_avatar(g.bytes()).plain)
+    assert header["movements"]["always"]["tracks"] == [[0, "t", 3, 1]]
+
+
+# --- the limits -----------------------------------------------------------------------------------------------------
+
+def test_too_many_triangles_by_one_shape_used_many_times():
+    g = Glb()
+    box = g.box((0, 0, 0), (0.1, 0.1, 0.1))
+    for _ in range(500):
+        g.node(mesh=box)
+    data = g.bytes()
+    assert len(data) < 20000                # a small file
+    assert refusal(data) == "triangles: 6000, limit 5000"
+
+
+def test_too_big_a_file():
+    g = person()
+    g.numbers += bytes(avatar.MAX_BYTES)
+    assert refusal(g.bytes()).startswith("file: ") and "limit 262144" in refusal(g.bytes())
+
+
+def test_too_long_a_movement():
+    g = person()
+    g.movement("walk", [(0, "translation", [0, 10.5], [(0, 0, 0), (0, 0, 1)])])
+    assert refusal(g.bytes()) == "walk: 10.50 seconds long, limit 10"
+
+
+def test_too_many_bones():
+    g = Glb()
+    box = g.box((0, 0, 0), (0.1, 0.1, 0.1))
+    moved = [g.node(mesh=box) for _ in range(130)]
+    g.movement("always", [(node, "translation", [0, 1], [(0, 0, 0), (0, 0.1, 0)]) for node in moved])
+    assert refusal(g.bytes()) == "bones: 130, limit 128"
+
+
+def test_too_many_keys_by_one_row_used_many_times():
+    g = Glb()
+    box = g.box((0, 0, 0), (0.1, 0.1, 0.1))
+    moved = [g.node(mesh=box) for _ in range(30)]
+    entry = g.movement("always", [(moved[0], "translation", [k / 100 for k in range(900)], [(0, 0, 0)] * 900)])
+    entry["channels"] = [{"sampler": 0, "target": {"node": node, "path": "translation"}} for node in moved]   # 27,000 keys from 900
+    data = g.bytes()
+    assert len(data) < 40000
+    assert refusal(data) == "keys: more than 20000 over all movements, which is the limit"
+
+
+# --- files that are wrong -------------------------------------------------------------------------------------------
+
+def test_not_a_gltf_binary():
+    assert refusal(b"") == "not a glTF binary file (.glb)"
+    assert refusal(b"<html>" + bytes(40)) == "not a glTF binary file (.glb)"
+    whole = person().bytes()
+    assert refusal(whole[:-10]) == "the file is cut short"
+    assert refusal(whole[:30]) == "the file is cut short"
+    assert refusal(whole[:4] + b"\1\0\0\0" + whole[8:]) == "glTF version 1; only version 2 is read"
+    assert refusal(person().bytes("this is not JSON")) == "the file's description of itself is not JSON"
+    assert refusal(person().bytes("[1, 2]")) == "the file's description of itself is not JSON of the right kind"
+    assert refusal(person().bytes("[" * 60000 + "]" * 60000)) == "the file's description of itself is not JSON"
+
+
+def broken(change, g=None):
+    """The refusal of a person, or of ``g``, after ``change`` has been done to the file's description of itself."""
+    g = g or person()
+    data = g.bytes()        # once, so that the description is complete
+    change(g.doc)
+    return refusal(g.bytes())
+
+
+def moving_person():
+    g = person()
+    g.movement("walk", [(0, "translation", [0, 1], [(0, 0, 0), (0, 0, 0.1)])])
+    return g
+
+
+def test_everything_must_be_inside_the_one_file_and_stored_plainly():
+    assert "points to other files" in broken(lambda d: d["buffers"][0].update(uri="https://example.org/big.bin"))
+    assert "points to other files" in broken(lambda d: d["buffers"].append({"byteLength": 4}))
+    assert broken(lambda d: d.update(extensionsRequired=["KHR_draco_mesh_compression"])) == \
+        "it needs KHR_draco_mesh_compression to be read, and nothing of that kind is"
+    assert "stored sparsely" in broken(lambda d: d["accessors"][0].update(sparse={"count": 1}))
+    # A row with no place in the file is a row of zeros, as long as it likes.
+    assert "is not one of the" in broken(lambda d: (d["accessors"][0].pop("bufferView"), d["accessors"][0].update(count=10 ** 9)))
+    assert "past the end of the file" in broken(lambda d: d["accessors"][0].update(count=10 ** 9))
+    assert "past the end of the file" in broken(lambda d: d["accessors"][0].update(byteOffset=10 ** 6))
+    assert "past the end of the file" in broken(lambda d: d["bufferViews"][0].update(byteLength=95))
+    assert "spaced in a way" in broken(lambda d: d["bufferViews"][0].update(byteStride=2))
+    assert "not in this file" in broken(lambda d: d["bufferViews"][0].update(buffer=1))
+
+
+def test_numbers_of_the_wrong_kind():
+    assert "stored in a way that is not read" in broken(lambda d: d["accessors"][0].update(componentType=5123))
+    assert "VEC4 where VEC3 is needed" in broken(lambda d: d["accessors"][0].update(type="VEC4"))
+    assert "is not a whole number" in broken(lambda d: d["accessors"][0].update(count=-3))
+    assert "is not a whole number" in broken(lambda d: d["accessors"][0].update(count=2.5))
+    assert "NaN where a number should be" in refusal(person().bytes(json.dumps(person().doc).replace('"scene": 0', '"scene": NaN')))
+    g = person()
+    g.numbers[0:4] = b"\0\0\xc0\x7f"       # the first number of the first point: not a number
+    assert "something that is not a number" in refusal(g.bytes())
+    assert "is not a number" in broken(lambda d: d["nodes"][0].update(translation=[0, "up", 0]))
+    assert "not 3 numbers" in broken(lambda d: d["nodes"][0].update(scale=[1, 1]))
+    assert "a turn of no length" in broken(lambda d: d["nodes"][0].update(rotation=[0, 0, 0, 0]))
+
+
+def test_what_is_pointed_to_must_be_there():
+    # -1 is "the last one" to Python and True is 1; a file means neither.
+    for wrong in (-1, 7, True, 0.0, "0", None, [0]):
+        assert "is not one of the" in broken(lambda d: d["nodes"][0].update(mesh=wrong) if wrong is not None else d["scenes"][0].update(nodes=[None]))
+        assert "is not one of the" in broken(lambda d: d["scenes"][0].update(nodes=[wrong]))
+        assert "is not one of the" in broken(lambda d: d["meshes"][0]["primitives"][0].update(indices=wrong) if wrong is not None else d.update(scene=None))
+        assert "is not one of the" in broken(lambda d: d["meshes"][0]["primitives"][0]["attributes"].update(POSITION=wrong))
+        assert "is not one of the" in broken(lambda d: d["animations"][0]["channels"][0]["target"].update(node=wrong) if wrong is not None
+                                             else d["animations"][0]["channels"][0].update(sampler=None), moving_person())
+        assert "is not one of the" in broken(lambda d: d["animations"][0]["samplers"][0].update(input=wrong), moving_person())
+    assert "is not one of the" in broken(lambda d: d.update(scene=3))
+    assert "is not one of the" in broken(lambda d: d["meshes"][0]["primitives"][0].update(material=0))
+
+
+def test_nodes_must_hang_as_a_tree():
+    assert "hangs from two places" in broken(lambda d: d["nodes"][0].update(children=[0]))
+    assert "hangs from two places" in broken(lambda d: d["scenes"][0].update(nodes=[0, 0]))
+
+    def ring(d):
+        d["nodes"] += [{"children": [2]}, {"children": [1]}]
+        d["scenes"][0]["nodes"].append(1)
+    assert "hangs from two places" in broken(ring)
+
+
+def test_shapes_that_are_wrong():
+    assert "a file with no shape in it" == broken(lambda d: d["nodes"][0].pop("mesh"))
+    assert "a file with no shape in it" == broken(lambda d: d["meshes"][0]["primitives"][0].update(mode=1))
+    assert "a corner that is not one of the shape's points" in broken(lambda d: d["accessors"][0].update(count=7))
+    assert "not a list" in broken(lambda d: d["meshes"][0].update(primitives={"0": {}}))
+    assert "a node that moves, or has moving parts below it, given as a matrix" == broken(
+        lambda d: d["nodes"][0].update(matrix=[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), moving_person())
+    assert "does more than move, turn, size and slant" in broken(lambda d: d["nodes"][0].update(matrix=[1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]))
+
+
+def test_lines_are_left_out_with_a_note():
+    g = person()
+    g.doc["meshes"][0]["primitives"].append(dict(g.doc["meshes"][0]["primitives"][0], mode=1))
+    r = read_avatar(g.bytes()).report
+    assert r["triangles"] == 12 and r["notes"] == ["lines and loose points are not drawn"]
+
+
+def test_a_picture_on_a_surface_is_noted_and_not_read():
+    g = Glb()
+    g.node(mesh=g.box(*PERSON, light=(1, 1, 1)))
+    g.doc["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = {"index": 0}
+    g.doc["images"] = [{"uri": "https://example.org/skin.png"}]
+    assert "pictures on surfaces are not read" in read_avatar(g.bytes()).report["notes"][0]
+
+
+def test_skins_that_are_wrong():
+    assert "a point that no joint holds" == refusal(bent_bar([(0, 0, 0, 0)] * 12).bytes())
+    assert "a point that no joint holds" == refusal(bent_bar([(1, -0.5, 0, 0)] * 12).bytes())
+    assert "held by a joint the skin has not got" in broken(lambda d: (d["skins"][0].pop("inverseBindMatrices"), d["skins"][0].update(joints=[0])), bent_bar())
+    assert "held by nodes that are not in the scene" in broken(lambda d: d["nodes"].append({}) or d["skins"][0].update(joints=[0, 3]), bent_bar())
+    assert "without a matrix for each of its joints" in broken(lambda d: d["skins"][0].update(joints=[0, 1, 0]), bent_bar())
+    assert "without joints and weights for each" in broken(lambda d: d["accessors"][2].update(count=11), bent_bar())
+    assert "whole numbers that do not stand for fractions" in broken(lambda d: d["accessors"][3].update(componentType=5121), bent_bar())
+
+
+def test_movements_that_are_wrong():
+    assert "keys joined by curves" in refusal(moving_and("walk", [0, 1], [(0, 0, 0), (0, 0, 1)], joined="CUBICSPLINE"))
+    assert "times that do not run forward" in refusal(moving_and("walk", [0, 1, 1], [(0, 0, 0)] * 3))
+    assert "times that do not run forward" in refusal(moving_and("walk", [-1, 1], [(0, 0, 0)] * 2))
+    assert "without a value for each of its times" in refusal(moving_and("walk", [0, 1], [(0, 0, 0)] * 3))
+    assert "without a value for each of its times" in refusal(moving_and("walk", [], []))
+    g = moving_person()
+    g.movement("WALK", [(0, "scale", [0, 1], [(1, 1, 1)] * 2)])
+    assert refusal(g.bytes()) == "two movements called walk"
+    twice = lambda d: d["animations"][0]["channels"].append(dict(d["animations"][0]["channels"][0]))
+    assert "moves one thing two ways at once" in broken(twice, moving_person())
+    assert "a turn of no length" in refusal(moving_and("walk", [0, 1], [(0, 0, 0, 0), (0, 0, 0, 1)], path="rotation"))
+
+
+def moving_and(name, times, values, path="translation", joined="LINEAR"):
+    g = person()
+    g.movement(name, [(0, path, times, values)], joined=joined)
+    return g.bytes()
+
+
+def test_a_movement_of_something_nothing_hangs_from_is_left_out():
+    g = person()
+    lonely = g.node()
+    g.movement("walk", [(lonely, "translation", [0, 1], [(0, 0, 0), (0, 0, 50)])])
+    found = read_avatar(g.bytes())
+    assert found.report["size"]["long"] == 0.3
+    assert unpack(found.plain)[0]["movements"]["walk"]["tracks"] == []
+
+
+# --- the four made by test/avatars/make.mjs -------------------------------------------------------------------------
+
+MADE = {       # triangles, bones, and the size the trial page measured for each on 27 December 2026 (wide, tall, long)
+    "walker": (702, 12, (0.640, 1.819, 1.607), {"stand": None, "walk": 1.5, "run": 3.8}),
+    "boxes": (1200, 94, (0.732, 1.854, 1.560), {"stand": None, "walk": 1.5, "run": 3.8, "always": None}),
+    "cartographer": (336, 2, (0.825, 2.136, 1.482), {"stand": None, "walk": None, "run": None}),
+    "cat": (722, 17, (0.219, 0.658, 1.338), {"stand": None, "walk": 0.57, "run": 2.4}),
+}
+
+
+@pytest.mark.parametrize("name", MADE)
+def test_the_four_made_by_script(name):
+    triangles, bones, size, speeds = MADE[name]
+    data = (FILES / f"{name}.glb").read_bytes()
+    began = time.perf_counter()
+    found = read_avatar(data)
+    took = time.perf_counter() - began
+    r = found.report
+    print(f"{name}: read in {took * 1000:.0f} ms; {r['bytes']} bytes in, {r['plain_bytes']} out; {r['points']} points")
+    assert (r["triangles"], r["bones"]) == (triangles, bones)
+    # The trial page looked at other moments than this does, so the two agree nearly and not exactly.
+    assert (r["size"]["wide"], r["size"]["tall"], r["size"]["long"]) == pytest.approx(size, rel=0.02)
+    assert {n: m["speed"] for n, m in r["movements"].items()} == speeds
+    assert r["scale"] == (pytest.approx(2 / r["size"]["tall"], abs=1e-3) if name == "cartographer" else 1)
+    assert took < 5
+    header, rows = unpack(found.plain)
+    assert sum(part["triangles"] for part in header["parts"]) == header["triangles"] == triangles
+    assert max(rows["triangles"]) == header["points"] - 1 and max(rows["held"]) < header["bones"]
+    assert max(rows["parents"]) < header["nodes"] and all(above < node for node, above in enumerate(rows["parents"]))
+    for share in zip(*[iter(rows["shares"])] * 4):
+        assert sum(share) == pytest.approx(1, abs=1e-5)
+    for movement in header["movements"].values():
+        assert all(0 <= node < header["nodes"] for node, _path, _keys, _steps in movement["tracks"])
+
+
+def test_whatever_is_done_to_a_file_it_is_taken_or_refused():
+    """Damage the files at random, several thousand times: nothing but Refused may come out, and never slowly."""
+    chance = random.Random(20261227)
+    taken = refused = 0
+    began = time.perf_counter()
+    for name in ("cat", "cartographer", "walker"):
+        whole = (FILES / f"{name}.glb").read_bytes()
+        described = 20 + int.from_bytes(whole[12:16], "little")      # where the file's description of itself ends
+        for _ in range(700):
+            data = bytearray(whole)
+            kind = chance.randrange(4)
+            if kind == 0:       # a few bytes of the description become other characters from it
+                for _ in range(chance.randint(1, 4)):
+                    data[chance.randrange(20, described)] = whole[chance.randrange(20, described)]
+            elif kind == 1:     # a digit of the description becomes another digit
+                digits = [k for k in range(20, described) if 48 <= whole[k] <= 57]
+                for _ in range(chance.randint(1, 3)):
+                    data[chance.choice(digits)] = chance.randrange(48, 58)
+            elif kind == 2:     # a few bytes of the numbers become anything
+                for _ in range(chance.randint(1, 16)):
+                    data[chance.randrange(described + 8, len(whole))] = chance.randrange(256)
+            else:               # the file is cut off somewhere
+                del data[chance.randrange(len(whole)):]
+            try:
+                read_avatar(bytes(data))
+                taken += 1
+            except Refused:
+                refused += 1
+    took = time.perf_counter() - began
+    print(f"{taken} taken, {refused} refused, in {took:.1f} s")
+    assert taken > 100 and refused > 100        # the damage is neither always harmless nor always fatal
+    assert took < 120
+
+
+def test_the_most_a_file_may_ask_of_the_reader():
+    """A file made to be slow: as many points as its size allows when no two triangles share one and each is held by four of
+    128 bones (twenty bytes a point, stored as tightly as glTF lets them be), with every movement there is and "always"
+    beside each. How long it takes is printed, and must not be long."""
+    chance = random.Random(1)
+    g = Glb()
+    joints = [g.node(translation=[0, 0.01, 0]) if k == 0 else g.node(parent=k - 1, translation=[0, 0.01, 0]) for k in range(128)]
+    count = 9900
+    points = [(chance.uniform(-0.4, 0.4), chance.uniform(0, 0.5), chance.uniform(-0.4, 0.4)) for _ in range(count)]
+    held = [tuple(chance.sample(range(128), 4)) for _ in range(count)]
+    shares = [(64, 64, 64, 63)] * count
+    g.node(mesh=g.mesh(points, joints=held, weights=shares, weights_as="B"), skin=g.skin(joints))
+    for name in ("stand", "walk", "run", "swim", "always"):
+        entry = g.movement(name, [(joints[0], "rotation", [0, 0.5, 1], [turn("z", 0), turn("z", 0.01), turn("z", 0)])])
+        entry["channels"] = [{"sampler": 0, "target": {"node": joint, "path": "rotation"}} for joint in joints]     # every joint, by the one row of keys
+    data = g.bytes()
+    assert avatar.MAX_BYTES - 20000 < len(data) < avatar.MAX_BYTES
+    began = time.perf_counter()
+    r = read_avatar(data).report
+    took = time.perf_counter() - began
+    print(f"made to be slow: {r['bytes']} bytes, {r['triangles']} triangles, {r['points']} points, {r['bones']} bones, read in {took:.1f} s")
+    assert (r["triangles"], r["points"], r["bones"]) == (count // 3, count, 128)
+    assert took < 60
+
+
+# --- for someone making one -----------------------------------------------------------------------------------------
+
+def test_the_check_from_a_command_line(tmp_path, capsys):
+    out = tmp_path / "cat.wwav"
+    assert avatar.main([str(FILES / "cat.glb"), "--plain", str(out)]) == 0
+    said = capsys.readouterr().out
+    assert said.startswith("Taken. ") and "walk: 0.70 seconds, suits 0.57 m a second" in said
+    assert out.read_bytes() == read_avatar((FILES / "cat.glb").read_bytes()).plain
+    bad = tmp_path / "bad.glb"
+    bad.write_bytes(b"glTF" + bytes(30))
+    assert avatar.main([str(bad)]) == 1
+    assert capsys.readouterr().out == "Not taken: glTF version 0; only version 2 is read\n"
