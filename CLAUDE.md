@@ -212,7 +212,11 @@ repository is for and how it is to grow.
   movements so that feet keep step; `client/wwwad.js` asks and sends;
   `client/wwwad-visitors.js` fetches each wearer's figure, hands a
   site `v.avatar`, and has the row in the You panel where a visitor
-  chooses a file. `docs/AVATARS.md` says what a file must be, the
+  chooses a file or gives an address for the page to read one from.
+  With `self: true` it also hands a site the visitor's own figure to
+  draw while that panel is open (`docs/AVATARS.md`, "Seeing
+  yourself"); where it stands comes from the camera, or from the
+  site's `selfAt`. `docs/AVATARS.md` says what a file must be, the
   limits (all provisional), what a site does, and what is known
   against it; `docs/PROTOCOL.md`, "Avatars", has the messages.
   `test/tools/avatar.cjs` is a test that any site can run, of its

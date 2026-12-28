@@ -19,14 +19,16 @@ Status, as of 28 December 2026.
   keeps the plain form in memory and serves it; the protocol tells
   each page who wears what; the visitors code fetches each figure and
   hands it to the site's `draw`, and gives the wearer a row in the You
-  panel to choose a file and take it off ("How a site draws one").
+  panel to choose a file, or give the address of one, and take it off
+  ("How a site draws one").
+- **Built:** seeing yourself, for a site that asks for it. While the
+  You panel is open, the site is handed the visitor's own figure to
+  draw as well, in a frame ("Seeing yourself", below).
 - **No deployed site has it.** Each gets it when its keeper pins this
   core, draws `v.avatar` and adds `"avatars": true` to its place file.
   The site template is the worked example, and its `CHANGES.md` has
   the steps for a site made from an earlier copy.
-- **Not built:** seeing your own figure (a site draws the others); a
-  figure given by an address and not a file; any limit on how many
-  figures a page draws.
+- **Not built:** any limit on how many figures a page draws.
 - **Tried:** the reader on small files built for its tests, on the
   same files broken in each way thought of, on four figures made by a
   script (`test/avatars/`), and on 2,100 copies of those damaged at
@@ -292,8 +294,7 @@ browser's `localStorage` for that site (`wwwad.avatar`: its name, its
 hash, its weight and the file as text), one figure a site, and is
 sent again by itself whenever the server no longer holds it. Where
 the browser will keep nothing, a line in the chat says that it will
-have to be chosen again next time. Nobody sees their own figure yet:
-a site draws the others. (What a visitor reads says "avatar", by
+have to be chosen again next time. (What a visitor reads says "avatar", by
 Giles's word, 28 December 2026: people know the word. These guides
 say "figure" for the thing drawn.)
 
@@ -321,6 +322,81 @@ A figure made for these sites does well to say its walk suits about
 2.7 metres a second, the pace people walk at here. One that says 1.5,
 a real person's pace, is seen running, slowed, whenever its wearer
 walks.
+
+### Seeing yourself
+
+A site is seen through the visitor's own eyes, so they cannot tell how
+they look. A site that gives the visitors code `self: true` is handed,
+while the You panel is open, one more to draw: the visitor's own
+figure. Nothing else is asked of the site, since it comes in the same
+list as everyone and is drawn by the same code.
+
+- **What it is.** An entry like any other, with the id `'wwwad-self'`
+  and `v.self` true. It is as the panel has it at that moment: the
+  colour picked, and the avatar chosen, before Change is pressed. So
+  a visitor sees a figure before they wear it. Where the site takes
+  no avatars, or the visitor wears none, it has no `v.avatar` and the
+  site draws its own figure.
+- **What it does.** It turns, and it stands, walks and runs by turns,
+  three and a half seconds each, at the speed that plays each
+  movement as it was made.
+- **Where it stands** is worked out from the screen and not from the
+  place: in the middle of the part of the view that the panel leaves
+  free (above the panel on a phone held upright, beside it
+  otherwise), and far enough off that a square 2.3 metres across
+  fits there. Its feet may be off the ground. The shared code draws a
+  frame round that square, with the words "You, as others see you".
+- **Walls.** Nothing in the shared code knows where a wall is, so a
+  wall nearer than the figure hides it, and the frame is then empty.
+  A site that minds draws `v.self` over everything. The site template
+  does, for a figure from a file and for its own figure: drawn last,
+  with what the rest of the scene left of how near things are wiped
+  first.
+- **The camera.** The place is worked out from the `camera` given to
+  the visitors code, which for this must see in perspective and have
+  a `matrixWorld`, as three.js's does. A page with another kind of
+  view gives `selfAt(box)`, which is handed the square (`{ left, top,
+  size }`, in CSS pixels of the view) and answers where the figure's
+  feet go, `[x, y, z]`, or `null` for no figure. `test/page/plain.js`
+  does, for its map.
+- **Who knows.** Nobody but the visitor: it is not in `net.visitors`,
+  the server is not told, and a site's voice or other code that goes
+  by who is present does not meet it. While it is shown, what `draw`
+  returns, and so `net.drawn`, counts it.
+- **A site that does things to everyone in the list** (lights each
+  with a lantern, draws each several times, counts them) should look
+  at what it does with `v.self` before turning this on. That is why
+  it is off unless asked for.
+
+### A figure from an address
+
+Beside "Choose a file" the row has "From an address", which shows a
+box for the address and a button, "Fetch". The visitor's own page
+reads the file from there, and from then on it is as a file from the
+device is: sent to the site's server to be checked, and worn at
+Change.
+
+- **Only `https`, and only from a host that lets other sites' pages
+  read from it** (it must answer with `Access-Control-Allow-Origin`).
+  That is the browser's rule. GitHub's address for a file as it is
+  (`raw.githubusercontent.com`) does; the page that shows a file on
+  `github.com` does not, and the row says to use the Raw address.
+- **What the host learns:** that someone asked, from what network
+  address, and when. It is sent no cookie and is not told which page
+  asks. The address is kept in the visitor's browser beside the file
+  and is sent nowhere: not to the site's server, and not to anyone
+  who sees the figure, who fetch it from the site as ever.
+- **It is read when Fetch is pressed and at no other time.** Opening
+  the box again shows the address that was used, so that pressing
+  Fetch reads it afresh. A figure whose owner changes the file is
+  not changed for its wearers until they do that.
+- **What can go wrong, in the row's words.** "That is not an
+  address"; "the address must begin with https://"; "the host
+  answered 404, and nothing was read"; "file: 300000 bytes, limit
+  262144" (no more than the limit is read, whatever the host says);
+  "the host did not answer in time", after thirty seconds; and, for
+  everything a browser does not explain, "it could not be read: check
+  the address, and that its host lets other sites read it".
 
 ## Sending, keeping and serving
 
@@ -384,6 +460,14 @@ is taken).
   still the cure on paper if it is ever heard.
 
 ## What is known against it
+
+- **Seeing yourself is placed by the screen.** The figure floats
+  where there is room for it, which is not always on the ground. On
+  a phone held upright the lines of chat above the panel can lie over
+  the foot of the frame until they fade. In a site that does not draw
+  `v.self` over everything, a wall hides it. A site whose drawing
+  stops at a number of visitors drops it first when that many are
+  there, since it is last in the list.
 
 - **A file within every limit can still be refused for taking too
   long.** The four figures in `test/avatars/` are read in 3 to 190

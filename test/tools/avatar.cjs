@@ -15,8 +15,9 @@
 // The second part shows that the site has joined the shared code up, against wwwad-core's real server and the site's own
 // place.json: the place takes avatars ("avatars": true); someone else who sends a file and comes in wearing it has their
 // figure fetched by the page (which needs wwwad-avatar.js in it); and the You panel has its row, through which the visitor
-// puts a figure on. Two more pictures: avatars_joined_up.jpg, of the one who came in wearing a figure, and
-// avatars_you_panel.jpg, of the row as your page's styles leave it. How the sending and the refusals behave in every case
+// puts a figure on. Three more pictures: avatars_joined_up.jpg, of the one who came in wearing a figure, and
+// avatars_you_panel.jpg and avatars_you_panel_phone.jpg, of the row as your page's styles leave it, with the visitor's own
+// figure in its frame if the site shows it (`self: true` to wwwadVisitors). How the sending and the refusals behave in every case
 // is tested once, in wwwad-core, and not here.
 //
 // What it needs of the page, besides window.__ready and window.__dbg.view(shot) (docs/TESTING.md):
@@ -163,11 +164,18 @@ const COLOURS = ['#ff2e88', '#2ee6ff', '#ffb02e', '#7dff5a'];
     await live.click('#chat .wwwad-me');
     const row = () => live.evaluate(() => { const el = document.querySelector('#chat .wwwad-who-figure'); return el && { shown: el.getClientRects().length > 0, is: el.querySelector('.wwwad-figure-is').textContent, buttons: [...el.querySelectorAll('button')].filter((b) => b.getClientRects().length > 0).map((b) => b.textContent) }; });
     let r = await row();
-    check('the You panel has the row for a figure, with a button to choose a file', !!r && r.shown && r.buttons.join() === 'Choose a file', r);
+    check('the You panel has the row for a figure, with buttons to choose a file and to give an address', !!r && r.shown && r.buttons.join() === 'Choose a file,From an address', r);
     await live.setInputFiles('#chat .wwwad-figure-file', path.join(CORE, 'test', 'avatars', 'cat.glb'));
-    check('a file chosen there is sent and taken, and the row says what it is', await until(() => /^Your avatar: cat\.glb, \d+ triangles$/.test(document.querySelector('#chat .wwwad-figure-is').textContent)) && (r = await row()).buttons.join() === 'Choose a file,Take it off', await row());
+    check('a file chosen there is sent and taken, and the row says what it is', await until(() => /^Your avatar: cat\.glb, \d+ triangles$/.test(document.querySelector('#chat .wwwad-figure-is').textContent)) && (r = await row()).buttons.join() === 'Choose a file,From an address,Take it off', await row());
+    // Seeing yourself: a site that gives wwwadVisitors `self: true` is handed the visitor's own figure while the panel is open.
+    const own = await until(() => { const el = document.querySelector('.wwwad-self'); return !!el && !el.hidden && el.getClientRects().length > 0; }, null, 3000);
+    console.log(own ? '  the page shows the visitor their own figure, in a frame, while the panel is open' : '  (the page does not show the visitor their own figure: `self: true` to wwwadVisitors turns that on)');
+    await live.waitForTimeout(1500);                        // for the figure to be fetched and drawn
     await live.screenshot({ path: path.join(scene.dir, 'shots', 'avatars_you_panel.jpg'), type: 'jpeg', quality: 80 });
-    console.log('  wrote shots/avatars_you_panel.jpg: look at it. The row should sit well in your panel.');
+    await live.setViewportSize({ width: 390, height: 780 }); await live.waitForTimeout(800);
+    await live.screenshot({ path: path.join(scene.dir, 'shots', 'avatars_you_panel_phone.jpg'), type: 'jpeg', quality: 80 });
+    await live.setViewportSize({ width: 1100, height: 700 }); await live.waitForTimeout(300);
+    console.log('  wrote shots/avatars_you_panel.jpg and avatars_you_panel_phone.jpg: look at them. The row should sit well in your panel' + (own ? ', and the figure chosen should stand in its frame, clear of the panel, at both sizes.' : '.'));
     await live.click('#chat .wwwad-go');                    // the panel's Change: it is worn from now
     let found = false; for (let i = 0; i < 100 && !found; i++) { found = [...there.values()].some((p) => p.appearance.name === 'Ada' && typeof p.appearance.avatar === 'string'); if (!found) await live.waitForTimeout(100); }
     check('and when the visitor presses Change, the other one is told that they wear it', found, [...there.values()]);
