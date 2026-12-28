@@ -2,8 +2,8 @@
 
 Someone joining in at a site may ask to be drawn as a figure they
 bring, in a file. The design is in `world-wide-wad`'s design note
-("Someday, maybe", "Avatars of a visitor's own", and milestone 9, which
-has the order of work). This note says what of it is built here.
+(milestone 9, which has the design and the order of work, and
+decision 33, which settles how a file is sent, kept and served). This note says what of it is built here.
 
 Status, as of 27 December 2026.
 
