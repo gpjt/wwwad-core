@@ -11,6 +11,7 @@ in it before asking for the bytes: that is how the broken files are made.
 
 import json
 import math
+import random
 import struct
 
 
@@ -132,3 +133,29 @@ def unpack(plain):
         rows["tracks"][name] = [(row("f", keys), row("f", keys * (4 if path == "r" else 3))) for _node, path, keys, _steps in movement["tracks"]]
     assert at == len(plain), "the header's counts account for every byte"
     return header, rows
+
+
+def made_to_be_slow(count=9900, seed=1):
+    """A file that asks as much of the reader as the limits let one: ``count`` points that no two triangles share, each
+    held by four of 128 bones (twenty bytes a point, stored as tightly as glTF lets them be), with every movement there
+    is and "always" beside each. Another ``seed`` gives another file that asks the same."""
+    chance = random.Random(seed)
+    g = Glb()
+    joints = [g.node(translation=[0, 0.01, 0]) if k == 0 else g.node(parent=k - 1, translation=[0, 0.01, 0]) for k in range(128)]
+    points = [(chance.uniform(-0.4, 0.4), chance.uniform(0, 0.5), chance.uniform(-0.4, 0.4)) for _ in range(count)]
+    held = [tuple(chance.sample(range(128), 4)) for _ in range(count)]
+    shares = [(64, 64, 64, 63)] * count
+    g.node(mesh=g.mesh(points, joints=held, weights=shares, weights_as="B"), skin=g.skin(joints))
+    for name in ("stand", "walk", "run", "swim", "always"):
+        entry = g.movement(name, [(joints[0], "rotation", [0, 0.5, 1], [turn("z", 0), turn("z", 0.01), turn("z", 0)])])
+        entry["channels"] = [{"sampler": 0, "target": {"node": joint, "path": "rotation"}} for joint in joints]     # every joint, by the one row of keys
+    return g.bytes()
+
+
+if __name__ == "__main__":
+    # python glb.py OUT.glb [seed]: write a file made to be slow, for a test in another language (test/voices.test.cjs).
+    import sys
+
+    with open(sys.argv[1], "wb") as out:
+        out.write(made_to_be_slow(seed=int(sys.argv[2]) if len(sys.argv) > 2 else 1))
+

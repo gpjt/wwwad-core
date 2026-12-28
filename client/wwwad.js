@@ -59,6 +59,25 @@
 // another host; either way `url` here is whole, resolved against this
 // connection's own. When that second connection drops, ask again.
 //
+// Avatars. A place may take figures of a visitor's own (docs/AVATARS.md): a
+// denizen is drawn as a figure from a file they brought. A figure is known by
+// its hash, 64 hex characters, and a wearer names theirs in what they enter()
+// as: net.enter({ name, colour, avatar: hash }, at). The others see it as
+// person.appearance.avatar, and only where the server holds that figure. This
+// file does the asking and the sending, and draws nothing.
+//   net.on('welcome', ({ avatars }) => ...);  // null where the place takes none; otherwise { maxBytes, held }:
+//                                             // the largest file taken, and whether the server holds the figure we entered in
+//   net.avatars                               // the same, while present; null otherwise
+//   net.sendAvatar(bytes)                     // send a figure's file (an ArrayBuffer or a typed array). A promise of
+//                                             // { avatar: its hash, report: what the server's reader found }, or
+//                                             // rejected with an Error whose message says why, for whoever chose the file
+//   wwwadAvatarHash(value)                    // the value if it is a hash as one must be written, or null: use no other
+//   wwwadAvatarAddress(url, hash)             // where the plain form of that figure is fetched from, by http(s), or null
+// When `held` is false and there is a figure to wear, send its file, and when
+// it is taken call enter() again as before: the client reconnects, and this
+// time the others are told. One file is sent at a time. A message from the
+// server may quote a name from the file: show it as text.
+//
 // Everything that arrives is untrusted, including names and chat. This file
 // checks shapes and types; it does not escape anything. Put text on the page
 // with textContent or canvas fillText, never innerHTML. Before that, pass a
@@ -80,18 +99,32 @@ function wwwadCleanColour(colour, otherwise) {              // '#rrggbb' in lowe
   return typeof colour === 'string' && /^#[0-9a-f]{6}$/i.test(colour) ? colour.toLowerCase() : (otherwise || '#f5f0e4');
 }
 
+// A figure's hash as it must be written, the SHA-256 of its file in lower-case hex, or null for anything else at all.
+function wwwadAvatarHash(value) { return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value) ? value : null; }
+// Where the plain form of a figure is fetched from: "avatar/<hash>" beside the server's WebSocket address `url`, by http or https.
+function wwwadAvatarAddress(url, hash) {
+  if (!wwwadAvatarHash(hash)) return null;
+  let whole; try { whole = new URL('avatar/' + hash, url); } catch (err) { return null; }
+  if (whole.protocol !== 'ws:' && whole.protocol !== 'wss:') return null;
+  whole.protocol = whole.protocol === 'wss:' ? 'https:' : 'http:';
+  return whole.href;
+}
+
 function wwwadConnect(options) {
   const url = options.url;
   const WS = options.WebSocket || (typeof WebSocket !== 'undefined' ? WebSocket : null);
   const sendEveryMs = options.sendEveryMs || 100;
   const firstTries = options.firstTries === undefined ? 3 : options.firstTries;      // tries before deciding there is no server here
   const retryBaseMs = options.retryBaseMs || 1000, retryMaxMs = options.retryMaxMs || 30000;
+  const sendAvatarMs = options.sendAvatarMs || 90000;      // how long sending a figure's file may take, from the asking to the answer
 
   const listeners = {};
   const people = new Map();                                // id -> person, everyone else who is present
   let socket = null, state = 'closed', you = null, me = null;
   let account = null, signIn = false;                      // who the server says we are signed in as, and whether this site has sign-in
   let voice = null;                                        // the place's settings for voice, as "welcome" gave them, or null: no voice here
+  let avatars = null;                                      // what "welcome" said of avatars, or null: this place takes none
+  let sending = null;                                      // a figure's file on its way: { bytes, resolve, reject, timer, socket (once its connection is asked for and given) }
   let watchers = 0, clearing = false;                      // how many are watching; and whether the 'leave' events now being sent are a clear-out and not people leaving
   let wanted = null;                                       // what enter() asked for, kept so a reconnect can ask again
   let latest = null, sent = null;                          // newest position from move(), and the last one sent
@@ -117,9 +150,14 @@ function wwwadConnect(options) {
     const positive = (n, otherwise) => (isNumber(n) && n > 0 ? n : otherwise);
     return { radius: v.radius, voices: Math.max(1, Math.floor(positive(v.voices, 4))), bytesPerSecond: positive(v.bytes_per_second, 6000), messageBytes: positive(v.message_bytes, 1200) };
   }
-  // The address of a voice connection as the server gave it, made whole against this connection's own, or null if it is not one
-  // to open: only ws: and wss: are, whatever a server says.
-  function voiceAddress(given) {
+  // What "welcome" says of avatars, or null if it says nothing or says nonsense. A page offers them only where this is not null.
+  function asAvatars(a) {
+    if (!a || typeof a !== 'object' || !isNumber(a.max_bytes) || a.max_bytes <= 0) return null;
+    return { maxBytes: a.max_bytes, held: a.held === true };
+  }
+  // The address of a second connection (for voice, or to send a figure) as the server gave it, made whole against this
+  // connection's own, or null if it is not one to open: only ws: and wss: are, whatever a server says.
+  function socketAddress(given) {
     if (typeof given !== 'string' || !given) return null;
     let whole; try { whole = new URL(given, url); } catch (err) { return null; }
     return whole.protocol === 'ws:' || whole.protocol === 'wss:' ? whole.href : null;
@@ -129,7 +167,8 @@ function wwwadConnect(options) {
     clearing = true;
     for (const person of people.values()) emit('leave', person);
     clearing = false;
-    people.clear(); you = null; me = null; sent = null; voice = null;
+    people.clear(); you = null; me = null; sent = null; voice = null; avatars = null;
+    if (sending && !sending.socket) sendingOver('reject', new Error('the connection to the server was lost'));      // it was asked for on a connection that has gone
     if (watchers) { watchers = 0; emit('watchers', { n: 0 }); }
   }
   function hello() {
@@ -141,10 +180,10 @@ function wwwadConnect(options) {
     if (!m || typeof m !== 'object') return;
     if (m.type === 'welcome' && isId(m.you)) {
       forgetEveryone();
-      you = m.you; me = { id: you, appearance: wanted ? wanted.appearance : {} }; voice = asVoice(m.voice);
+      you = m.you; me = { id: you, appearance: wanted ? wanted.appearance : {} }; voice = asVoice(m.voice); avatars = asAvatars(m.avatars);
       for (const each of Array.isArray(m.people) ? m.people : []) { const person = asPerson(each); if (person && person.id !== you) people.set(person.id, person); }
       setState('present');
-      emit('welcome', { you, p: isPosition(m.p) ? m.p : null, yaw: isNumber(m.yaw) ? m.yaw : 0, pitch: isNumber(m.pitch) ? m.pitch : 0, people: [...people.values()], voice });
+      emit('welcome', { you, p: isPosition(m.p) ? m.p : null, yaw: isNumber(m.yaw) ? m.yaw : 0, pitch: isNumber(m.pitch) ? m.pitch : 0, people: [...people.values()], voice, avatars });
       for (const person of people.values()) emit('join', person);
       if (isNumber(m.watchers)) { watchers = m.watchers; emit('watchers', { n: watchers }); }
     } else if (m.type === 'watching') {                    // who is here, as a watcher is shown them
@@ -170,12 +209,51 @@ function wwwadConnect(options) {
       const person = people.get(m.id);
       if (person) { people.delete(m.id); emit('leave', person); }
     } else if (m.type === 'voice') {                       // the answer to askForVoice()
-      const address = you !== null && voice ? voiceAddress(m.url) : null;
+      const address = you !== null && voice ? socketAddress(m.url) : null;
       if (address) emit('voice', { url: address });
+    } else if (m.type === 'avatar') {                      // the answer to the asking in sendAvatar(): where to send the file
+      const address = sending && !sending.socket ? socketAddress(m.url) : null;
+      if (address) sendFile(address);
     } else if (m.type === 'error') {
       if (m.code === 'not_signed_in') wanted = null;       // do not ask again on every reconnect
+      // An error does not say what it answers. While a file waits to be sent, one of these is taken to be about that (the
+      // first is also what chatting too fast gets, in the moment between asking and being answered: then the file is to be sent again).
+      if (sending && !sending.socket && ['slow_down', 'no_avatars', 'not_here'].includes(m.code)) sendingOver('reject', new Error(String(m.message)));
       emit('error', { code: String(m.code), message: String(m.message) });
     }                                                      // anything else is from a newer server: ignore it
+  }
+
+  // --- sending a figure's file: asked for on this connection, sent on one of its own, which the server closes after answering ---
+  function sendingOver(how, value) {                       // 'resolve' or 'reject' the promise sendAvatar() gave, and let go of everything
+    const was = sending; if (!was) return;
+    sending = null; clearTimeout(was.timer);
+    if (was.socket) { was.socket.onopen = was.socket.onmessage = was.socket.onclose = was.socket.onerror = null; try { was.socket.close(); } catch (err) { /* already closed */ } }
+    was[how](value);
+  }
+  function sendFile(address) {
+    let s; try { s = new WS(address); } catch (err) { sendingOver('reject', new Error('the file could not be sent')); return; }
+    sending.socket = s;
+    s.onopen = () => { try { s.send(sending.bytes); } catch (err) { sendingOver('reject', new Error('the file could not be sent')); } };
+    s.onmessage = (event) => {
+      let m; try { m = JSON.parse(event.data); } catch (err) { m = null; }
+      if (m && m.type === 'taken' && wwwadAvatarHash(m.avatar)) sendingOver('resolve', { avatar: m.avatar, report: m.report && typeof m.report === 'object' ? m.report : {} });
+      else sendingOver('reject', new Error(m && m.type === 'refused' && typeof m.reason === 'string' ? m.reason : 'the server gave an answer that makes no sense'));
+    };
+    s.onclose = () => { if (sending && sending.socket === s) sendingOver('reject', new Error('the server closed the connection without an answer')); };
+    s.onerror = () => {};                                  // a close always follows
+  }
+  function sendAvatar(bytes) {
+    return new Promise((resolve, reject) => {
+      const size = bytes && typeof bytes.byteLength === 'number' ? bytes.byteLength : -1;
+      if (you === null || !avatars) reject(new Error('this place takes no avatars'));
+      else if (size < 0) reject(new Error('that is not a file'));
+      else if (size > avatars.maxBytes) reject(new Error('file: ' + size + ' bytes, limit ' + avatars.maxBytes));       // worded as the server's reader words it; it would close the connection on one this big
+      else if (sending) reject(new Error('another file is still being sent'));
+      else {
+        sending = { bytes, resolve, reject, socket: null, timer: setTimeout(() => sendingOver('reject', new Error('the server did not answer in time')), sendAvatarMs) };
+        send({ type: 'avatar' });
+      }
+    });
   }
 
   function open() {
@@ -225,6 +303,8 @@ function wwwadConnect(options) {
     get account() { return account; },
     get signIn() { return signIn; },
     get voice() { return voice; },
+    get avatars() { return avatars; },
+    sendAvatar,
     get clearing() { return clearing; },                   // true inside a 'leave' event that is the list being emptied (we left, joined, or lost the server)
     enter(appearance, at) {
       wanted = { appearance: appearance || {}, at: at || null }; latest = at || null; sent = null;
@@ -240,8 +320,8 @@ function wwwadConnect(options) {
       if (you === null) return;
       drop(); setState('closed'); forgetEveryone(); failures = 0; open();
     },
-    close() { finished = true; clearTimeout(retryTimer); clearInterval(sendTimer); drop(); setState('closed'); forgetEveryone(); },
+    close() { finished = true; clearTimeout(retryTimer); clearInterval(sendTimer); drop(); setState('closed'); forgetEveryone(); sendingOver('reject', new Error('the connection was closed')); },
   };
 }
 
-if (typeof module === 'object' && module.exports) module.exports = { wwwadConnect, wwwadCleanText, wwwadCleanName, wwwadCleanColour, WWWAD_PROTOCOL, WWWAD_NAME_LENGTH, WWWAD_SAY_LENGTH };
+if (typeof module === 'object' && module.exports) module.exports = { wwwadConnect, wwwadCleanText, wwwadCleanName, wwwadCleanColour, wwwadAvatarHash, wwwadAvatarAddress, WWWAD_PROTOCOL, WWWAD_NAME_LENGTH, WWWAD_SAY_LENGTH };

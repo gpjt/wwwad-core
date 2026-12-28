@@ -5,7 +5,7 @@ bring, in a file. The design is in `world-wide-wad`'s design note
 (milestone 9, which has the design and the order of work, and
 decision 33, which settles how a file is sent, kept and served). This note says what of it is built here.
 
-Status, as of 27 December 2026.
+Status, as of 28 December 2026.
 
 - **Built:** the reader and checker, `server/wwwad_server/avatar.py`.
   It is handed the bytes of a file and gives back a plain form of our
@@ -13,14 +13,20 @@ Status, as of 27 December 2026.
 - **Built:** the page's side, `client/wwwad-avatar.js`. It is handed
   the plain form and works out, each frame, where every point of the
   figure is, for a site to draw ("The page's side", below).
-- **Built, as a draft:** the join to a site. The visitors code hands a
-  site whoever is wearing a figure (`v.avatar`), and puts their name
-  over it; the site template draws them; a test any site can run
-  takes pictures ("How a site draws one", below).
-- **Not built:** what joins the two ends. Nothing sends a file to a
-  server, nothing stores or serves one, and the protocol says nothing
-  of avatars, so nothing yet tells a page who wears what: only a test
-  puts a figure on anyone. No deployed site is changed by this.
+- **Built:** what joins the two (decision 33; "Sending, keeping and
+  serving", below). A site turns avatars on in its place file. A
+  wearer's page sends the file to the site's server, which checks it,
+  keeps the plain form in memory and serves it; the protocol tells
+  each page who wears what; the visitors code fetches each figure and
+  hands it to the site's `draw`, and gives the wearer a row in the You
+  panel to choose a file and take it off ("How a site draws one").
+- **No deployed site has it.** Each gets it when its keeper pins this
+  core, draws `v.avatar` and adds `"avatars": true` to its place file.
+  The site template is the worked example, and its `CHANGES.md` has
+  the steps for a site made from an earlier copy.
+- **Not built:** seeing your own figure (a site draws the others); a
+  figure given by an address and not a file; any limit on how many
+  figures a page draws.
 - **Tried:** the reader on small files built for its tests, on the
   same files broken in each way thought of, on four figures made by a
   script (`test/avatars/`), and on 2,100 copies of those damaged at
@@ -36,12 +42,23 @@ Status, as of 27 December 2026.
   of its guards and rules were each broken in turn, and a test failed
   for every one. A browser draws the four from it, flat on a canvas,
   for pictures to look at (`test/avatar.test.cjs`).
+- **Tried:** the whole path, by tests: a file sent to the real server
+  by a page in a headless browser and by a client in Node, checked,
+  held, named in a hello, fetched by another page and handed to its
+  `draw`; the refusals; a server restarted, and the page sending its
+  file again by itself (`server/tests/test_avatars.py`, the avatar
+  tests in `test_server.py`, `client/test/client.test.cjs`, and
+  `test/page.test.cjs`, "figures"). Twenty-nine of the server's guards
+  and rules for it were each broken in turn, and a test failed for
+  every one.
 - **Not tried:** a file from a modelling program. Every file it has
   met was written by this repository's own code, so it is not yet known
-  to read what Blender or anything else writes. Nor has anybody seen
-  a figure on a real device in a real place: the site template draws
-  the four, and the pictures of that were looked at, but in a headless
-  browser drawing in software, standing still for each picture.
+  to read what Blender or anything else writes. Nor has anybody sent a
+  figure from a real device, or seen one move in a real place: the
+  site template draws the four, and the pictures of that were looked
+  at, but in a headless browser drawing in software, standing still
+  for each picture. Nothing of it has run behind nginx or on
+  PythonAnywhere.
 
 ## What a file must be
 
@@ -123,11 +140,12 @@ As a page is sent it: 36620 bytes.
 What a page is to be sent is not the file but a plain form made from
 it: a short header in JSON, then rows of numbers that a page can use as
 they are. The top of `server/wwwad_server/avatar.py` describes it
-exactly, and says how a figure is drawn from it. It is version 1 and
-**a draft**: `client/wwwad-avatar.js` reads it, and nothing sends it
-yet. It becomes part of the protocol only when the sending and the
-serving are decided. Until then a change to it is a change to both
-files and their tests, and to nothing else.
+exactly, and says how a figure is drawn from it. It is version 1:
+the server makes it, serves it at `/avatar/<hash>`, and
+`client/wwwad-avatar.js` reads it. Since a site's server and its page
+are built from the same commit of this repository, a change to it is
+a change to both files and their tests; it is not yet in use on any
+deployed site, and a page refuses a version it does not know.
 
 What the reader does on the way:
 
@@ -211,20 +229,30 @@ there bear on any site:
 - Safari's clock ticks once in a thousandth of a second. One figure's
   posing cannot be timed in a page: only sums over many frames.
 
-**Not here yet:** which people wear what (that comes with the
-protocol), and a limit on how many figures a page works out, nearest
-first, with the site's own figure for the rest. Thirty-two is the
-number in mind. A site need not ask for a step for anyone it is not
-drawing.
+**No limit on how many.** Every wearer in view is worked out, up to
+the fifty a place holds (decision 33). The heaviest figure the limits
+allow costs about 27 times an ordinary one to work out (237 millionths
+of a second a frame against 3 to 18 for the four test figures, timed
+in Node on a desktop), so fifty of the heaviest would be about 12
+thousandths of a second a frame there, and more on a phone. A limit,
+by a site's own number or by points worked out, is the cure on paper
+if that is ever seen. A site need not ask for a step for anyone it is
+not drawing.
 
 ### How a site draws one
 
-A draft: it will stand or change when the protocol is decided.
+Three things, and the rest is done by core's page code:
+
+1. **The page has `client/wwwad-avatar.js` in it**, with the rest of
+   `client/`.
+2. **The site's `draw` draws whoever wears a figure** (below).
+3. **The place file says `"avatars": true`.** Do this last: it is what
+   lets people put figures on.
 
 The visitors code (`client/wwwad-visitors.js`) gives each visitor in
 the list it hands to a site's `draw` one more thing, `avatar`: `null`
 for most, and for someone wearing a figure, the `body` above. `draw`
-is now also handed the seconds since the last frame. So a site's
+is also handed the seconds since the last frame. So a site's
 `draw(list, dt)` does this for each visitor:
 
 ```js
@@ -239,18 +267,41 @@ else { /* the site's figure, as before */ }
   is allowed.
 - Their name is put over the figure's own top by the visitors code.
   The site does nothing for that.
+- `v.avatar` is `null` for the first moments after someone arrives,
+  while their figure is fetched, and stays `null` if it cannot be had
+  or read. Draw the site's figure whenever it is `null`, and expect it
+  to change under a visitor already drawn.
 - A site that never looks at `v.avatar` draws everyone as before, and
-  nothing breaks.
-- `net.wear(id, bytes)` puts a figure on a visitor, from the plain
-  form, and `net.wear(id, null)` takes it off. It answers `true` if
-  it is worn; bytes that are no figure are not. Until the protocol
-  exists nothing calls it but a test. The page must have
-  `wwwad-avatar.js` in it.
+  nothing breaks, so long as its place file does not turn avatars on.
+- `figures: { paces: { walk, run, swim } }`, given to `wwwadVisitors`,
+  is the site's own paces, for figures whose files do not say what
+  speed a movement suits.
+
+What the visitors code does, which a site need not: it reads who wears
+what from the server, fetches each figure once from `avatar/<hash>`,
+checks it, and puts it on its wearer. And for the visitor themselves,
+where the server says the site takes avatars, **a row in the You
+panel**: what they wear ("Your avatar: walker.glb, 702 triangles",
+or "Your avatar: site default"), a button to choose a file, and one
+to take it off. A file chosen is sent to the server at once, to be
+checked: the row then says how heavy it is, or why it was not taken,
+in the reader's words. **It is put on, or taken off, when the panel's
+Change is pressed**, as a new name or colour is (the client
+reconnects); Cancel forgets it. The file is then kept in the
+browser's `localStorage` for that site (`wwwad.avatar`: its name, its
+hash, its weight and the file as text), one figure a site, and is
+sent again by itself whenever the server no longer holds it. Where
+the browser will keep nothing, a line in the chat says that it will
+have to be chosen again next time. Nobody sees their own figure yet:
+a site draws the others. (What a visitor reads says "avatar", by
+Giles's word, 28 December 2026: people know the word. These guides
+say "figure" for the thing drawn.)
 
 The site template's `src/80-visitors.js` is the worked example, in
 three.js: a mesh for each wearer in flat colours, and nobody worked
 out who is outside the camera's view. `test/tools/avatar.cjs` is a
-test of it that any site can run (`docs/TESTING.md`), and
+test that any site can run, of its drawing and of its being joined
+up to the server (`docs/TESTING.md`), and
 `test/page/plain.js` is the least a page can do, on a 2D canvas.
 
 **Settled by Giles on 28 December 2026** (the project's decision 33),
@@ -271,14 +322,92 @@ A figure made for these sites does well to say its walk suits about
 a real person's pace, is seen running, slowed, whenever its wearer
 walks.
 
+## Sending, keeping and serving
+
+Decision 33, built on 28 December 2026. `docs/PROTOCOL.md`, "Avatars",
+has every message; this is the shape of it.
+
+- **Off unless the place file says `"avatars": true`.** Nothing else
+  is set. The limits above are the same at every site, so that a
+  figure taken at one is taken at all.
+- **A figure is known by its hash**, the SHA-256 of the file as sent.
+  A wearer's `appearance` carries it; the server passes it on to
+  denizens only for a figure it holds, and to no watcher.
+- **The wearer's page sends the file** when the server says it does
+  not hold it: on a WebSocket of its own, opened with a ticket as
+  voice is. One message in, one answer out: taken, with what the
+  reader found, or refused, with the reader's reason.
+- **How often: five straight away, then one every thirty seconds**,
+  counted by account.
+- **Checked on a thread, one file at a time**
+  (`server/wwwad_server/app.py`), and the reader gives up on a file
+  that takes more than six seconds. The server sets how readily
+  that thread gives way to the one that serves everybody
+  (`GIVE_WAY_SECONDS` in `avatars.py`), and must: see "A check and
+  voices at once", below.
+- **Held in memory, at most 100** (`server/wwwad_server/avatars.py`).
+  The one longest unasked for goes first, and never one being worn. A
+  restart empties the store, and pages send again.
+- **Served at `/avatar/<hash>`** by the site's own server, to anyone,
+  to be kept by a browser for a year. A web server in front that hands
+  everything on to this one, as core's own file for nginx does, needs
+  no change. One that names each address it hands on must hand on
+  `/avatar` and everything under it, with the WebSocket upgrade.
+- **A bot may wear one**: `net.sendAvatar(bytes)` and then
+  `net.enter({ avatar: hash }, at)`, with core's client (`docs/BOTS.md`).
+
+### A check and voices at once
+
+Decision 33 asked that core's test of four voices be run with a check
+going on, since a check is seconds of work in the same program that
+passes voices on. It was, on 28 December 2026
+(`test/voices.test.cjs`: four people speaking at once, each heard by
+the other three, while two files made to be slow are checked one
+after the other: six seconds of it when the reader gave up at three,
+as it did when the numbers below were taken, and nine now that each
+is taken).
+
+- **As Python comes, it fails.** Two fifths of everyone's sound came
+  too late to play, twice running. Python runs one thread at a time,
+  and a thread may keep going for 5 thousandths of a second before it
+  gives way. The server waits that long not once for each message of
+  sound but several times, once for each step of passing it on.
+- **With the thread made to give way sooner, it passes.** At 2
+  thousandths of a second a twelfth was lost; at 1, at a half and at a
+  tenth, nothing. The server sets a tenth
+  (`sys.setswitchinterval`, when it starts, if the place takes
+  avatars). That is one line, and the thread stays.
+- **Not known:** how it goes with more than four speaking, on a slower
+  machine, or with one processor. The loss grew with the setting, so
+  a tenth should leave room for several times four voices; that is a
+  sum and not a measurement. A process of its own for the check is
+  still the cure on paper if it is ever heard.
+
 ## What is known against it
 
-- **How long a file can take.** The four figures in `test/avatars/`
-  are read in 3 to 190 thousandths of a second. A file built to be slow
-  (9,900 points that no two triangles share, each held by four of 128
-  bones, with every movement and `always`) took 4.6 seconds on the
-  machine it was written on. The reading is to be done off the server's
-  main loop, and only for someone signed in.
+- **A file within every limit can still be refused for taking too
+  long.** The four figures in `test/avatars/` are read in 3 to 190
+  thousandths of a second. A file built to be slow (9,900 points that
+  no two triangles share, each held by four of 128 bones, with every
+  movement and `always`) takes 4.3 to 4.8 seconds on the machine
+  this was written on. That is the most the limits allow, as far as
+  is known, and it is why the reader gives up at six seconds and not
+  at three, which refused it there (Giles, 28 December 2026). A
+  server a third slower than that machine still refuses it: a figure
+  that is heavy but honest might be taken by one site's server and
+  refused by another's. Not yet measured on any machine but one.
+  What six costs over three: someone on the site's list who sends
+  five such files at once keeps the checking busy for thirty seconds
+  and not fifteen, during which anyone else's file waits its turn,
+  and after that for six seconds in every thirty. Four voices were
+  not disturbed by nine seconds of it without a break (above).
+- **What is held is lost when the server stops.** Each wearer's page
+  sends its file again, which is a few seconds in which they are drawn
+  as the site draws anyone.
+- **The store is counted in figures and not in bytes.** A hundred of
+  the largest plain forms would be about a hundred megabytes, by a
+  sum and not a measurement; the four test figures come to 10 to 99
+  kilobytes each.
 - **A figure can be bigger between the moments it is measured at.** It
   is measured at sixteen moments of each movement, and at eight of
   `always` for each of those. That finds the reach of an honest file. A

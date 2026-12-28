@@ -58,6 +58,17 @@ and says how far it carries (voice.py has what the server does with it):
     message_bytes     the largest single message of sound. 1200 if left out.
 
 None of the four has an upper limit: that is the owner's to judge.
+
+"avatars" may be left out, and then it is false: the site takes no figures
+of a visitor's own. With
+
+    "avatars": true
+
+a denizen may send a file with a figure in it and be drawn as that
+(avatars.py has what the server does, and docs/AVATARS.md the whole of it).
+There is nothing else to set: how big a figure may be is the same at every
+site, so that one taken here is taken everywhere. Turn it on once the site's
+page draws them.
 """
 
 import json
@@ -98,6 +109,7 @@ class Place:
     arrivals: list
     max_speed_counts_height: bool = False  # the speed check: is a move measured up and down as well as along?
     voice: Voice | None = None   # None: no voice here
+    avatars: bool = False        # does the site take figures of a visitor's own?
 
     @property
     def default_arrival(self):
@@ -131,6 +143,9 @@ def load_place(path):
     max_speed_counts_height = data.get("max_speed_counts_height", False)
     if not isinstance(max_speed_counts_height, bool):
         raise ValueError(f"{path}: max_speed_counts_height must be true or false")
+    avatars = data.get("avatars", False)
+    if not isinstance(avatars, bool):
+        raise ValueError(f"{path}: avatars must be true or false")
     place = Place(
         name=data["name"],
         bounds_min=[float(n) for n in data["bounds"]["min"]],
@@ -139,6 +154,7 @@ def load_place(path):
         arrivals=arrivals,
         max_speed_counts_height=max_speed_counts_height,
         voice=_read_voice(path, data.get("voice")),
+        avatars=avatars,
     )
     for arrival in arrivals:
         if not place.contains(arrival.p):

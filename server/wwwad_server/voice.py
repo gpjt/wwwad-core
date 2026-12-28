@@ -32,17 +32,13 @@ out by another voice that is only slightly nearer.
 
 import logging
 import math
-import secrets
 import struct
 import time
 
 from .room import Allowance
+from .tickets import Tickets
 
 log = logging.getLogger(__name__)
-
-# How long a ticket is good for. A page opens its voice connection at once,
-# so this is only long enough for a slow connection to do so.
-TICKET_SECONDS = 30
 
 # A voice already being heard is counted as this many times nearer than it is.
 EDGE = 1.15
@@ -76,38 +72,25 @@ class Voice:
 
 
 class Voices:
-    def __init__(self, place, send, close, clock=time.monotonic, new_ticket=lambda: secrets.token_urlsafe(24)):
+    def __init__(self, place, send, close, clock=time.monotonic, new_ticket=None):
         self.place = place
         self.settings = place.voice
         self._send = send
         self._close = close
         self._clock = clock
-        self._new_ticket = new_ticket  # a test passes something it can predict
-        self._tickets = {}             # ticket -> (person, when it runs out)
+        self._tickets = Tickets(clock, new_ticket)   # whose voice connection is whose (tickets.py)
         self._voices = {}              # voice connection -> Voice
         self._worked_out_at = None     # when who hears whom was last worked out
 
     # --- tickets ----------------------------------------------------------------------
 
     def ticket_for(self, person):
-        """A new ticket for a denizen to open a voice connection with.
-
-        It works once, and for TICKET_SECONDS. A denizen has one ticket at
-        a time: asking again throws the last one away.
-        """
-        now = self._clock()
-        self._tickets = {ticket: (whose, runs_out) for ticket, (whose, runs_out) in self._tickets.items()
-                         if whose is not person and runs_out > now}
-        ticket = self._new_ticket()
-        self._tickets[ticket] = (person, now + TICKET_SECONDS)
-        return ticket
+        """A new ticket for a denizen to open a voice connection with (tickets.py has how long it lasts)."""
+        return self._tickets.give(person)
 
     def redeem(self, ticket):
         """Whose ticket this is, or None if it is not one, has been used or has run out. It is used up."""
-        person, runs_out = self._tickets.pop(ticket, (None, 0))
-        if person is None or runs_out <= self._clock():
-            return None
-        return person
+        return self._tickets.redeem(ticket)
 
     # --- voice connections coming and going ---------------------------------------------
 
@@ -132,8 +115,7 @@ class Voices:
 
     def left(self, person):
         """A denizen has left the place: their ticket is void and their voice connection is closed."""
-        self._tickets = {ticket: (whose, runs_out) for ticket, (whose, runs_out) in self._tickets.items()
-                         if whose is not person}
+        self._tickets.forget(person)
         for connection, voice in list(self._voices.items()):
             if voice.person is person:
                 self._forget(connection)

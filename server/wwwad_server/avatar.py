@@ -7,14 +7,16 @@ is not taken is refused with the reason, and where a limit was passed, with
 the number that passed it, since whoever chose the file can often mend it.
 
     avatar = read_avatar(the_bytes)     # or raises Refused
+    avatar = read_avatar(the_bytes, seconds=3)      # the same, giving up on a file that takes longer to check
     avatar.plain                        # bytes: what a page is sent
     avatar.report                       # what the file came to, for its maker
 
     python -m wwwad_server.avatar figure.glb        # the same check, for someone making one
 
-Nothing here touches the network or a disk, and nothing serves or stores
-anything yet: this is the reader and nothing else (docs/AVATARS.md has where
-the rest stands). It is written to be handed any bytes at all by a stranger.
+Nothing here touches the network or a disk: this is the reader and nothing
+else. avatars.py keeps what it makes and app.py takes files in and serves
+the plain form (docs/AVATARS.md has the whole). It is written to be handed
+any bytes at all by a stranger.
 
 The file is a glTF binary (.glb), and only this much of it is read:
 
@@ -97,6 +99,7 @@ import bisect
 import json
 import math
 import struct
+import time
 from dataclasses import dataclass
 
 # The limits. All provisional (27 December 2026): they are to be settled by
@@ -130,12 +133,19 @@ class Avatar:
     report: dict    # what the file came to: counts, size, movements, and notes for its maker
 
 
-def read_avatar(data):
-    """Read a glTF binary and return it as an Avatar, or raise Refused."""
+def read_avatar(data, seconds=None):
+    """Read a glTF binary and return it as an Avatar, or raise Refused.
+
+    With ``seconds``, a file that takes longer than that to check is
+    refused. The limits above bound the work a file can ask for, and this
+    is for a server that must not be kept busy by one all the same. It is
+    looked at where the time goes, in the measuring, so a file can run a
+    little over.
+    """
     if len(data) > MAX_BYTES:
         raise Refused(f"file: {len(data)} bytes, limit {MAX_BYTES}")
     try:
-        return _read(bytes(data))
+        return _read(bytes(data), None if seconds is None else time.monotonic() + seconds)
     except Refused:
         raise
     # The file's own description of itself is JSON from a stranger: any part
@@ -146,7 +156,7 @@ def read_avatar(data):
         raise Refused(f"not a file this can read ({type(error).__name__}: {str(error)[:80]})") from None
 
 
-def _read(data):
+def _read(data, give_up_at):
     doc, binary = _open(data)
     needs = doc.get("extensionsRequired") or []
     if needs:
@@ -157,7 +167,7 @@ def _read(data):
     wanted = _wanted_movements(doc, notes)
     figure = _shapes(doc, numbers, nodes, parent, order, _moved_by(wanted, nodes), notes)
     _movements(figure, wanted, numbers, nodes, notes)
-    size, top = _measure(figure)
+    size, top = _measure(figure, give_up_at)
     scale = _scale(size)
     plain = _plain(figure, size, scale, top * scale)
     report = {
@@ -722,10 +732,13 @@ def _bone_matrices(figure, movement, when, always, when_always):
     return [matrix if figure.place[node] < 0 else _then(world[figure.place[node]], matrix) for node, matrix in figure.bones]
 
 
-def _measure(figure):
+def _measure(figure, give_up_at=None):
     """How big the figure is over every movement, and how high it stands when it is not moving about.
 
     Returns ({"wide", "tall", "long"}, top), in metres, before any scaling.
+    This is nearly all of the time a file takes, so it is here that one
+    which has taken too long is given up on: ``give_up_at`` is when, by
+    time.monotonic(), or None for never.
     """
     # Points held by one bone alone, gathered by bone, go quickest; the rest
     # are worked out one at a time.
@@ -773,12 +786,14 @@ def _measure(figure):
         steps = MOMENTS if movement is not None and movement.seconds > 0 else 1
         for i in range(steps):
             for j in range(turns):
+                if give_up_at is not None and time.monotonic() >= give_up_at:
+                    raise Refused("it took too long to check: an avatar with fewer points or bones will be quicker")
                 up = take(_bone_matrices(figure, movement, movement.seconds * i / steps if movement else 0.0,
                                          always, always.seconds * (j + i / steps) / turns if always else 0.0))
                 if name in ("stand", None):
                     top = max(top, up)
     if not all(map(math.isfinite, low + high)):
-        raise Refused("a figure too big to measure")
+        raise Refused("an avatar too big to measure")
     size = {"wide": round(2 * max(abs(low[0]), abs(high[0])), 4),
             "tall": round(high[1] - min(0.0, low[1]), 4),
             "long": round(2 * max(abs(low[2]), abs(high[2])), 4)}

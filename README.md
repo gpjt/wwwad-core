@@ -28,7 +28,9 @@ This repository holds what a site needs whatever it looks like:
   draws a button and does nothing else.
 - `client/wwwad-avatar.js` a figure of a visitor's own: reads the plain
   form the server makes of their file and works out where its points
-  are each frame, for a site to draw. Nothing sends an avatar yet
+  are each frame, for a site to draw. A site turns avatars on in its
+  place file; the server then takes a wearer's file, checks it, and
+  serves the plain form, and the visitors code does the rest
   ([docs/AVATARS.md](docs/AVATARS.md)).
 - `client/wwwad-voice.js` and `client/wwwad-sound.js` voice chat on a
   page: the microphone and playing the people nearby, each quieter with

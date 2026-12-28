@@ -81,18 +81,20 @@ Client to server:
 
 | type    | fields                                         | notes |
 |---------|------------------------------------------------|-------|
-| `hello` | `v`, `appearance {name, colour}`, `at {p, yaw, pitch}` | sent once, when the visitor walks in |
+| `hello` | `v`, `appearance {name, colour, avatar}`, `at {p, yaw, pitch}` | sent once, when the visitor walks in. `avatar` only from someone wearing a figure of their own (see "Avatars") |
 | `move`  | `p [x,y,z]`, `yaw`, `pitch`                    | at most about 10 per second, only when changed |
 | `say`   | `text`                                         | length-capped, rate-limited |
 | `voice` | none                                           | asks for a voice connection; only where `welcome` had `voice` (see "Voice") |
+| `avatar`| none                                           | asks for a connection to send a figure's file on; only where `welcome` had `avatars` (see "Avatars") |
 
 Server to client:
 
 | type      | fields                                    | notes |
 |-----------|-------------------------------------------|-------|
 | `watching`| `v`, `people [...]`, `sign_in`, `account` | on connecting: who is here, as a watcher is shown them; whether the site has sign-in; and `{name}` if this browser has signed in, else null |
-| `welcome` | `v`, `you` (id), `p`, `yaw`, `pitch`, `people [...]`, `watchers`, and `voice {radius, voices, bytes_per_second, message_bytes}` where there is voice | the current room, and where the server put you |
+| `welcome` | `v`, `you` (id), `p`, `yaw`, `pitch`, `people [...]`, `watchers`, `voice {radius, voices, bytes_per_second, message_bytes}` where there is voice, and `avatars {max_bytes, held}` where the site takes avatars | the current room, and where the server put you |
 | `voice`   | `url`                                     | the address of a WebSocket to open for sound, in answer to `voice` |
+| `avatar`  | `url`                                     | the address of a WebSocket to send one file on, in answer to `avatar` |
 | `watchers`| `n`                                       | how many are watching; only to denizens |
 | `join`    | `id`, `appearance`, `p`, `yaw`, `pitch`, and `bot: true` for a bot | the same fields describe each of `people` in `watching` and `welcome` |
 | `move`    | `id`, `p`, `yaw`, `pitch`                 | not sent back to the mover |
@@ -141,8 +143,10 @@ How it behaves:
   are removed from names and chat. Markup is not touched: escaping is the
   job of whoever displays the text.
 - `appearance` is passed through uninterpreted, except that `name` is
-  cleaned and `colour` is kept only if it is a plain `#rrggbb`. A site that
-  does not understand a value draws its default figure.
+  cleaned, `colour` is kept only if it is a plain `#rrggbb`, and
+  `avatar` is kept only if it names a figure the server holds (see
+  "Avatars"). A site that does not understand a value draws its default
+  figure.
 - **Positions.** A move outside the place's bounding box is refused. So is a
   jump faster than one and a half times the place's running speed, with
   2 m of slack for messages that arrive bunched, *unless it lands within
@@ -160,6 +164,8 @@ How it behaves:
 - Rate limits per connection: moves above 20 a second are dropped silently;
   chat allows five messages at once and then one every two seconds. A
   connection that draws 30 errors is closed. A place holds 50 people.
+  (One limit is by account and not by connection: how often a figure's
+  file may be sent. See "Avatars".)
 - Moves are relayed one by one, not batched per tick. At tens of people
   this is simpler and cheap enough.
 - A browser's `Origin` header must match the host the page was served from,
@@ -172,7 +178,7 @@ How it behaves:
   refused with `bad_version`.
 - Error codes: `bad_message`, `bad_version`, `not_here` (move, say or
   voice before hello), `already_here`, `not_signed_in`, `full`,
-  `out_of_bounds`, `too_fast`, `slow_down`, `no_voice`.
+  `out_of_bounds`, `too_fast`, `slow_down`, `no_voice`, `no_avatars`.
 - Proximity chat (only hearing people nearby) is a later refinement;
   everyone in the place hears everything.
 
@@ -295,3 +301,105 @@ buffers as well.
 
 **What is kept.** Nothing. Sound is passed on and forgotten, and the
 server logs counts of messages and nothing of what they held.
+
+## Avatars
+
+Added on 28 December 2026 (decision 33 in `world-wide-wad`'s design
+note, which has the reasons; `docs/AVATARS.md` has what a figure's file
+must be and what a site does to draw one). The version is still 1. A
+page from before does not look at any of this, and a server from before
+passes `appearance.avatar` on unread, as it does any field it does not
+know: a newer page then finds nothing at the figure's address and draws
+the site's own figure.
+
+A site takes figures of a visitor's own if its place file says so:
+
+    "avatars": true
+
+Left out, it takes none, and nothing below happens there. There is
+nothing else to set: the limits on a figure are the same at every site.
+
+**A figure is known by its hash**: the SHA-256 of the file as it was
+sent, 64 hex characters in lower case. Anything else in its place, from
+a client or from a server, is not used at all: not looked up, and not
+put in an address.
+
+**Who wears what.** A wearer's hello has the hash as `avatar` in its
+`appearance`. The server passes that on to the other denizens, in
+`welcome` and `join`, only if the site takes avatars, the hash is
+written as one, and the server holds that figure. Otherwise it takes
+the field out, and the wearer is drawn as anyone is. A watcher is told
+of nobody's figure (decision 19: what someone looks like by their own
+choice is not for watchers).
+
+**What `welcome` says.** Where the site takes avatars, `welcome` has
+
+    "avatars": {"max_bytes": 262144, "held": false}
+
+`max_bytes` is the largest file the server takes. `held` is whether the
+server holds the figure this hello named; it is false, too, for a hello
+that named none. Where the site takes none, `welcome` has no `avatars`
+and a page offers none.
+
+**Fetching a figure.** The plain form of a figure the server holds
+(`server/wwwad_server/avatar.py` sets the form out) is served by plain
+HTTP at
+
+    avatar/<hash>
+
+beside the address of the ordinary connection: `/avatar/<hash>` on
+core's server. Anyone may ask, signed in or not. It is sent as
+`application/octet-stream`, to be kept by a browser for a year without
+asking again, since what is at an address made from a hash never
+changes. 404 if the figure is not held, or the address does not end in
+a hash, or the site takes none. A page at another origin may read it
+only if that origin was listed with `--allow-origin`.
+
+**Sending a figure.** When `held` is false and the page has a figure to
+wear, it sends the file, on a WebSocket of its own:
+
+1. On its ordinary connection the page sends `{"type": "avatar"}`.
+2. The server answers `{"type": "avatar", "url": "avatar?ticket=..."}`.
+   As for voice, the address may be relative, to be resolved against
+   the ordinary connection's, and the ticket in it is good once and for
+   thirty seconds. Only `ws:` and `wss:` addresses are to be opened.
+3. The page opens that address and sends one binary message: the file.
+   A message larger than `max_bytes` closes the connection without an
+   answer.
+4. The server sends one message of text and closes:
+
+       {"type": "taken", "avatar": "<hash>", "report": {...}}
+       {"type": "refused", "reason": "..."}
+
+   `report` is what the reader found: `bytes`, `plain_bytes`,
+   `triangles`, `points`, `bones`, `movements`, `size`, `scale`, `top`
+   and `notes`. A `reason`, and a note, is for whoever chose the file,
+   and may quote a name from the file: a page shows it as text.
+5. The page says hello again, as it does to change a name (core's
+   client reconnects to do it). This time the figure is held, and the
+   others are told.
+
+A file that the server already holds is not checked again: it is
+answered `taken` at once, with the report from the first time.
+
+Who may ask: a denizen, and a bot the same way. A watcher is refused
+with `not_here`, and anyone in a place that takes no avatars with
+`no_avatars`. **How often is counted by account**, a person's by the
+address they signed in with and a bot's by its key, and not by
+connection, since putting a figure on reconnects: five straight away,
+then one every thirty seconds. Past that the asking is refused with
+`slow_down`. A page that opens the connection and sends nothing is
+closed after a minute.
+
+**What the server does with a file.** It is read and checked on another
+thread, one file at a time, and the reader gives up on one that takes
+more than six seconds. The plain forms are held in memory, at most
+100. When there is no room for another, the one that has gone longest
+without being asked for is dropped, and never one that someone present
+is wearing. Restarting the server empties the store: each wearer's page
+finds `held` false when it reconnects, and sends its file again. So a
+page that wears a figure must keep the file.
+
+Core's own page code does all of the page's part
+(`client/wwwad-visitors.js`), and `client/wwwad.js` has the asking and
+the sending for a page or a bot that does its own.

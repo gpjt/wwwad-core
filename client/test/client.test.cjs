@@ -2,7 +2,7 @@
 // Run with: node --test client/test/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { wwwadConnect, wwwadCleanText, wwwadCleanName, wwwadCleanColour } = require('../wwwad.js');
+const { wwwadConnect, wwwadCleanText, wwwadCleanName, wwwadCleanColour, wwwadAvatarHash, wwwadAvatarAddress } = require('../wwwad.js');
 const { startServer } = require('../../test/server.cjs');
 
 const PLACE = require('node:path').join(__dirname, '..', '..', 'test', 'place.json');
@@ -286,6 +286,174 @@ test('a server cannot send a page anywhere but a WebSocket for voice, and nonsen
   for (const bad of ['https://example.org/voice', 'javascript:alert(1)', 'data:text/plain,hello', 'file:///etc/passwd', '', null, 7, { href: 'wss://x' }, 'ws://[not a host'])
     say({ type: 'voice', url: bad });
   assert.deepEqual(given, [], 'nothing but ws: and wss: is handed to the page');
+});
+
+// --- avatars: figures of a visitor's own ---------------------------------------------------------------------------
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
+// The test place, as a site that takes avatars would have it.
+function avatarPlace() {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wwwad-test-')), 'place.json');
+  fs.writeFileSync(file, JSON.stringify(Object.assign(JSON.parse(fs.readFileSync(PLACE, 'utf8')), { avatars: true })));
+  return file;
+}
+const figureFile = (name) => fs.readFileSync(path.join(__dirname, '..', '..', 'test', 'avatars', name + '.glb'));
+const refusal = (promise) => promise.then(() => assert.fail('it was taken'), (err) => err.message);
+
+test('a figure is sent and taken, and once its wearer comes back in it the others are told and can fetch it', async (t) => {
+  const server = await startServer({ place: avatarPlace() });
+  const [ada, ben] = await clients(server, ['ada@example.com', 'ben@example.com']);
+  t.after(async () => { ada.close(); ben.close(); await server.stop(); });
+  const walker = figureFile('walker'), hash = crypto.createHash('sha256').update(walker).digest('hex');
+
+  const benIn = next(ben, 'welcome');
+  ben.enter({ name: 'Ben' }, START);
+  assert.deepEqual((await benIn).avatars, { maxBytes: 262144, held: false }, 'someone with no figure is told that the place takes them');
+
+  // Ada's page has a figure from an earlier visit, which this server does not hold: she is told, and nobody else is told of it.
+  let adaIn = next(ada, 'welcome'), benSees = next(ben, 'join');
+  ada.enter({ name: 'Ada', avatar: hash }, START);
+  assert.equal((await adaIn).avatars.held, false);
+  assert.deepEqual((await benSees).appearance, { name: 'Ada' });
+  assert.equal((await fetch(wwwadAvatarAddress(server.ws, hash))).status, 404);
+
+  // So the file is sent, a typed array as a bot would have it...
+  const taken = await ada.sendAvatar(new Uint8Array(walker));
+  assert.equal(taken.avatar, hash);
+  assert.equal(taken.report.triangles, 702);
+  // ...and she enters again as she was, which reconnects. Now it is held, and Ben is told.
+  adaIn = next(ada, 'welcome'); benSees = next(ben, 'join', (p) => p.appearance.name === 'Ada');
+  ada.enter({ name: 'Ada', avatar: hash }, START);
+  assert.equal((await adaIn).avatars.held, true);
+  assert.equal(ada.avatars.held, true);
+  assert.equal((await benSees).appearance.avatar, hash);
+  const plain = await fetch(wwwadAvatarAddress(server.ws, hash));
+  assert.equal(plain.status, 200);
+  assert.equal(Buffer.from(await plain.arrayBuffer()).subarray(0, 4).toString(), 'WWAV');
+
+  // The same file from someone else is taken at once, with the same report; an ArrayBuffer does as well as a typed array.
+  assert.deepEqual(await ben.sendAvatar(walker.buffer.slice(walker.byteOffset, walker.byteOffset + walker.length)), taken);
+});
+
+test('a figure that is not taken is refused with a reason, and sending has its limits', async (t) => {
+  const server = await startServer({ place: avatarPlace() });
+  const [ada] = await clients(server, ['ada@example.com']);
+  t.after(async () => { ada.close(); await server.stop(); });
+
+  assert.match(await refusal(ada.sendAvatar(figureFile('walker'))), /takes no avatars/, 'not before entering');
+  const adaIn = next(ada, 'welcome');
+  ada.enter({ name: 'Ada' }, START);
+  await adaIn;
+
+  assert.equal(await refusal(ada.sendAvatar(Buffer.concat([Buffer.from('glTF'), Buffer.alloc(30)]))), 'glTF version 0; only version 2 is read', 'the reader\'s own reason');
+  // Too big a file is not sent at all: the server would only close the connection on it.
+  assert.equal(await refusal(ada.sendAvatar(new Uint8Array(262145))), 'file: 262145 bytes, limit 262144');
+  assert.equal(await refusal(ada.sendAvatar('walker.glb')), 'that is not a file');
+  // One at a time.
+  const first = ada.sendAvatar(figureFile('cat'));
+  assert.equal(await refusal(ada.sendAvatar(figureFile('walker'))), 'another file is still being sent');
+  assert.equal((await first).report.triangles > 0, true);
+  // Five straight away (two so far), and then the server asks for patience: the limit is the account's.
+  for (const name of ['boxes', 'cartographer', 'walker']) await ada.sendAvatar(figureFile(name));
+  assert.match(await refusal(ada.sendAvatar(figureFile('walker'))), /too often/);
+  // What was asked for on a connection that goes is not left waiting for ever.
+  const lost = refusal(ada.sendAvatar(figureFile('walker')));
+  ada.leave();
+  assert.match(await lost, /lost|too often/);
+});
+
+test('where a place takes no avatars, a client is told nothing of them and sends none', async (t) => {
+  const server = await startServer({ place: PLACE });
+  const [ada] = await clients(server, ['ada@example.com']);
+  t.after(async () => { ada.close(); await server.stop(); });
+  const adaIn = next(ada, 'welcome');
+  ada.enter({ name: 'Ada', avatar: 'a'.repeat(64) }, START);
+  assert.equal((await adaIn).avatars, null);
+  assert.equal(ada.avatars, null);
+  assert.match(await refusal(ada.sendAvatar(figureFile('walker'))), /takes no avatars/);
+});
+
+test('a bot sends a figure and wears it, as anyone does', async (t) => {
+  const key = 'k'.repeat(40);
+  const server = await startServer({ place: avatarPlace(), bots: { Echo: key } });
+  const bot = wwwadConnect({ url: server.ws, headers: { Authorization: 'Bearer ' + key } });
+  const [ada] = await clients(server, ['ada@example.com']);
+  t.after(async () => { bot.close(); ada.close(); await server.stop(); });
+  const adaIn = next(ada, 'welcome');
+  ada.enter({ name: 'Ada' }, START);
+  await adaIn;
+  let botIn = next(bot, 'welcome');
+  bot.enter({}, START);
+  await botIn;
+  const { avatar } = await bot.sendAvatar(figureFile('cat'));
+  botIn = next(bot, 'welcome'); const adaSees = next(ada, 'join', (p) => p.appearance.avatar === avatar);
+  bot.enter({ avatar }, START);
+  assert.equal((await botIn).avatars.held, true);
+  assert.equal((await adaSees).bot, true);
+});
+
+test('a hash is used only if it is written as one, and a server cannot send a file anywhere but a WebSocket', async (t) => {
+  const good = 'ab12'.repeat(16);
+  assert.equal(wwwadAvatarHash(good), good);
+  for (const bad of [good.toUpperCase(), good.slice(1), good + '0', 'g'.repeat(64), '../' + good.slice(3), ' ' + good.slice(1), good + '\n', '', null, undefined, 7, [good], { toString: () => good }]) {
+    assert.equal(wwwadAvatarHash(bad), null);
+    assert.equal(wwwadAvatarAddress('wss://example.org/ws', bad), null);
+  }
+  assert.equal(wwwadAvatarAddress('wss://example.org/town/ws', good), 'https://example.org/town/avatar/' + good);
+  assert.equal(wwwadAvatarAddress('ws://127.0.0.1:8765/ws', good), 'http://127.0.0.1:8765/avatar/' + good);
+  assert.equal(wwwadAvatarAddress('javascript:alert(1)', good), null);
+  assert.equal(wwwadAvatarAddress('https://example.org/ws', good), null, 'only beside a WebSocket address');
+
+  const opened = [], made = [];
+  class FakeSocket {
+    constructor(address) { opened.push(address); made.push(this); this.readyState = 1; this.sent = []; setTimeout(() => this.onopen && this.onopen(), 0); }
+    send(m) { this.sent.push(m); } close() { this.readyState = 3; }
+  }
+  const net = wwwadConnect({ url: 'wss://example.org/town/ws', WebSocket: FakeSocket, sendAvatarMs: 300 });
+  t.after(() => net.close());
+  await next(net, 'status', (s) => s.state === 'open');
+  const say = (m) => made[0].onmessage({ data: JSON.stringify(m) });
+  net.enter({ name: 'Ada' });
+
+  for (const nonsense of [undefined, null, 'yes', {}, { max_bytes: 0 }, { max_bytes: '262144' }, { max_bytes: -5, held: true }]) {
+    say({ type: 'welcome', v: 1, you: 7, people: [], avatars: nonsense });
+    assert.equal(net.avatars, null);
+  }
+  say({ type: 'welcome', v: 1, you: 7, people: [], avatars: { max_bytes: 1000, held: 'yes' } });
+  assert.deepEqual(net.avatars, { maxBytes: 1000, held: false }, 'and only true is held');
+
+  // An address that was not asked for opens nothing.
+  say({ type: 'avatar', url: 'avatar?ticket=unasked' });
+  assert.equal(opened.length, 1);
+  // Asked for, and answered with addresses that are no WebSocket: nothing is opened, and the asking gives up in its time.
+  const waiting = refusal(net.sendAvatar(new Uint8Array(10)));
+  for (const url of ['javascript:alert(1)', 'https://example.org/steal', 'data:text/html,x', '', 7, null, { href: 'wss://x' }]) say({ type: 'avatar', url });
+  assert.equal(opened.length, 1);
+  assert.match(await waiting, /did not answer in time/);
+
+  // Send a file, have the server give an address, and answer on the connection opened there. Returns the promise and that connection.
+  const file = new Uint8Array([1, 2, 3]);
+  async function sendAnd(url) { const promise = net.sendAvatar(file); say({ type: 'avatar', url }); await pause(5); return [promise, made.at(-1)]; }
+  // A relative address is beside this connection's own, and a server may give a whole one on another host.
+  let [promise, socket] = await sendAnd('avatar?ticket=abc');
+  assert.equal(opened.at(-1), 'wss://example.org/town/avatar?ticket=abc');
+  assert.deepEqual(socket.sent, [file], 'the file is sent as it is, once the connection is open');
+  socket.onmessage({ data: JSON.stringify({ type: 'taken', avatar: good, report: 'not a report' }) });
+  assert.deepEqual(await promise, { avatar: good, report: {} });
+  assert.equal(socket.readyState, 3, 'and the connection is let go of');
+  [promise, socket] = await sendAnd('wss://files.example.org/avatar?ticket=abc');
+  assert.equal(opened.at(-1), 'wss://files.example.org/avatar?ticket=abc');
+  socket.onmessage({ data: JSON.stringify({ type: 'refused', reason: '<b>a name from the file</b>' }) });
+  assert.equal(await refusal(promise), '<b>a name from the file</b>', 'a reason is passed on as it came: it is for the page to show as text');
+  // Nonsense for an answer is a refusal.
+  for (const answer of ['not json', 'null', JSON.stringify({ type: 'taken', avatar: good.toUpperCase() }), JSON.stringify({ type: 'taken' }), JSON.stringify({ type: 'refused', reason: 7 }), JSON.stringify({ type: 'something else' })]) {
+    [promise, socket] = await sendAnd('avatar?ticket=abc');
+    socket.onmessage({ data: answer });
+    assert.match(await refusal(promise), /makes no sense/, answer);
+  }
+  // And so is a connection that closes with no answer, which is what too big a file gets.
+  [promise, socket] = await sendAnd('avatar?ticket=abc');
+  socket.onclose();
+  assert.match(await refusal(promise), /without an answer/);
 });
 
 test('malformed and hostile messages from a server are ignored', async (t) => {

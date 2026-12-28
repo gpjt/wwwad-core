@@ -41,8 +41,10 @@ One process, `wwwad-server` from this repository, given two files:
 
 That process serves the page at `/`, the WebSocket at `/ws`, and, when
 sign-in is set up, `/auth/google/login`, `/auth/google/callback` and
-`/auth/signout`. It keeps nothing on disk, and listens on `127.0.0.1`
-unless told otherwise.
+`/auth/signout`. Where the place has voice, a second WebSocket at
+`/voice`; where it takes avatars, one at `/avatar` and the figures
+themselves under `/avatar/` (`docs/AVATARS.md`). It keeps nothing on
+disk, and listens on `127.0.0.1` unless told otherwise.
 
 If `place.json` lists static files (pictures, models, sounds kept
 beside the page), the process serves those too, each folder at the
@@ -89,8 +91,10 @@ Every web server on the way, if there is more than one:
   WebSocket opened by a page whose address does not match the `Host` it
   was asked for. (A page served from somewhere else needs
   `--allow-origin https://that.address` on the server.)
-- **Pass the WebSocket upgrade** for `/ws`: HTTP 1.1, with the `Upgrade`
-  and `Connection` headers.
+- **Pass the WebSocket upgrade** for `/ws`, and for `/voice` and
+  `/avatar` where the site has voice or takes avatars: HTTP 1.1, with
+  the `Upgrade` and `Connection` headers. Core's own file for nginx
+  passes it for every address.
 - **Not time out a quiet connection too soon.** The server pings every 20
   seconds (the `websockets` library's default), so nginx's default of 60
   seconds may do; the example sets an hour to be safe.

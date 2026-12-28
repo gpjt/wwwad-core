@@ -12,6 +12,7 @@ import struct
 import pytest
 
 from test_room import PLACE, Harness
+from wwwad_server import tickets
 from wwwad_server import voice as voice_module
 from wwwad_server.place import Voice
 from wwwad_server.voice import Voices
@@ -135,7 +136,7 @@ def test_a_ticket_works_once(h):
 def test_a_ticket_runs_out(h):
     h.hello("ada", "Ada", [0, 0, 0])
     ticket = h.ask("ada").partition("?ticket=")[2]
-    h.clock.advance(voice_module.TICKET_SECONDS + 1)
+    h.clock.advance(tickets.TICKET_SECONDS + 1)
     assert h.voices.redeem(ticket) is None
 
 

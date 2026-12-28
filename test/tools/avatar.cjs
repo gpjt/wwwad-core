@@ -1,8 +1,7 @@
 // A figure of a visitor's own, drawn by a site (docs/AVATARS.md). Run from a site's folder:
 //   node node_modules/wwwad-core/test/tools/avatar.cjs
 //
-// A draft, like the rest of avatars: nothing yet tells a page who wears what, so there is no server here and nobody joins in.
-// The tool makes the plain form of this repository's four test figures (test/avatars/) with the server's own reader, has the
+// Two parts. The first is the site's drawing, with no server and nobody joined in. The tool makes the plain form of this repository's four test figures (test/avatars/) with the server's own reader, has the
 // page draw four made-up visitors wearing them, and takes pictures to be looked at: standing, walking, running, and walking
 // seen from the side. They are written to the site's shots/ as avatars_*.jpg. It checks what a picture cannot show:
 //   - the page draws them without an error or a warning, and says it drew four;
@@ -12,6 +11,13 @@
 //   - when they have all gone, nothing of them is left in the scene.
 // It also says, without judging it, whether the page worked out figures that were behind the camera: a site need not, and
 // with many people about it is most of the cost.
+//
+// The second part shows that the site has joined the shared code up, against wwwad-core's real server and the site's own
+// place.json: the place takes avatars ("avatars": true); someone else who sends a file and comes in wearing it has their
+// figure fetched by the page (which needs wwwad-avatar.js in it); and the You panel has its row, through which the visitor
+// puts a figure on. Two more pictures: avatars_joined_up.jpg, of the one who came in wearing a figure, and
+// avatars_you_panel.jpg, of the row as your page's styles leave it. How the sending and the refusals behave in every case
+// is tested once, in wwwad-core, and not here.
 //
 // What it needs of the page, besides window.__ready and window.__dbg.view(shot) (docs/TESTING.md):
 //   window.__dbg.drawVisitors(list, dt)   draws these people as the site's `draw` does, and gives back how many. An entry is as
@@ -27,7 +33,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { site, launch, open, checker } = require('./browser.cjs');
+const { site, launch, open, serveLibrary, watch, checker } = require('./browser.cjs');
+const { startServer, asUser } = require('../server.cjs');
+const { wwwadConnect } = require('../../client/wwwad.js');
 const { wwwadAvatarRead } = require('../../client/wwwad-avatar.js');
 
 const CORE = path.resolve(__dirname, '..', '..');
@@ -117,6 +125,55 @@ const COLOURS = ['#ff2e88', '#2ee6ff', '#ffb02e', '#7dff5a'];
   check('when everyone has gone, the page says it drew nobody', none === 0, none);
   if (empty !== null) check('    and nothing of them is left in the scene', after === empty, { before: empty, after });
   check('no errors or warnings in the page', errs.length === 0, errs);
+
+  console.log('--- joined up: the real server, someone who comes in wearing a figure, and the row in the You panel');
+  const server = await startServer({ place: scene.place, page: scene.page });
+  const context = await browser.newContext({ viewport: { width: 1100, height: 700 }, deviceScaleFactor: 1 });
+  await asUser(context, 'ada@example.com');
+  const live = await context.newPage(), liveErrs = [], fetched = [];
+  watch(live, liveErrs, 'joined up: ');
+  live.on('response', (r) => { const at = new URL(r.url()); if (at.pathname.startsWith('/avatar/')) fetched.push(at.pathname + ' ' + r.status()); });
+  await serveLibrary(live);
+  await live.addInitScript(([flag, cfg]) => { window[flag] = cfg; }, [scene.flag, Object.assign({}, scene.quick, { manual: false })]);
+  const until = (js, arg, ms = 30000) => live.waitForFunction(js, arg, { timeout: ms }).then(() => true, () => false);
+  const settled = async () => { for (let tries = 0; ; tries++) { try { await live.waitForFunction('window.__ready === true && !window.__before', null, { timeout: 120000 }); return; } catch (err) { if (tries > 5 || !/context|navigat/i.test(err.message)) throw err; } } };
+  await live.goto(server.http); await settled();
+  await until('document.body.dataset.net === "watch"', null, 60000);
+  // Sign in (to the stand-in for Google and back, which loads the page again) and join in under a name, as voice.cjs does.
+  await live.evaluate(() => { window.__before = true; });
+  const back = live.waitForResponse((r) => r.url().includes('/auth/google/callback'), { timeout: 120000 });
+  await live.click('#chat .wwwad-join', { timeout: 120000 }); await back; await settled();
+  await until('!document.getElementById("who").hidden'); await live.fill('#name', 'Ada'); await live.press('#name', 'Enter');
+  check('the visitor signs in and joins in', await until('document.body.dataset.net === "on"'));
+  await live.evaluate((shot) => { window.__dbg.view(shot); }, said.view);
+
+  const walker = fs.readFileSync(path.join(CORE, 'test', 'avatars', 'walker.glb'));
+  const ben = wwwadConnect({ url: server.ws, headers: { Cookie: await server.cookieFor('ben@example.com') } });
+  const there = new Map(); ben.on('join', (p) => there.set(p.id, p)); ben.on('leave', (p) => there.delete(p.id));
+  const spot = { p: said.at, yaw: (facing * 180 / Math.PI + 360) % 360 };
+  const welcome = await new Promise((done) => { ben.on('welcome', done); ben.enter({ name: 'Ben', colour: COLOURS[0] }, spot); });
+  check('the place takes avatars: its place.json says "avatars": true', !!welcome.avatars, welcome.avatars);
+  if (welcome.avatars) {
+    const taken = await ben.sendAvatar(walker);
+    ben.enter({ name: 'Ben', colour: COLOURS[0], avatar: taken.avatar }, spot);
+    check('someone sends a file and comes in wearing it: the page fetches the figure from the server (it needs wwwad-avatar.js in it)', await until((want) => performance.getEntriesByType('resource').some((e) => e.name.endsWith(want)), '/avatar/' + taken.avatar) && fetched.join() === '/avatar/' + taken.avatar + ' 200', fetched);
+    await live.waitForTimeout(1500);
+    await live.screenshot({ path: path.join(scene.dir, 'shots', 'avatars_joined_up.jpg'), type: 'jpeg', quality: 80 });
+    console.log('  wrote shots/avatars_joined_up.jpg: look at it. He should be in his own figure, with his name over its head.');
+    await live.click('#chat .wwwad-me');
+    const row = () => live.evaluate(() => { const el = document.querySelector('#chat .wwwad-who-figure'); return el && { shown: el.getClientRects().length > 0, is: el.querySelector('.wwwad-figure-is').textContent, buttons: [...el.querySelectorAll('button')].filter((b) => b.getClientRects().length > 0).map((b) => b.textContent) }; });
+    let r = await row();
+    check('the You panel has the row for a figure, with a button to choose a file', !!r && r.shown && r.buttons.join() === 'Choose a file', r);
+    await live.setInputFiles('#chat .wwwad-figure-file', path.join(CORE, 'test', 'avatars', 'cat.glb'));
+    check('a file chosen there is sent and taken, and the row says what it is', await until(() => /^Your avatar: cat\.glb, \d+ triangles$/.test(document.querySelector('#chat .wwwad-figure-is').textContent)) && (r = await row()).buttons.join() === 'Choose a file,Take it off', await row());
+    await live.screenshot({ path: path.join(scene.dir, 'shots', 'avatars_you_panel.jpg'), type: 'jpeg', quality: 80 });
+    console.log('  wrote shots/avatars_you_panel.jpg: look at it. The row should sit well in your panel.');
+    await live.click('#chat .wwwad-go');                    // the panel's Change: it is worn from now
+    let found = false; for (let i = 0; i < 100 && !found; i++) { found = [...there.values()].some((p) => p.appearance.name === 'Ada' && typeof p.appearance.avatar === 'string'); if (!found) await live.waitForTimeout(100); }
+    check('and when the visitor presses Change, the other one is told that they wear it', found, [...there.values()]);
+  }
+  check('no errors or warnings in the page that joined in', liveErrs.length === 0, liveErrs);
+  ben.close(); await server.stop();
 
   await browser.close();
   finish();

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from glb import Glb, turn, unpack
+from glb import Glb, made_to_be_slow, turn, unpack
 from wwwad_server import avatar
 from wwwad_server.avatar import Refused, read_avatar
 
@@ -450,18 +450,8 @@ def test_the_most_a_file_may_ask_of_the_reader():
     """A file made to be slow: as many points as its size allows when no two triangles share one and each is held by four of
     128 bones (twenty bytes a point, stored as tightly as glTF lets them be), with every movement there is and "always"
     beside each. How long it takes is printed, and must not be long."""
-    chance = random.Random(1)
-    g = Glb()
-    joints = [g.node(translation=[0, 0.01, 0]) if k == 0 else g.node(parent=k - 1, translation=[0, 0.01, 0]) for k in range(128)]
     count = 9900
-    points = [(chance.uniform(-0.4, 0.4), chance.uniform(0, 0.5), chance.uniform(-0.4, 0.4)) for _ in range(count)]
-    held = [tuple(chance.sample(range(128), 4)) for _ in range(count)]
-    shares = [(64, 64, 64, 63)] * count
-    g.node(mesh=g.mesh(points, joints=held, weights=shares, weights_as="B"), skin=g.skin(joints))
-    for name in ("stand", "walk", "run", "swim", "always"):
-        entry = g.movement(name, [(joints[0], "rotation", [0, 0.5, 1], [turn("z", 0), turn("z", 0.01), turn("z", 0)])])
-        entry["channels"] = [{"sampler": 0, "target": {"node": joint, "path": "rotation"}} for joint in joints]     # every joint, by the one row of keys
-    data = g.bytes()
+    data = made_to_be_slow(count)
     assert avatar.MAX_BYTES - 20000 < len(data) < avatar.MAX_BYTES
     began = time.perf_counter()
     r = read_avatar(data).report
@@ -469,6 +459,31 @@ def test_the_most_a_file_may_ask_of_the_reader():
     print(f"made to be slow: {r['bytes']} bytes, {r['triangles']} triangles, {r['points']} points, {r['bones']} bones, read in {took:.1f} s")
     assert (r["triangles"], r["points"], r["bones"]) == (count // 3, count, 128)
     assert took < 60
+    # Told to give up after a second, it does, and not long after: this is what bounds a server's work on one file.
+    began = time.perf_counter()
+    with pytest.raises(Refused, match="took too long"):
+        read_avatar(data, seconds=1)
+    gave_up_after = time.perf_counter() - began
+    print(f"and given up on after {gave_up_after:.2f} s when told to at 1")
+    assert took < 1.5 or 1 <= gave_up_after < 1.5
+
+
+def test_a_file_that_takes_too_long_to_check_is_given_up_on(monkeypatch):
+    data = (FILES / "walker.glb").read_bytes()
+    assert read_avatar(data, seconds=60).plain == read_avatar(data).plain
+    assert "took too long" in refusal_with(data, seconds=0)
+    # It is given up on part of the way through, and not only before the start: a clock that moves on a second each
+    # time it is looked at gets some way in before the three seconds are gone.
+    looks = []
+    monkeypatch.setattr(avatar.time, "monotonic", lambda: looks.append(1) or float(len(looks)))
+    assert "took too long" in refusal_with(data, seconds=3)
+    assert len(looks) == 4      # once to say when to give up, and three times from the measuring
+
+
+def refusal_with(data, **options):
+    with pytest.raises(Refused) as caught:
+        read_avatar(data, **options)
+    return str(caught.value)
 
 
 # --- for someone making one -----------------------------------------------------------------------------------------

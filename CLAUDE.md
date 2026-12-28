@@ -192,34 +192,50 @@ repository is for and how it is to grow.
   something to be typed (`read`) gets a command block to itself: pasted
   together with the lines after it, it can take the next line as its
   answer.
-- Avatars (milestone 9 in the project's design note, 27 December
-  2026): a figure of a visitor's own, in a file. **Two ends are here
-  and nothing joins them yet**: `server/wwwad_server/avatar.py` takes
-  the bytes of a glTF binary and gives back a plain form for a page to
-  draw from, or refuses with the reason; `client/wwwad-avatar.js`
-  takes the plain form and works out each frame where the figure's
-  points are, for a site to draw, playing its movements so that feet
-  keep step. `docs/AVATARS.md` says what a file must be, the limits
-  (all provisional), the page's side, and what is not built: the
-  sending, storing and serving, the protocol, the visitors code and
-  any site. Nothing calls either yet but tests. A draft of the join
-  to a site is here too: the visitors code hands a site `v.avatar`
-  and has `net.wear(id, bytes)`, which only a test calls until the
-  protocol says who wears what, and `test/tools/avatar.cjs` is a test
-  of a site's drawing that any site can run (the site template is the
-  worked example). The two must do the same sums:
-  the page's tests measure each test figure and hold it to the size
-  the reader said. `npm run test:avatar` runs the page's tests and
-  takes pictures (`test/avatar-shots/`) to be looked at. **It is written to be handed
+- Avatars (milestone 9 in the project's design note, and its decision
+  33): a figure of a visitor's own, in a file. Built here on 27 and 28
+  December 2026, and in no deployed site yet. A site turns it on with
+  `"avatars": true` in its place file. `server/wwwad_server/avatar.py`
+  takes the bytes of a glTF binary and gives back a plain form for a
+  page to draw from, or refuses with the reason; `avatars.py` holds
+  the plain forms, in memory, and says who may send another;
+  `tickets.py` is the tickets that voice and avatars both open their
+  second connection with; `app.py` takes a file in on a WebSocket of
+  its own, has it checked on a thread, and serves `/avatar/<hash>`.
+  **The check shares a program with voice**: as Python comes, a check
+  on a thread cost four speakers two fifths of their sound, and
+  `GIVE_WAY_SECONDS` in `avatars.py` is what cures it
+  (`test/voices.test.cjs` fails without; `docs/AVATARS.md`, "A check
+  and voices at once").
+  `client/wwwad-avatar.js` takes the plain form and works out each
+  frame where the figure's points are, for a site to draw, playing its
+  movements so that feet keep step; `client/wwwad.js` asks and sends;
+  `client/wwwad-visitors.js` fetches each wearer's figure, hands a
+  site `v.avatar`, and has the row in the You panel where a visitor
+  chooses a file. `docs/AVATARS.md` says what a file must be, the
+  limits (all provisional), what a site does, and what is known
+  against it; `docs/PROTOCOL.md`, "Avatars", has the messages.
+  `test/tools/avatar.cjs` is a test that any site can run, of its
+  drawing and of its being joined up to the real server (the site
+  template is the worked example; this repository's own suite does
+  not run that tool, so run the template's `npm run test:avatar`
+  against a change to it). The reader and
+  the page must do the same sums: the page's tests measure each test
+  figure and hold it to the size the reader said. `npm run
+  test:avatar` runs the page's tests and takes pictures
+  (`test/avatar-shots/`) to be looked at. **The reader is written to be handed
   any bytes by a stranger**: every position the file names is checked
   (`_index`: Python would take -1 and True), nothing is read from
   outside the file, and the two ways a small file could ask for a great
   deal (one shape used by many nodes, one row of keys used by many
   tracks) are counted before anything is built. A change there gets a
-  test that fails without it. `test/avatars/` has four figures made by
+  test that fails without it. **A hash is untrusted text** on both
+  sides: used only if it is 64 hex characters in lower case
+  (`protocol.is_avatar_hash`, `wwwadAvatarHash`), and never put in an
+  address otherwise. `test/avatars/` has four figures made by
   a script, which the tests read; no file from a modelling program has
-  been tried. The plain form is a draft until the sending and serving
-  are decided, which is a change to the protocol and Giles's to make.
+  been tried. Not built: seeing your own figure, and a figure from an
+  address.
 - Not here: walking. It is in a repository of its own, `wwwad-walk`
   (Giles, 12 December 2026), because nothing here may assume how
   visitors move. The browser test tools for walking are there too,

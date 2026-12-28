@@ -2,9 +2,11 @@
 
 import asyncio
 import dataclasses
+import hashlib
 import json
 import os
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -16,8 +18,9 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 import mock_google
 from wwwad_server import app as app_module
-from wwwad_server import auth
+from wwwad_server import auth, avatar, avatars
 from wwwad_server.app import Server
+from wwwad_server.avatar import read_avatar
 from wwwad_server.place import Voice, load_place
 
 REPO = Path(__file__).resolve().parents[2]
@@ -680,3 +683,241 @@ def test_a_listener_who_is_not_keeping_up_is_left_out_and_sound_does_not_pile_up
                 assert (await receive(ben, "say"))["text"] == "done"
 
     run_with_server(test, place=place, hand_over_server=True)
+
+
+# --- avatars ----------------------------------------------------------------------------
+
+AVATAR_PLACE = dataclasses.replace(PLACE, avatars=True)
+WALKER = (REPO / "test" / "avatars" / "walker.glb").read_bytes()
+WALKER_HASH = hashlib.sha256(WALKER).hexdigest()
+
+
+async def send_avatar(socket, url, data, **options):
+    """Ask to send a figure on an ordinary connection and send it, as a page does. Returns the answer."""
+    await socket.send(json.dumps({"type": "avatar"}))
+    given = (await receive(socket, "avatar"))["url"]
+    async with connect(urllib.parse.urljoin(url, given), **options) as sending:
+        await sending.send(data)
+        answer = json.loads(await asyncio.wait_for(sending.recv(), timeout=5))
+        # One answer, and then the server closes.
+        with pytest.raises(ConnectionClosed):
+            await asyncio.wait_for(sending.recv(), timeout=2)
+        return answer
+
+
+def fetch_with_headers(url, **headers):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=5) as response:
+            return response.status, response.headers, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers, error.read()
+
+
+async def hello_wearing(socket, name, wears):
+    await socket.send(json.dumps({"type": "hello", "v": 1, "appearance": {"name": name, "avatar": wears}}))
+    return await receive(socket, "welcome")
+
+
+def test_a_figure_is_sent_checked_held_worn_and_fetched():
+    async def test(port):
+        url, base = f"ws://127.0.0.1:{port}/ws", f"http://127.0.0.1:{port}"
+        async with connect_as(url, "ben@example.com") as ben:
+            await say_hello(ben, "Ben")
+            # Ada's page has a figure from before. The server does not hold it, and says so.
+            async with connect_as(url) as ada:
+                welcome = await hello_wearing(ada, "Ada", WALKER_HASH)
+                assert welcome["avatars"] == {"max_bytes": avatar.MAX_BYTES, "held": False}
+                assert "avatar" not in (await receive(ben, "join"))["appearance"]
+                status, headers, _ = await asyncio.to_thread(fetch_with_headers, f"{base}/avatar/{WALKER_HASH}")
+                assert status == 404 and headers["Cache-Control"] == "no-store"
+
+                # So it sends the file, and is told what the reader made of it.
+                answer = await send_avatar(ada, url, WALKER)
+                assert (answer["type"], answer["avatar"]) == ("taken", WALKER_HASH)
+                assert answer["report"] == read_avatar(WALKER).report
+
+            # And says hello again, as it does to change a name. Now everyone is told.
+            async with connect_as(url) as ada:
+                welcome = await hello_wearing(ada, "Ada", WALKER_HASH)
+                assert welcome["avatars"]["held"] is True
+                assert (await receive(ben, "join"))["appearance"]["avatar"] == WALKER_HASH
+
+                # The plain form is there for anyone, signed in or not, to be kept for good.
+                status, headers, body = await asyncio.to_thread(fetch_with_headers, f"{base}/avatar/{WALKER_HASH}")
+                assert status == 200 and body == read_avatar(WALKER).plain
+                assert headers["Content-Type"] == "application/octet-stream"
+                assert headers["Cache-Control"] == "public, max-age=31536000, immutable"
+                assert headers["X-Content-Type-Options"] == "nosniff"
+                assert headers["Access-Control-Allow-Origin"] is None
+
+    run_with_server(test, place=AVATAR_PLACE)
+
+
+def test_a_file_that_is_no_figure_is_refused_with_the_readers_reason():
+    async def test(port, server):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url) as ada:
+            await say_hello(ada, "Ada")
+            answer = await send_avatar(ada, url, b"glTF" + bytes(30))
+            assert answer == {"type": "refused", "reason": "glTF version 0; only version 2 is read"}
+            # The file is to be one binary message: text is not read as one.
+            answer = await send_avatar(ada, url, "glTF")
+            assert answer == {"type": "refused", "reason": "the file must be sent as one binary message"}
+            assert server.avatars.count() == 0
+
+    run_with_server(test, place=AVATAR_PLACE, hand_over_server=True)
+
+
+def test_a_file_larger_than_the_limit_closes_the_connection_for_sending_only():
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url) as ada:
+            await say_hello(ada, "Ada")
+            await ada.send(json.dumps({"type": "avatar"}))
+            address = urllib.parse.urljoin(url, (await receive(ada, "avatar"))["url"])
+            async with connect(address) as sending:
+                await sending.send(bytes(avatar.MAX_BYTES + 1))
+                with pytest.raises(ConnectionClosed):
+                    await asyncio.wait_for(sending.recv(), timeout=2)
+            # A file of exactly the limit is read (and refused, being nothing but noughts), and Ada is still here.
+            answer = await send_avatar(ada, url, bytes(avatar.MAX_BYTES))
+            assert answer["type"] == "refused"
+            await ada.send(json.dumps({"type": "say", "text": "still here"}))
+            assert (await receive(ada, "say"))["text"] == "still here"
+
+    run_with_server(test, place=AVATAR_PLACE)
+
+
+def test_a_connection_for_sending_opens_only_with_a_ticket_and_only_once():
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url) as ada:
+            await say_hello(ada, "Ada")
+            await ada.send(json.dumps({"type": "avatar"}))
+            address = urllib.parse.urljoin(url, (await receive(ada, "avatar"))["url"])
+            assert address.startswith(f"ws://127.0.0.1:{port}/avatar?ticket=")
+            for wrong in (f"ws://127.0.0.1:{port}/avatar", f"ws://127.0.0.1:{port}/avatar?ticket=", address + "x"):
+                with pytest.raises(InvalidStatus) as refused:
+                    async with connect_as(wrong):
+                        pass
+                assert refused.value.response.status_code == 403
+            # A page on another site cannot use it, even with the ticket...
+            await ada.send(json.dumps({"type": "avatar"}))
+            other = urllib.parse.urljoin(url, (await receive(ada, "avatar"))["url"])
+            with pytest.raises(InvalidStatus) as refused:
+                async with connect(other, origin="https://elsewhere.example"):
+                    pass
+            assert refused.value.response.status_code == 403
+            # ...and asking again voided the first ticket.
+            with pytest.raises(InvalidStatus):
+                async with connect(address):
+                    pass
+
+    run_with_server(test, place=AVATAR_PLACE)
+
+
+def test_a_place_that_takes_no_avatars_has_neither_address():
+    async def test(port):
+        with pytest.raises(InvalidStatus) as refused:
+            async with connect_as(f"ws://127.0.0.1:{port}/avatar?ticket=anything"):
+                pass
+        assert refused.value.response.status_code == 404
+        status, _, _ = await asyncio.to_thread(fetch, f"http://127.0.0.1:{port}/avatar/{WALKER_HASH}")
+        assert status == 404
+
+    run_with_server(test)
+
+
+def test_only_a_hash_is_looked_up_and_other_sites_read_a_figure_only_if_allowed():
+    async def test(port, server):
+        base = f"http://127.0.0.1:{port}"
+        server.avatars.keep(WALKER_HASH, b"the plain form", {}, set())
+        # Held under names no hash has, to show that it is the form of the address that keeps these out.
+        for name in ("", "x", WALKER_HASH.upper(), WALKER_HASH + "0"):
+            server.avatars.keep(name, b"not to be served", {}, set())
+        for path in ("/avatar/", "/avatar/x", "/avatar/" + WALKER_HASH.upper(), "/avatar/" + WALKER_HASH + "0",
+                     "/avatar/" + WALKER_HASH + "/", "/avatar/x/" + WALKER_HASH[:-2] + "/x", "/avatars/" + WALKER_HASH):
+            status, _, _ = await asyncio.to_thread(fetch, base + path)
+            assert status == 404, path
+        status, _, body = await asyncio.to_thread(fetch, f"{base}/avatar/{WALKER_HASH}?x=1")
+        assert (status, body) == (200, b"the plain form")
+        # A page at an origin the owner has listed may read it; one at any other is not told that it may.
+        _, headers, _ = await asyncio.to_thread(fetch_with_headers, f"{base}/avatar/{WALKER_HASH}", Origin="https://friend.example")
+        assert (headers["Access-Control-Allow-Origin"], headers["Vary"]) == ("https://friend.example", "Origin")
+        _, headers, _ = await asyncio.to_thread(fetch_with_headers, f"{base}/avatar/{WALKER_HASH}", Origin="https://elsewhere.example")
+        assert headers["Access-Control-Allow-Origin"] is None
+
+    run_with_server(test, place=AVATAR_PLACE, allowed_origins=["https://friend.example"], hand_over_server=True)
+
+
+def test_a_file_sent_again_is_not_checked_again_and_files_are_checked_one_at_a_time(monkeypatch):
+    checking, most_at_once, checked = 0, 0, []
+    real = avatar.read_avatar
+
+    def slow_reader(data, seconds=None):
+        nonlocal checking, most_at_once
+        checking += 1
+        most_at_once = max(most_at_once, checking)
+        time.sleep(0.2)
+        checked.append((len(data), seconds))
+        checking -= 1
+        return real(data, seconds)
+
+    monkeypatch.setattr(app_module.avatar, "read_avatar", slow_reader)
+    cat = (REPO / "test" / "avatars" / "cat.glb").read_bytes()
+
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url) as ada, connect_as(url, "ben@example.com") as ben:
+            await say_hello(ada, "Ada")
+            await say_hello(ben, "Ben")
+            answers = await asyncio.gather(send_avatar(ada, url, WALKER), send_avatar(ben, url, cat))
+            assert [a["type"] for a in answers] == ["taken", "taken"]
+            assert most_at_once == 1 and len(checked) == 2
+            # The reader is told when to give up.
+            assert {seconds for _, seconds in checked} == {avatars.CHECK_SECONDS}
+            # The same file again, from someone else: taken, with the same report, and not read.
+            again = await send_avatar(ben, url, WALKER)
+            assert again == answers[0] and len(checked) == 2
+            # While a file was being checked, the server went on answering.
+            began = time.monotonic()
+            sending = asyncio.ensure_future(send_avatar(ada, url, (REPO / "test" / "avatars" / "boxes.glb").read_bytes()))
+            await asyncio.sleep(0.05)
+            await ben.send(json.dumps({"type": "say", "text": "meanwhile"}))
+            assert (await receive(ben, "say"))["text"] == "meanwhile"
+            assert time.monotonic() - began < 0.2 and not sending.done()
+            assert (await sending)["type"] == "taken"
+
+    run_with_server(test, place=AVATAR_PLACE)
+
+
+def test_a_page_that_opens_a_connection_for_sending_and_sends_nothing_is_closed(monkeypatch):
+    monkeypatch.setattr(avatars, "SEND_SECONDS", 0.2)
+
+    async def test(port):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url) as ada:
+            await say_hello(ada, "Ada")
+            await ada.send(json.dumps({"type": "avatar"}))
+            async with connect(urllib.parse.urljoin(url, (await receive(ada, "avatar"))["url"])) as sending:
+                with pytest.raises(ConnectionClosed):
+                    await asyncio.wait_for(sending.recv(), timeout=2)
+
+    run_with_server(test, place=AVATAR_PLACE)
+
+
+def test_a_bot_sends_a_figure_as_anyone_does():
+    async def main():
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as bots_file:
+            bots_file.write("Echo: " + BOT_KEY + "\n")
+            bots_file.flush()
+            server = Server(AVATAR_PLACE, bots=auth.BotList(bots_file.name))
+            async with server.listen("127.0.0.1", 0) as listener:
+                url = f"ws://127.0.0.1:{listener.sockets[0].getsockname()[1]}/ws"
+                async with connect(url, additional_headers={"Authorization": "Bearer " + BOT_KEY}) as bot:
+                    await say_hello(bot, "x")
+                    assert (await send_avatar(bot, url, WALKER))["type"] == "taken"
+                async with connect(url, additional_headers={"Authorization": "Bearer " + BOT_KEY}) as bot:
+                    assert (await hello_wearing(bot, "x", WALKER_HASH))["avatars"]["held"] is True
+
+    asyncio.run(asyncio.wait_for(main(), timeout=10))

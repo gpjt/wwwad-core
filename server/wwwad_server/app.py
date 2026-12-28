@@ -24,23 +24,34 @@ and, if the site has sign-in set up (auth.py):
     GET /auth/google/callback   where Google sends it back
     GET /auth/signout           forgets that this browser signed in
 
+and, if the place file says the site takes avatars (avatars.py):
+
+    GET /avatar?ticket=...  upgraded to a WebSocket on which a denizen's
+                            page sends one file, a figure, and is told
+                            whether it was taken
+    GET /avatar/<hash>      the plain form of a figure this server holds,
+                            for anyone who asks
+
 Everything else is 404.
 """
 
 import asyncio
+import hashlib
 import http
 import json
 import logging
 import os
+import sys
 import time
 from email.utils import formatdate
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from websockets.asyncio.server import broadcast, serve, unix_serve
 from websockets.datastructures import Headers
+from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Response
 
-from . import auth, protocol, static
+from . import auth, avatar, avatars, protocol, static
 from .room import MAX_PEOPLE, MAX_WATCHERS, Room
 from .voice import Voices
 
@@ -84,7 +95,10 @@ class Server:
         self.voices = Voices(place, self._send_sound, self._close_soon) if place.voice is not None else None
         self.voice_skipped = 0     # messages of sound not sent to a listener who was behind
         self._closing = set()      # connections being closed by _close_soon, kept so the tasks are not lost
-        self.room = Room(place, self._send, offers_sign_in=sign_in is not None, voices=self.voices)
+        # Figures of a visitor's own, for a place whose file says it takes them; None for one that takes none.
+        self.avatars = avatars.Avatars() if place.avatars else None
+        self._checking = asyncio.Lock()   # held while a figure's file is checked, so that it is one at a time
+        self.room = Room(place, self._send, offers_sign_in=sign_in is not None, voices=self.voices, avatars=self.avatars)
         self._open_connections = 0
 
     def _send(self, connections, message):
@@ -140,10 +154,17 @@ class Server:
             if name is None:
                 log.warning("%s: a bot's key was not recognised", self.place.name)
                 return connection.respond(http.HTTPStatus.UNAUTHORIZED, "Bot key not recognised\n")
-            connection.account = {"name": name, "bot": True}
+            # The hash of its key is what tells this bot from another of the
+            # same name, for a limit that is counted by account (room.py). It
+            # is never sent anywhere or logged.
+            connection.account = {"name": name, "bot": True, "key_hash": hashlib.sha256(key.encode()).hexdigest()}
             return None
         if path == "/" + protocol.VOICE_ADDRESS and self.voices is not None:
             return self._voice_request(connection, request, parse_qs(url.query))
+        if self.avatars is not None and path == "/" + protocol.AVATAR_ADDRESS:
+            return self._avatar_request(connection, request, parse_qs(url.query))
+        if self.avatars is not None and path.startswith("/" + protocol.AVATAR_ADDRESS + "/"):
+            return self._avatar_response(path, request.headers)
         if path in ("/", "/index.html") and self.page_path is not None:
             return await self._page_response(request.headers)
         if self.static_files:
@@ -182,6 +203,51 @@ class Server:
         # A larger one closes the connection, as it does there.
         connection.protocol.max_message_size = self.voices.settings.message_bytes
         return None
+
+    def _avatar_request(self, connection, request, query):
+        """The check before a connection for sending a figure is accepted. None lets it open; anything else refuses it.
+
+        As for voice, the ticket says whose it is.
+        """
+        if not self._origin_allowed(request.headers):
+            return connection.respond(http.HTTPStatus.FORBIDDEN, "Origin not allowed\n")
+        person = self.avatars.redeem(query.get("ticket", [""])[0])
+        if person is None:
+            return connection.respond(http.HTTPStatus.FORBIDDEN, "No ticket, or one that was used or has run out\n")
+        connection.avatar_of = person
+        # The largest message is the largest file, not the ordinary
+        # connection's. A larger one closes the connection.
+        connection.protocol.max_message_size = avatar.MAX_BYTES
+        return None
+
+    def _avatar_response(self, path, headers):
+        """The reply to a request for the plain form of a figure: the address ends in the figure's hash."""
+        digest = path.rpartition("/")[2]
+        held = self.avatars.find(digest) if protocol.is_avatar_hash(digest) else None
+        if held is None:
+            # Not to be remembered: the figure may be sent a moment from now.
+            return Response(404, "Not Found", Headers({"Cache-Control": "no-store", "Connection": "close"}), b"Not found\n")
+        reply = Headers({
+            "Date": formatdate(usegmt=True),
+            # The address is the hash of the file this was made from, so what
+            # is here never changes: a browser may keep it for a year and
+            # need not ask again.
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "Content-Type": "application/octet-stream",
+            "Content-Length": str(len(held.plain)),
+            "X-Content-Type-Options": "nosniff",
+            "Accept-Ranges": "none",
+            "Connection": "close",
+        })
+        # A page reads this with fetch, and a page at another origin may
+        # only if this says so. Those listed with --allow-origin may, as
+        # they may open a WebSocket here; a page this server serves needs
+        # no saying.
+        origin = headers.get("Origin")
+        if origin is not None and origin in self.allowed_origins:
+            reply["Access-Control-Allow-Origin"] = origin
+            reply["Vary"] = "Origin"
+        return Response(200, "OK", reply, held.plain)
 
     def _origin_allowed(self, headers):
         """Refuse WebSockets opened by pages on other sites.
@@ -292,6 +358,10 @@ class Server:
         if person is not None:
             await self._handle_voice(connection, person)
             return
+        person = getattr(connection, "avatar_of", None)
+        if person is not None:
+            await self._handle_avatar(connection, person)
+            return
         self._open_connections += 1
         self.room.connect(connection, getattr(connection, "account", None))
         try:
@@ -311,6 +381,40 @@ class Server:
                 self.voices.handle(connection, data)
         finally:
             self.voices.disconnect(connection)
+
+    async def _handle_avatar(self, connection, person):
+        """One connection for sending a figure: one message in, the file; one out, how it went; and it is closed."""
+        try:
+            data = await asyncio.wait_for(connection.recv(), avatars.SEND_SECONDS)
+            answer = await self._take_avatar(person, data)
+            await connection.send(json.dumps(answer, separators=(",", ":")))
+        except (TimeoutError, ConnectionClosed):
+            pass  # nothing came in time, or the page went away, or the message was larger than a file may be
+        # Leaving this function closes the connection.
+
+    async def _take_avatar(self, person, data):
+        """Check a figure's file and hold what is made of it. Returns the message that tells the page how it went."""
+        if not isinstance(data, bytes):
+            return {"type": "refused", "reason": "the file must be sent as one binary message"}
+        digest = hashlib.sha256(data).hexdigest()
+        held = self.avatars.find(digest)
+        if held is not None:
+            # The same file as one already held: there is nothing to check again.
+            return {"type": "taken", "avatar": digest, "report": held.report}
+        # Reading a file can take seconds, so it is done on another thread,
+        # and the server carries on with everyone else meanwhile: run(),
+        # below, sets how readily that thread gives way. One at a time,
+        # and the reader gives up on a file that takes too long.
+        async with self._checking:
+            try:
+                found = await asyncio.to_thread(avatar.read_avatar, data, avatars.CHECK_SECONDS)
+            except avatar.Refused as refused:
+                log.info("%s: a figure from id %s was refused: %s", self.place.name, person.id, refused)
+                return {"type": "refused", "reason": str(refused)}
+        self.avatars.keep(digest, found.plain, found.report, self.room.worn_avatars())
+        log.info("%s: a figure from id %s was taken: %d triangles, %d bytes as a page is sent it; %d held",
+                 self.place.name, person.id, found.report["triangles"], len(found.plain), self.avatars.count())
+        return {"type": "taken", "avatar": digest, "report": found.report}
 
     def listen(self, host, port):
         """Start listening. Use as ``async with server.listen(host, port) as listener:``."""
@@ -447,6 +551,13 @@ async def run(place, page_path, host, port, allowed_origins=(), sign_in=None, bo
     if place.voice is not None:
         log.info("%s: voice is on: heard within %g m, at most %d voices to a listener (see docs/VOICE.md)",
                  place.name, place.voice.radius, place.voice.voices)
+    if place.avatars:
+        log.info("%s: figures of a visitor's own are taken: at most %d held at once, in memory (see docs/AVATARS.md)",
+                 place.name, avatars.MAX_HELD)
+        # A figure's file is checked on a thread, and Python runs one thread
+        # at a time. This is how long one may run while another waits
+        # (avatars.py has why it is not left as Python has it).
+        sys.setswitchinterval(avatars.GIVE_WAY_SECONDS)
     if socket_path is not None:
         async with server.listen_unix(socket_path):
             print(f"{place.name}: listening on the socket {socket_path}", flush=True)

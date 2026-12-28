@@ -5,11 +5,12 @@ came out of ``json.loads`` and either returns cleaned values or raises
 ``ProtocolError``. Everything a client sends is untrusted.
 
 Client to server:
-    {"type": "hello", "v": 1, "appearance": {"name": ..., "colour": ...},
+    {"type": "hello", "v": 1, "appearance": {"name": ..., "colour": ..., "avatar": a figure's hash, if they wear one},
                       "at": {"p": [x, y, z], "yaw": degrees, "pitch": degrees}}
     {"type": "move",  "p": [x, y, z], "yaw": degrees, "pitch": degrees}
     {"type": "say",   "text": "..."}
     {"type": "voice"}                        asks for a voice connection (below)
+    {"type": "avatar"}                       asks for a connection to send a figure's file on (below)
 
 Server to client:
     {"type": "watching", "v": 1, "people": [person, ...],
@@ -17,8 +18,12 @@ Server to client:
                          "account": {"name": first name} if signed in, else null}
     {"type": "welcome", "v": 1, "you": id, "people": [person, ...], "watchers": count,
                         "voice": {"radius": metres, "voices": how many at once,
-                                  "bytes_per_second": ..., "message_bytes": ...}   only where there is voice}
+                                  "bytes_per_second": ..., "message_bytes": ...},  only where there is voice
+                        "avatars": {"max_bytes": the largest file taken,
+                                    "held": whether the server holds the figure the hello named}
+                                                                                    only where the site takes avatars}
     {"type": "voice", "url": the address of a WebSocket to open for sound}
+    {"type": "avatar", "url": the address of a WebSocket to send one file on}
     {"type": "watchers", "n": count}
     {"type": "join",  "id": ..., "appearance": ..., "p": ..., "yaw": ..., "pitch": ...}
     {"type": "move",  "id": ..., "p": ..., "yaw": ..., "pitch": ...}
@@ -81,6 +86,39 @@ significant first, and then exactly what that speaker's page sent. A page
 is sent the sound of the nearest people speaking within the radius, up to
 the place's number of voices, and never its own. voice.py has the rules,
 and docs/PROTOCOL.md says what the bytes of sound are.
+
+Avatars. A place whose file says "avatars": true takes figures of a
+visitor's own (avatars.py), and says so to each denizen in "welcome"; a
+place that takes none says nothing. A figure is known by its hash: the
+SHA-256 of the file as it was sent, 64 hex characters in lower case. A
+wearer's hello names it, as "avatar" in their appearance, and the server
+passes that on to the other denizens only if the site takes avatars, the
+hash is of that form, and the server holds the figure; otherwise it is
+taken out and they are drawn as anyone is. A watcher is told of nobody's.
+(A server from before avatars passes the field on unread, as it does any it
+does not know; a page then finds nothing at the address and draws the
+site's figure.)
+
+The plain form of a figure the server holds (avatar.py) is at
+"avatar/<hash>" beside this connection's address, by plain HTTP, for anyone
+who asks: 404 if it is not held. It never changes, so a browser may keep it.
+
+"welcome" tells a page whether the server holds the figure its hello named.
+If not, the page sends the file: it sends {"type": "avatar"} and is sent
+back the address of a second WebSocket, with a ticket in it as for voice,
+this server's being "avatar?ticket=...". On that connection the page sends
+one binary message, the file, and is sent one message of text and then
+closed:
+
+    {"type": "taken", "avatar": the hash, "report": what the reader found}
+    {"type": "refused", "reason": why, for whoever chose the file}
+
+A reason, and a report's notes, may quote a name from the file: a page
+shows them as text. Then the page says hello again, as it does to change a
+name, and this time the figure is held. A watcher who asks is refused as
+for anything else ("not_here"); anyone in a place that takes none, with
+"no_avatars"; and an account that has sent too many lately, with
+"slow_down". A bot may wear a figure and sends it the same way.
 """
 
 import json
@@ -94,6 +132,8 @@ VERSION = 1
 # as \uXXXX pairs (12 bytes for one emoji).
 MAX_MESSAGE_BYTES = 4096
 VOICE_ADDRESS = "voice"  # where a voice connection is opened, beside the ordinary one at "ws"
+# Where a figure's file is sent, beside the ordinary connection; and "avatar/<hash>" is where its plain form is fetched.
+AVATAR_ADDRESS = "avatar"
 MAX_NAME_LENGTH = 24
 MAX_SAY_LENGTH = 280
 MAX_APPEARANCE_BYTES = 512
@@ -106,6 +146,7 @@ WATCHER_COLOURS = ("#2ee6ff", "#ff2e88", "#b06bff", "#3dff8e", "#ffb02e", "#f5f0
 MAX_DENIZEN_NUMBER = 999
 
 COLOUR_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")
+AVATAR_HASH_PATTERN = re.compile(r"[0-9a-f]{64}")    # a SHA-256 as hashlib writes it
 
 # Unicode categories removed from names and chat: control characters, format
 # characters (which include the overrides that reverse text direction),
@@ -205,6 +246,11 @@ def check_appearance(value):
     else:
         appearance.pop("colour", None)
     return appearance
+
+
+def is_avatar_hash(value):
+    """Is this the hash of a figure, as it must be written? Anything else from a client is not used at all."""
+    return isinstance(value, str) and AVATAR_HASH_PATTERN.fullmatch(value) is not None
 
 
 def check_hello(message):

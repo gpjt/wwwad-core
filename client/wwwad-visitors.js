@@ -36,6 +36,7 @@
 //     draw: (list, dt) => howManyWereDrawn, // draw these people; called with [] when there is no one. dt is the seconds since the last frame
 //     headHeight: 2.36,                     // metres from a figure's position up to where its name goes, for a figure of scale 1
 //     dress(v, n) { v.coat = ... },         // optional: add what your figure needs to a new visitor; n is a number that is theirs for as long as they stay (see "Who is who" below)
+//     figures: { paces: { walk: 2.7, run: 5.6, swim: 2.7 } },   // optional: passed to wwwadAvatarBody for each figure of a visitor's own (wwwad-avatar.js)
 //     labels, who, nameBox, swatchRow, chat,                    // elements of the page: see "The page" below
 //     joinLabel: 'Join in', signInLabel: 'Sign in with Google',    // optional: the words on the button
 //     signInPath: '/auth/google/login', signOutPath: '/auth/signout',    // optional: where on the site's server signing in starts, and signing out
@@ -52,7 +53,7 @@
 //   net.account, net.signIn                 // who the server says they are ({ name } or null), and whether the site has sign-in
 //   net.joined, net.present, net.name, net.colour, net.chat, net.client, net.visitors (a Map), net.drawn
 //   net.showPosition(true); net.positionShown   // the readout of where they stand: see "Where am I" below
-//   net.wear(id, bytes)                     // a draft: give a visitor a figure of their own, or with null take it off. See "A figure of their own" below
+//   net.figure                              // the figure of their own that the visitor has chosen here: { name, hash, triangles }, or null
 //
 // One visitor in the list: { id, name, colour, x, y, z, yaw (radians, the way
 // their camera looks), pitch (radians up from level; 0 from a site that
@@ -63,18 +64,24 @@
 // s * tall high), bot (true for a program the site's owner has let in, false
 // for a person), avatar (null, or the figure of their own they wear: below) }.
 //
-// A figure of their own (docs/AVATARS.md; a draft, and nothing yet tells a
-// page who wears what: that waits for the protocol). When v.avatar is not
+// A figure of their own (docs/AVATARS.md), in a site whose place file says
+// "avatars": true and whose page has wwwad-avatar.js. When v.avatar is not
 // null the visitor is wearing a figure from a file, and the site should draw
 // that in place of its own:
 //     const at = v.avatar.step(v.speed, dt);      // x y z for each point, or null: then draw your own figure
 // with v.avatar.figure for the triangles and colours (wwwad-avatar.js has it
 // in full). Put it at v.x, v.y, v.z, turned to v.yaw, and do not scale it by
 // s and tall: it is already the size it is allowed. Their name goes over the
-// figure's own top, not at headHeight. A site that does not look at v.avatar
-// draws everyone as before. net.wear(id, bytes) is how a figure is put on:
-// bytes in the plain form the server makes. It says whether it was worn, and
-// a figure that cannot be read is not. It needs wwwad-avatar.js in the page.
+// figure's own top, not at headHeight. Everything else is done here. Who
+// wears what comes from the server; the figure is fetched from it, checked,
+// and put on the visitor when it has come, so v.avatar is null for the first
+// moments and stays null if the figure cannot be had or read. And the
+// visitor's own: the You panel has a row, where the site takes avatars, to
+// choose a file, see what is worn and take it off. The file is sent to the
+// server, which checks it; if it is taken they come back in wearing it (the
+// client reconnects, as for a change of name). It is kept in this browser,
+// for this site, and sent again by itself whenever the server no longer has
+// it. They do not see their own figure, here: a site draws the others.
 //
 // Bots: the BOT mark beside a bot's name is made here, and a site need do
 // nothing. It may do more: give every bot a figure of its own, say, by looking
@@ -145,6 +152,10 @@ const WWWAD_VISITORS_CSS = `
 :where(.wwwad-chat.open) .wwwad-me { display: none; }
 :where(.wwwad-who) .wwwad-who-where { display: flex; align-items: center; gap: 0.5em; margin: 8px 0 6px; font-size: 13px; color: var(--wwwad-dim, rgba(244, 244, 244, 0.75)); cursor: pointer; }
 :where(.wwwad-who) .wwwad-who-where[hidden] { display: none; }
+:where(.wwwad-who) .wwwad-who-figure { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; font-size: 13px; }
+:where(.wwwad-who) .wwwad-who-figure[hidden], :where(.wwwad-who) .wwwad-who-figure [hidden] { display: none; }
+:where(.wwwad-who) .wwwad-who-figure span { flex: 1 1 100%; overflow-wrap: anywhere; color: var(--wwwad-dim, rgba(244, 244, 244, 0.75)); }
+:where(.wwwad-who) .wwwad-who-figure span:empty { display: none; }
 :where(.wwwad-where) { position: fixed; top: 56px; left: 50%; transform: translateX(-50%); z-index: 1; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); box-sizing: border-box; padding: 4px 6px 4px 12px;
   border-radius: 999px; background: var(--wwwad-panel, rgba(20, 20, 24, 0.72)); color: var(--wwwad-text, #f4f4f4); font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
 :where(.wwwad-where[hidden]) { display: none; }
@@ -201,6 +212,17 @@ function wwwadVisitors(o) {
     if (on) { where.last = -1; where.text.textContent = whereNow(); }
   };
 
+  // --- figures of a visitor's own: fetched from the server by their hash, checked, and put on whoever wears them -------
+  const figures = new Map();                               // hash -> a promise of the figure, or of null if it could not be had or read
+  function figureOf(hash) {
+    if (!figures.has(hash)) figures.set(hash, Promise.resolve(wwwadAvatarAddress(net.url, hash)).then((address) => { if (!address) throw new Error('no address'); return fetch(address); }).then((reply) => { if (!reply.ok) throw new Error('not there'); return reply.arrayBuffer(); }).then(wwwadAvatarRead).catch(() => null));
+    return figures.get(hash);
+  }
+  function dressInOwn(v) {                                  // only where the page has the code that reads a figure; a hash is untrusted text, and wwwadAvatarHash is what makes it safe in an address
+    v.wears = typeof wwwadAvatarRead === 'function' ? wwwadAvatarHash(v.person.appearance.avatar) : null;
+    if (v.wears) figureOf(v.wears).then((figure) => { if (figure && visitors.get(v.id) === v) v.avatar = wwwadAvatarBody(figure, o.figures); });
+  }
+
   // --- people coming and going -------------------------------------------------------
   function join(person) {
     if (visitors.has(person.id)) return;
@@ -211,13 +233,15 @@ function wwwadVisitors(o) {
     if (person.bot) nm.appendChild(wwwadBotMark());         // "BOT" beside the name of a program: an element of its own, so that no name can imitate it
     el.append(say, nm); o.labels.appendChild(el);
     const v = { id: person.id, person, name, colour, bot: person.bot === true, s: 0.95 + (n * 7 % 9) / 100, tall: 0.96 + (n * 5 % 10) / 100,
-      x: person.p[0], y: person.p[1], z: person.p[2], yaw: person.yaw * Math.PI / 180, pitch: (person.pitch || 0) * Math.PI / 180, speed: 0, rise: 0, bob: 0, ph: 0, avatar: null, el, say, sayUntil: 0 };
+      x: person.p[0], y: person.p[1], z: person.p[2], yaw: person.yaw * Math.PI / 180, pitch: (person.pitch || 0) * Math.PI / 180, speed: 0, rise: 0, bob: 0, ph: 0, avatar: null, wears: null, el, say, sayUntil: 0 };
     if (o.dress) o.dress(v, n);
     visitors.set(person.id, v);
+    dressInOwn(v);
   }
   function leave(person) {
     const v = visitors.get(person.id); if (!v) return;
     v.el.remove(); visitors.delete(person.id);
+    if (v.wears && ![...visitors.values()].some((other) => other.wears === v.wears)) figures.delete(v.wears);      // the browser keeps its copy; this is only what was read from it
     if (!visitors.size) net.drawn = o.draw([]);
   }
   function says({ person, text, mine }) {                  // the chat box logs it; here it also goes over the speaker's head for a while
@@ -259,15 +283,68 @@ function wwwadVisitors(o) {
     net.drawn = o.draw(list, dt);
   };
 
-  // A figure of their own, for one visitor: bytes in the plain form (docs/AVATARS.md), or null to go back to the site's figure.
-  // A draft until the protocol says who wears what; until then only a test calls it. A figure that cannot be read is not worn.
-  net.wear = (id, bytes) => {
-    const v = visitors.get(id); if (!v) return false;
-    v.avatar = null;
-    if (!bytes || typeof wwwadAvatarRead !== 'function') return false;
-    try { v.avatar = wwwadAvatarBody(wwwadAvatarRead(bytes)); } catch (e) { return false; }
-    return true;
-  };
+  // --- the visitor's own figure: the file they chose, kept in this browser for this site -------------------------------
+  // Kept as { name, hash, triangles, file }: the file's name, its hash as the server gave it, how heavy the server found it, and
+  // the file itself as text (base 64), to send again when the server no longer has it. What is kept may have been tampered
+  // with, like anything in a browser: the hash is used only if it is written as one, and the file is checked by the server.
+  const toText = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s); };
+  const fromText = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  function keptFigure() {
+    try {
+      const k = JSON.parse(remember('wwwad.avatar') || 'null');
+      if (k && wwwadAvatarHash(k.hash) && typeof k.file === 'string' && k.file) return { name: wwwadCleanText(k.name, 60) || 'a file', hash: k.hash, triangles: typeof k.triangles === 'number' && isFinite(k.triangles) ? k.triangles : 0, file: k.file };
+    } catch (err) { /* nothing was kept, or not as this keeps it */ }
+    return null;
+  }
+  let entered = null;                                      // the name and colour they are present under, for coming back in as they were
+  let justSent = false;                                    // the file was sent and taken, and they are coming back in to wear it
+  // The row in the You panel; made in bind(). Like the name and the colour beside it, what is chosen there is put on when the
+  // panel's Change is pressed, and forgotten if the panel is closed another way. `chosen` is what is waiting for that: undefined
+  // for nothing, null for taking the figure off, or a figure as net.figure holds one. `opened` counts the panel's openings and
+  // closings, so that an answer which comes after the panel has closed is known to be late.
+  const figureRow = { el: null, is: null, note: null, off: null, busy: false, said: '', chosen: undefined, opened: 0 };
+  net.figure = keptFigure();
+  function showFigure() {
+    const row = figureRow, f = row.chosen !== undefined ? row.chosen : net.figure; if (!row.el) return;
+    row.el.hidden = !(net.present && net.client && net.client.avatars);
+    row.is.textContent = row.busy ? 'Sending ' + row.busy + '…' : f ? 'Your avatar: ' + f.name + (f.triangles ? ', ' + f.triangles + ' triangles' : '') : 'Your avatar: site default';
+    row.note.textContent = row.said; row.off.hidden = !f;
+  }
+  const comeBackIn = () => { if (net.wantIn) { net.wantIn = false; net.enter(true); } };
+  function sendFigure(name, bytes, then) {                  // send a file to be checked; if it is taken, then(hash, report)
+    figureRow.busy = name; figureRow.said = ''; showFigure();
+    net.client.sendAvatar(bytes).then(({ avatar, report }) => { figureRow.busy = false; then(avatar, report); showFigure(); },
+      (err) => { figureRow.busy = false; figureRow.said = 'Not taken: ' + wwwadCleanText(err.message, 200); showFigure(); });      // the reason may quote the file: cleaned, and shown with textContent
+  }
+  // A file is sent as soon as it is chosen, so that the row can say at once how heavy it is or why it was not taken. It is
+  // not worn until Change is pressed.
+  function chooseFigure(file) {
+    const name = wwwadCleanText(file.name, 60) || 'a file', opened = figureRow.opened;
+    file.arrayBuffer().then((buffer) => sendFigure(name, buffer, (hash, report) => {
+      if (figureRow.opened !== opened) return;             // the panel was closed while the file was on its way: nothing was chosen
+      figureRow.chosen = { name, hash, triangles: typeof report.triangles === 'number' ? report.triangles : 0, file: toText(new Uint8Array(buffer)) };
+    }), () => { figureRow.said = 'That file could not be read.'; showFigure(); });
+  }
+  function takeOffFigure() { figureRow.chosen = null; figureRow.said = ''; showFigure(); }
+  // Change was pressed: what was chosen in the row, if anything, is what they wear from now, and is kept in this browser.
+  function wearChosen() {
+    const chosen = figureRow.chosen; if (chosen === undefined) return;
+    net.figure = chosen;
+    const text = chosen ? JSON.stringify(chosen) : '';
+    remember('wwwad.avatar', text);
+    // Where the browser keeps nothing (a private window, or no room left), it is worn until the page is closed: say so.
+    if (chosen && remember('wwwad.avatar') !== text && net.chat) net.chat.line('This browser will not keep your avatar: you will have to choose it again next time.', 60000);
+  }
+  // On becoming a denizen: if they have a figure and the server does not hold it (their first time in it here, or the server was
+  // restarted), send the file. Once only: if the server took it and still does not hold it, say so and leave it.
+  function figureOnWelcome(avatars) {
+    const sent = justSent; justSent = false;
+    if (avatars && net.figure && !avatars.held && !figureRow.busy) {
+      if (sent) figureRow.said = 'The server took the file and then did not have it. Choose it again in a while.';
+      else { let bytes = null; try { bytes = fromText(net.figure.file); } catch (err) { /* not base 64: tampered with */ } if (bytes) sendFigure(net.figure.name, bytes, () => { justSent = true; comeBackIn(); }); }
+    }
+    showFigure();
+  }
 
   // --- arriving and leaving ourselves ------------------------------------------------
   // Who the visitor is, to hand on to the next site through a portal. A watcher is nobody, and arrives at the next site as a watcher.
@@ -280,13 +357,16 @@ function wwwadVisitors(o) {
     if (arrival.name) { o.nameBox.value = arrival.name; net.joined = true; }
     if (arrival.colour) { net.colour = arrival.colour; for (const b of o.swatchRow.children) b.setAttribute('aria-checked', String(b.dataset.colour === arrival.colour)); }
   };
-  net.enter = () => {
+  net.enter = (asBefore) => {                              // asBefore: under the name and colour they are present under, whatever the panel now shows (for coming back in once the server has their figure again)
     if (!net.client || net.wantIn || !net.joined) return;
     net.wantIn = true;
-    net.name = typedName() || 'Guest ' + (100 + Math.floor(Math.random() * 900));
-    remember('wwwad.name', typedName()); remember('wwwad.colour', net.colour);
+    if (!(asBefore && entered)) {
+      net.name = typedName() || 'Guest ' + (100 + Math.floor(Math.random() * 900));
+      remember('wwwad.name', typedName()); remember('wwwad.colour', net.colour);
+      entered = { name: net.name, colour: net.colour };
+    }
     const m = o.me();
-    net.client.enter({ name: net.name, colour: net.colour }, { p: [+m[0].toFixed(2), +m[1].toFixed(2), +m[2].toFixed(2)], yaw: +(m[3] * 180 / Math.PI).toFixed(1), pitch: +((m[4] || 0) * 180 / Math.PI).toFixed(1) });
+    net.client.enter(Object.assign({}, entered, net.figure ? { avatar: net.figure.hash } : {}), { p: [+m[0].toFixed(2), +m[1].toFixed(2), +m[2].toFixed(2)], yaw: +(m[3] * 180 / Math.PI).toFixed(1), pitch: +((m[4] || 0) * 180 / Math.PI).toFixed(1) });
   };
   net.leave = () => {
     if (!net.client || !net.wantIn) return;
@@ -323,6 +403,15 @@ function wwwadVisitors(o) {
     const whereRow = document.createElement('label'); whereRow.className = 'wwwad-who-where'; whereRow.hidden = true; who.appendChild(whereRow);      // only in the You panel: someone joining in for the first time is not asked about it
     where.tick = document.createElement('input'); where.tick.type = 'checkbox'; where.tick.checked = net.positionShown; whereRow.appendChild(where.tick); whereRow.appendChild(document.createTextNode('Show my position'));
     where.tick.addEventListener('change', () => net.showPosition(where.tick.checked));
+    // A figure of their own, also only in the You panel, and only where the site takes them: what is worn, a button to choose a file and one to take it off.
+    const fig = figureRow; fig.el = document.createElement('div'); fig.el.className = 'wwwad-who-figure'; fig.el.hidden = true; who.appendChild(fig.el);
+    fig.is = document.createElement('span'); fig.is.className = 'wwwad-figure-is'; fig.el.appendChild(fig.is);
+    const picker = document.createElement('input'); picker.type = 'file'; picker.accept = '.glb,model/gltf-binary'; picker.hidden = true; picker.className = 'wwwad-figure-file'; fig.el.appendChild(picker);
+    const chooseBtn = button('Choose a file', fig.el); chooseBtn.classList.add('wwwad-figure-choose'); fig.off = button('Take it off', fig.el); fig.off.classList.add('wwwad-figure-off');
+    fig.note = document.createElement('span'); fig.note.className = 'wwwad-figure-note'; fig.note.setAttribute('role', 'status'); fig.el.appendChild(fig.note);
+    chooseBtn.addEventListener('click', () => picker.click());
+    picker.addEventListener('change', () => { const file = picker.files && picker.files[0]; picker.value = ''; if (file && !fig.busy) chooseFigure(file); });
+    fig.off.addEventListener('click', () => { if (!fig.busy) takeOffFigure(); });
     const buttons = document.createElement('div'); buttons.className = 'wwwad-who-buttons'; who.appendChild(buttons);
     const goBtn = button(JOIN, buttons), cancelBtn = button('Not now', buttons), outBtn = button('Sign out', buttons), meBtn = button('You', net.chat.foot);
     goBtn.classList.add('wwwad-go'); outBtn.classList.add('wwwad-out'); meBtn.classList.add('wwwad-me'); meBtn.setAttribute('aria-label', 'Your name and colour');
@@ -335,6 +424,7 @@ function wwwadVisitors(o) {
       if (chatOptions.onOpen) chatOptions.onOpen();
       if (!box.value && net.account) box.value = wwwadCleanText(net.account.name, WWWAD_NAME_LENGTH);
       goBtn.textContent = net.present ? 'Change' : JOIN; cancelBtn.textContent = net.present ? 'Cancel' : 'Not now'; outBtn.hidden = !net.account; whereRow.hidden = !net.present;
+      fig.opened++; fig.chosen = undefined; showFigure();
       who.hidden = false; offer(); box.focus({ preventScroll: true }); box.select();
     };
     // Signing in leaves this page for the site's server, then Google, then back here. Remember where they stood, for when the page loads again.
@@ -347,9 +437,9 @@ function wwwadVisitors(o) {
     const signIn = () => leaveFor(o.signInPath || '/auth/google/login');
     // Signing out also leaves the page, and brings them back a watcher. Forget that they joined in here, or the next sign-in would not ask who they want to be.
     const signOut = () => { remember('wwwad.joined', ''); leaveFor(o.signOutPath || '/auth/signout'); };
-    const closeJoin = (byUser) => { if (who.hidden) return; who.hidden = true; offer(); if (document.activeElement === box) box.blur(); if (chatOptions.onClose) chatOptions.onClose(!!byUser); };
-    // The panel's main button: become a denizen, or, for one already, come back under the new name and colour (the client reconnects to do it).
-    const joinIn = () => { const fresh = !net.present; net.joined = true; remember('wwwad.joined', '1'); closeJoin(true); if (fresh && o.onJoin) o.onJoin(); net.wantIn = false; net.enter(); offer(); };
+    const closeJoin = (byUser) => { if (who.hidden) return; who.hidden = true; fig.opened++; fig.chosen = undefined; fig.said = ''; offer(); if (document.activeElement === box) box.blur(); if (chatOptions.onClose) chatOptions.onClose(!!byUser); };
+    // The panel's main button: become a denizen, or, for one already, come back under the new name, colour and figure (the client reconnects to do it).
+    const joinIn = () => { const fresh = !net.present; net.joined = true; remember('wwwad.joined', '1'); wearChosen(); closeJoin(true); if (fresh && o.onJoin) o.onJoin(); net.wantIn = false; net.enter(); offer(); };
     meBtn.addEventListener('click', openJoin); outBtn.addEventListener('click', signOut);
     joinBtn.addEventListener('click', () => (net.account ? openJoin() : signIn())); goBtn.addEventListener('click', joinIn); cancelBtn.addEventListener('click', () => closeJoin(true));
     box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); joinIn(); } else if (e.key === 'Escape') { e.preventDefault(); closeJoin(true); } });      // what is typed here is not for the page's own keys
@@ -360,7 +450,7 @@ function wwwadVisitors(o) {
       net.state = state; net.present = state === 'present';
       document.body.dataset.net = net.present ? 'on' : state === 'open' ? 'watch' : 'off';
       if (state === 'closed') { closeJoin(false); net.drawn = o.draw([]); }
-      offer();
+      offer(); showFigure();
       if (o.onStatus) o.onStatus(state);
     });
     let back = false;                                      // have they just come back from signing in?
@@ -380,6 +470,7 @@ function wwwadVisitors(o) {
       if (code !== 'not_signed_in') return;
       net.joined = false; net.wantIn = false; offer();
     });
+    net.client.on('welcome', ({ avatars }) => figureOnWelcome(avatars));
     net.client.on('join', join);
     net.client.on('leave', leave);
     net.client.on('say', says);

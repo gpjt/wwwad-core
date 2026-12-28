@@ -3,10 +3,15 @@
 // place of one, at its own pitch) and each listening. test/voice.test.cjs has one speaker and one listener, and is where
 // the controls are tested; this shows what that cannot: that a page plays three voices at the same moment, each at its own
 // distance and on its own side, while its own goes out; that nobody is sent their own; and that the others carry on when
-// one of them turns a microphone off and on, walks out of earshot, leaves, or loads the page again.
+// one of them turns a microphone off and on, walks out of earshot, leaves, or loads the page again. And that voices carry on
+// while the server checks the file of someone's figure (docs/AVATARS.md), which is seconds of work for it.
 // It cannot show how any of it sounds, nor what four real connections and four real devices do: only people can.
 //   node test/voices.test.cjs         (npm run test:voices)
 const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { execFileSync } = require('child_process');
+const { wwwadConnect } = require('../client/wwwad.js');
 const { startServer, asUser } = require('./server.cjs');
 const { launch, fakeMicrophone, watch, checker } = require('./tools/browser.cjs');
 const { buildPage } = require('./page/build.cjs');
@@ -26,7 +31,7 @@ const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const levelAt = (d) => Math.max(0, Math.min(1, (RADIUS - d) / (RADIUS - FULL_WITHIN)));       // how loud the page means to play a voice from d metres
 
 (async () => {
-  const server = await startServer({ place: PLACE, page: buildPage(), quiet: true, allowed: PEOPLE.map((p) => p.name.toLowerCase() + '@example.com') });
+  const server = await startServer({ place: PLACE, page: buildPage(), quiet: true, allowed: PEOPLE.map((p) => p.name.toLowerCase() + '@example.com').concat('eve@example.com') });
   const browsers = [], errs = [];
   const until = (page, js, ms = 20000) => page.waitForFunction(js, null, { timeout: ms }).then(() => true, () => false);
   const stats = (page) => page.evaluate(() => __plain.voice.stats());
@@ -127,6 +132,31 @@ const levelAt = (d) => Math.max(0, Math.min(1, (RADIUS - d) / (RADIUS - FULL_WIT
   const lost = PEOPLE.map((who, i) => ({ who: who.name, played: heard[i].played - marks[i].played, dry: heard[i].dry - marks[i].dry, thrownAway: heard[i].thrownAway - marks[i].thrownAway }));
   check('and little of it runs dry or is thrown away: under one message in fifty', lost.every((l) => l.played > 450 && l.dry + l.thrownAway < l.played / 50), lost);
   check('each page is sending its own voice all the while', PEOPLE.every((who, i) => heard[i].sent - marks[i].sent > 150 && heard[i].sentBytes / heard[i].sent < 80), heard.map((s, i) => ({ sent: s.sent - marks[i].sent, bytes: s.sentBytes / s.sent })));
+
+  // The same six seconds again, while the server checks figures (decision 33 asked for this to be run). Eve, who has no voice
+  // and stands far off, sends two files made to take as long as a file can (server/tests/glb.py), one after the other. Each is
+  // read on a thread of the server until it is taken or, at six seconds, given up on.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'wwwad-slow-'));
+  const slow = [1, 2].map((seed) => { const out = path.join(folder, 'slow' + seed + '.glb'); execFileSync('uv', ['run', '--project', path.join(__dirname, '..', 'server'), 'python', path.join(__dirname, '..', 'server', 'tests', 'glb.py'), out, String(seed)], { stdio: 'pipe' }); return fs.readFileSync(out); });
+  const eve = wwwadConnect({ url: server.ws, headers: { Cookie: await server.cookieFor('eve@example.com') } });
+  await new Promise((done) => { eve.on('welcome', done); eve.enter({ name: 'Eve' }, { p: [18, 0, 18], yaw: 0 }); });
+  const marksBusy = await Promise.all(PEOPLE.map((who) => stats(who.page))), began = Date.now();
+  const outcome = (bytes) => eve.sendAvatar(bytes).then(() => 'taken', (err) => err.message);
+  const checking = outcome(slow[0]).then(async (first) => [first, await outcome(slow[1]), Date.now() - began]);
+  const busy = await plays(PEOPLE, 6000);
+  const heardBusy = await Promise.all(PEOPLE.map((who) => stats(who.page)));
+  const [first, second, spent] = await checking;
+  eve.close();
+  console.log('  two figures made to be slow: ' + first + '; ' + second + '; ' + (spent / 1000).toFixed(1) + ' s in all');
+  check('for most of another six seconds the server is checking figures, and takes each or gives up on it in its time', spent > 4000 && [first, second].every((o) => o === 'taken' || /took too long/.test(o)), [first, second, spent]);
+  const thinBusy = [];
+  for (const row of busy) for (const speaker of others(row.who)) if (row.of(speaker) < 150) thinBusy.push({ listener: row.who.name, speaker: speaker.name, played: row.of(speaker) });
+  check('meanwhile every page still plays at least three seconds of each of the others', thinBusy.length === 0, thinBusy);
+  const lostBusy = PEOPLE.map((who, i) => ({ who: who.name, played: heardBusy[i].played - marksBusy[i].played, dry: heardBusy[i].dry - marksBusy[i].dry, thrownAway: heardBusy[i].thrownAway - marksBusy[i].thrownAway }));
+  console.log('  lost while checking: ' + JSON.stringify(lostBusy) + '; and before: ' + JSON.stringify(lost));
+  check('and still under one message in fifty runs dry or is thrown away', lostBusy.every((l) => l.played > 450 && l.dry + l.thrownAway < l.played / 50), lostBusy);
+  heard = heardBusy;
+
   // How loud three voices are together: Ben at three metres, Cy at four and Dee at nine. Said, not checked: nothing in the
   // page holds the sum of several voices down, and how loud real microphones make it is for people to find.
   const together = await loudest(ada, 4000);

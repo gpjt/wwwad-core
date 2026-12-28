@@ -43,6 +43,15 @@ def test_the_settings_old_name_is_refused_with_the_new_one_in_the_message(tmp_pa
         load_place(write(tmp_path, height_counts=True))
 
 
+def test_a_place_takes_avatars_only_if_its_file_says_true(tmp_path):
+    assert load_place(write(tmp_path)).avatars is False
+    assert load_place(write(tmp_path, avatars=False)).avatars is False
+    assert load_place(write(tmp_path, avatars=True)).avatars is True
+    for wrong in ({}, {"max_bytes": 1}, 1, "yes", None):
+        with pytest.raises(ValueError, match="avatars must be true or false"):
+            load_place(write(tmp_path, avatars=wrong))
+
+
 def test_a_place_has_no_voice_unless_its_file_gives_a_radius(tmp_path):
     assert load_place(write(tmp_path)).voice is None
     assert load_place(write(tmp_path, voice={})).voice is None

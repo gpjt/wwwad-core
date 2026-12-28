@@ -145,6 +145,17 @@ Things to know:
 - **Names and chat are untrusted text**, for a bot as for a page. Clean
   them (`wwwadCleanText`, `wwwadCleanName`) before repeating them or
   passing them to anything else.
+- **A figure of its own**, at a site that takes avatars
+  (`docs/AVATARS.md`): a bot may wear one, as a person may. It sends
+  the file and then enters again naming it, which reconnects:
+  `const { avatar } = await net.sendAvatar(fs.readFileSync('figure.glb'));
+  net.enter({ avatar }, at);`. `welcome` says whether the site takes
+  them (`avatars`, null where it does not) and whether the server
+  still holds the figure (`avatars.held`); when it does not, as after
+  the site's server has been restarted, send the file again. How
+  often a file may be sent is counted by the bot's key: five straight
+  away, then one every thirty seconds. The mark that says it is a bot
+  stays beside its name whatever it wears.
 - **Say what you are.** The mark is the least of it. If a language
   model is answering, the people talking to it should be able to find
   that out by asking.

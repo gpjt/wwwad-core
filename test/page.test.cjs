@@ -5,6 +5,8 @@
 //   3. the real server, twice over, so that there is a portal to walk through: watching, signing in, joining in, seeing and
 //      being seen, talking, a watcher's view, changing name, the portal and the Back button, signing out; and the page's
 //      one static file, a picture, from a server that serves it and from one told not to
+//   4. figures of a visitor's own, with the real server: someone else's, fetched and worn; and the visitor's own, chosen in
+//      the You panel, refused, kept over a reload and a restart of the server, and taken off
 //   node test/page.test.cjs          (npm run test:page)
 const path = require('path');
 const fs = require('fs');
@@ -106,15 +108,24 @@ async function hostile(browser, file) {
   const context = await browser.newContext({ viewport: { width: 900, height: 700 } }), page = await context.newPage(), errs = [];
   watch(page, errs);
   const BAD_NAME = '<img src=x onerror="window.__pwned=1">', LONG = 'A'.repeat(300), SNEAKY = '‮evil\u0007\n​  name';
-  const person = (id, name, colour, x) => ({ id, appearance: { name, colour }, p: [x, 0, 3], yaw: 0 });
+  const person = (id, name, colour, x, avatar) => ({ id, appearance: { name, colour, avatar }, p: [x, 0, 3], yaw: 0 });
   let socket = null; const got = [];
   await serve(page, plain(file));
+  // Figures, from a server that is not to be trusted with them. Three hashes that are written as hashes: at the first is a real
+  // figure, at the second one cut short, at the third nothing a figure could be. And three "hashes" that are something else.
+  const REAL = '1'.repeat(64), SHORT = '2'.repeat(64), NOISE = '3'.repeat(64), walkerPlain = fs.readFileSync(wwav('walker'));
+  const figureAsks = [];
+  await page.route((url) => /avatar/.test(url.pathname) || url.hostname !== 'plain.test', (route) => {
+    const at = new URL(route.request().url()); figureAsks.push(at.host + at.pathname);
+    const body = { ['/avatar/' + REAL]: walkerPlain, ['/avatar/' + SHORT]: walkerPlain.subarray(0, 400), ['/avatar/' + NOISE]: Buffer.from('<script>window.__pwned=4</script>') }[at.pathname];
+    return body && at.hostname === 'plain.test' ? route.fulfill({ status: 200, contentType: 'application/octet-stream', body }) : route.fulfill({ status: 404, body: 'Not found' });
+  });
   await page.routeWebSocket(/\/ws$/, (ws) => {
     socket = ws;
     ws.onMessage((raw) => {
       const m = JSON.parse(raw); got.push(m);
       if (m.type === 'hello') ws.send(JSON.stringify({ type: 'welcome', v: 1, you: 'me', p: [0, 0, 0], yaw: 0, watchers: 0, people: [
-        person('a', BAD_NAME, 'red;background:url(https://evil.example/x)', -3), person('b', LONG, '#12', 0), person('c', SNEAKY, 'javascript:alert(1)', 3), person('d', '\u0007​', '#ABCDEF', 6), person({ not: 'an id' }, 'ghost', '#ffffff', 9), { id: 'e', appearance: 'nonsense', p: [0, 'x', 0] }] }));
+        person('a', BAD_NAME, 'red;background:url(https://evil.example/x)', -3, SHORT), person('b', LONG, '#12', 0, '../../static/pictures/compass.svg'), person('c', SNEAKY, 'javascript:alert(1)', 3, NOISE), person('d', '\u0007​', '#ABCDEF', 6, REAL), person({ not: 'an id' }, 'ghost', '#ffffff', 9), { id: 'e', appearance: 'nonsense', p: [0, 'x', 0] }] }));
     });
     ws.send(JSON.stringify({ type: 'watching', v: 1, sign_in: true, account: { name: '<i>Ada</i>' + LONG }, people: [person(1, BAD_NAME, 'expression(alert(1))', 2)] }));
   });
@@ -142,6 +153,13 @@ async function hostile(browser, file) {
   check('the chat line names the arrival as text', (await lines(page)).some((l) => l === '</span><iframe src="http arrived'), await lines(page));
   check('a line from someone the server never named is not shown', !(await lines(page)).some((l) => l.includes('from no one')), await lines(page));
   check('nothing the server sent became an element, and none of its script ran', await page.evaluate(() => document.querySelectorAll('#labels img, #chat img, iframe, #labels b, #labels i, #chat i, #chat script, #labels script, [onmouseover], [onerror]').length === 0 && window.__pwned === undefined));
+  socket.send(JSON.stringify({ type: 'join', id: 'g', appearance: { name: 'Gus', avatar: '//evil.example/' + 'a'.repeat(49) }, p: [2, 0, -3], yaw: 0 }));       // 64 characters, and an address on another host if it were used as it came
+  socket.send(JSON.stringify({ type: 'join', id: 'h', appearance: { name: 'Hal', avatar: REAL.toUpperCase().replace(/1/g, 'A') }, p: [3, 0, -3], yaw: 0 }));
+  socket.send(JSON.stringify({ type: 'join', id: 'i', appearance: { name: 'Ida', avatar: { toString: REAL } }, p: [4, 0, -3], yaw: 0 }));
+  check('of the figures the server names, the one that is a figure is worn', await until(page, () => window.__plain.others().filter((v) => v.wears).length === 1 && window.__plain.others().find((v) => v.wears).id === 'd'), await page.evaluate(() => window.__plain.others()));
+  await sleep(300);
+  check('one cut short, and one that is not a figure at all, are not: their wearers are drawn as anyone', await page.evaluate(() => window.__plain.net.drawn === 8 && window.__plain.others().filter((v) => v.wears).length === 1), await page.evaluate(() => window.__plain.others()));
+  check('only what is written as a hash was asked for, and only of this site', JSON.stringify(figureAsks.slice().sort()) === JSON.stringify(['plain.test/avatar/' + REAL, 'plain.test/avatar/' + SHORT, 'plain.test/avatar/' + NOISE]), figureAsks);
   check('a move to nowhere is ignored', await page.evaluate(() => window.__plain.others().every((v) => v.at.every(Number.isFinite))), await page.evaluate(() => window.__plain.others()));
   check('no errors or warnings', errs.length === 0, errs);
   await context.close();
@@ -205,27 +223,6 @@ async function real(browser, file) {
   ben.move([0, 0, 0], 0); await sleep(150);
   check('he jumps to a place, and the page shows him there at once, not sliding', await until(page, () => { const v = window.__plain.others()[0]; return v.at[0] === 0 && v.at[2] === 0; }), await page.evaluate(() => window.__plain.others()));
   check('the server refused him nothing', benErrors.length === 0, benErrors);
-
-  console.log('--- a figure of his own (a draft: nothing yet tells a page who wears what, so the test puts it on him)');
-  const plainForm = [...fs.readFileSync(wwav('walker'))];
-  const tagTop = () => page.evaluate(() => document.querySelector('#labels .wwwad-tag').getBoundingClientRect().bottom);
-  const before0 = await tagTop();
-  const wear = (bytes) => page.evaluate((b) => { const net = window.__plain.net, v = [...net.visitors.values()][0]; return [net.wear(v.id, b && new Uint8Array(b)), !!v.avatar]; }, bytes);
-  check('given the plain form of a file, he wears it', JSON.stringify(await wear(plainForm)) === '[true,true]');
-  check('the site is handed where its points are, every frame', await until(page, () => window.__plain.others()[0].wears), await page.evaluate(() => window.__plain.others()));
-  const worn = await page.evaluate(() => { const v = [...window.__plain.net.visitors.values()][0]; return { top: v.avatar.figure.top, points: v.worn.length, numbers: [...v.worn].every(Number.isFinite), movement: v.avatar.movement }; });
-  check('they are numbers, and he stands, being still', worn.numbers && worn.points > 100 && worn.movement === 'stand', worn);
-  await sleep(100);
-  check('his name is over the top of his own figure, which is taller than the Plain\'s', (await tagTop()) < before0 - 5, [before0, await tagTop(), worn.top]);
-  ben.move([3, 0, 0], 0); await sleep(120); ben.move([6, 0, 0], 0);
-  check('when he moves, it walks or runs', await until(page, () => /walk|run/.test([...window.__plain.net.visitors.values()][0].avatar.movement)), await page.evaluate(() => [...window.__plain.net.visitors.values()][0].avatar.movement));
-  ben.move([0, 0, 0], 0);
-  const damaged = plainForm.slice(); damaged[2] ^= 0xff;
-  check('bytes that are no figure are not worn, and he is drawn as anyone', JSON.stringify(await wear(damaged)) === '[false,false]' && await until(page, () => !window.__plain.others()[0].wears));
-  check('put on again, and taken off with null', JSON.stringify(await wear(plainForm)) === '[true,true]' && JSON.stringify(await wear(null)) === '[false,false]');
-  check('and nobody who is not here can be dressed', await page.evaluate(() => window.__plain.net.wear('nobody', new Uint8Array(8)) === false));
-  await sleep(100);
-  check('his name is back where it was', Math.abs((await tagTop()) - before0) < 1.5, [before0, await tagTop()]);
 
   console.log('--- talking');
   ben.say('hello <i>there</i>');
@@ -329,10 +326,150 @@ async function real(browser, file) {
   await lone.close(); await bare.stop();
 }
 
+// Figures of a visitor's own (docs/AVATARS.md), with the real server. Ada is in the browser and Ben is a client in Node, as a bot would be.
+async function figures(browser, file) {
+  const startHere = (port) => startServer({ place: PLACE, page: file, port });
+  let here = await startHere(0);
+  const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
+  await asUser(context, 'ada@example.com');
+  const page = await context.newPage(), errs = [];
+  watch(page, errs);
+  const fetched = [], sends = [];                          // figures the page asked the server for, and connections it opened to send one
+  page.on('response', (r) => { const at = new URL(r.url()); if (at.pathname.startsWith('/avatar/')) fetched.push([at.pathname, r.status(), r.headers()['cache-control']]); });
+  page.on('websocket', (ws) => { if (new URL(ws.url()).pathname === '/avatar') sends.push(ws.url()); });
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'wwwad-figures-'));
+  const glb = (name) => path.join(__dirname, 'avatars', name + '.glb'), hashOf = (bytes) => require('crypto').createHash('sha256').update(bytes).digest('hex');
+  const walker = fs.readFileSync(glb('walker')), walkerHash = hashOf(walker), catHash = hashOf(fs.readFileSync(glb('cat')));
+  const row = () => page.evaluate(() => { const el = document.querySelector('#chat .wwwad-who-figure'), shown = (q) => { const e = el.querySelector(q); return !e.hidden && getComputedStyle(e).display !== 'none'; };
+    return { shown: !el.hidden && getComputedStyle(el).display !== 'none', is: el.querySelector('.wwwad-figure-is').textContent, note: el.querySelector('.wwwad-figure-note').textContent, off: shown('.wwwad-figure-off'), picker: shown('.wwwad-figure-file'), markup: el.querySelectorAll('b, i, img').length }; });
+  const rowIs = (text) => until(page, (t) => document.querySelector('#chat .wwwad-figure-is').textContent === t, text);
+  const choose = (file) => page.setInputFiles('#chat .wwwad-figure-file', file);
+  const kept = () => page.evaluate(() => { try { const k = JSON.parse(localStorage.getItem('wwwad.avatar') || 'null'); return k && { name: k.name, hash: k.hash, triangles: k.triangles, file: k.file.length }; } catch (err) { return 'not JSON'; } });
+
+  console.log('--- figures: someone else\'s');
+  await page.goto(here.http); await ready(page);
+  const back = page.waitForResponse((r) => r.url().includes('/auth/google/callback'), { timeout: 15000 });
+  await page.click('#chat .wwwad-join'); await back; await ready(page);
+  await until(page, '!document.getElementById("who").hidden'); await page.fill('#name', 'Ada'); await page.press('#name', 'Enter');
+  await until(page, 'document.body.dataset.net === "on"');
+  let ben = wwwadConnect({ url: here.ws, headers: { Cookie: await here.cookieFor('ben@example.com') } });
+  const seen = new Map(), listen = (client) => { client.on('join', (p) => seen.set(p.id, p)); client.on('leave', (p) => seen.delete(p.id)); };
+  const adaAsBenSeesHer = () => [...seen.values()].find((p) => p.appearance.name === 'Ada') || null;
+  listen(ben);
+  const BEN = { name: 'Ben', colour: '#8d6e4a' }, SPOT = { p: [3, 0, -2], yaw: 90 };
+  ben.enter(BEN, SPOT);
+  check('he arrives, drawn as the Plain draws anyone', (await until(page, 'window.__plain.net.drawn === 1')) && await page.evaluate(() => !window.__plain.others()[0].wears));
+  const tagTop = () => page.evaluate(() => document.querySelector('#labels .wwwad-tag').getBoundingClientRect().bottom);
+  await sleep(200); const before0 = await tagTop();
+  const taken = await ben.sendAvatar(walker);
+  ben.enter(Object.assign({ avatar: taken.avatar }, BEN), SPOT);
+  check('he sends a file and comes back in wearing it: the page fetches the figure, and the site is handed where its points are', (await until(page, () => window.__plain.others().length === 1 && window.__plain.others()[0].wears)) && taken.avatar === walkerHash, await page.evaluate(() => window.__plain.others()));
+  check('fetched once, from the address its hash makes, to be kept by the browser', JSON.stringify(fetched) === JSON.stringify([['/avatar/' + walkerHash, 200, 'public, max-age=31536000, immutable']]), fetched);
+  const worn = await page.evaluate(() => { const v = [...window.__plain.net.visitors.values()][0]; return { top: v.avatar.figure.top, points: v.worn.length, numbers: [...v.worn].every(Number.isFinite), movement: v.avatar.movement }; });
+  check('they are numbers, and he stands, being still', worn.numbers && worn.points > 100 && worn.movement === 'stand', worn);
+  await sleep(200);
+  check('his name is over the top of his own figure, which is taller than the Plain\'s', (await tagTop()) < before0 - 5, [before0, await tagTop(), worn.top]);
+  ben.move([6, 0, -2], 90); await sleep(120); ben.move([9, 0, -2], 90);
+  check('when he moves, it walks or runs', await until(page, () => /walk|run/.test([...window.__plain.net.visitors.values()][0].avatar.movement)), await page.evaluate(() => [...window.__plain.net.visitors.values()][0].avatar.movement));
+  // Someone who has not joined in is told of nobody's figure, and so fetches none.
+  const other = await browser.newContext({ viewport: { width: 900, height: 700 } }), watcher = await other.newPage(), asked = [];
+  watcher.on('request', (r) => { if (/avatar/.test(new URL(r.url()).pathname)) asked.push(r.url()); });
+  await watcher.goto(here.http); await ready(watcher);
+  check('a watcher sees two figures, each as the Plain draws anyone, and asks for no figure', (await until(watcher, 'window.__plain.net.drawn === 2')) && await watcher.evaluate(() => new Promise((done) => setTimeout(() => done(window.__plain.others().every((v) => !v.wears)), 400))) && asked.length === 0, asked);
+  await other.close();
+  ben.enter(BEN, SPOT);
+  check('he takes it off: he is drawn as anyone again, with his name where it was', (await until(page, () => window.__plain.others().length === 1 && !window.__plain.others()[0].wears && !!document.querySelector('#labels .wwwad-tag'))) && (await sleep(200), Math.abs((await tagTop()) - before0) < 1.5), [before0, await tagTop()]);
+
+  console.log('--- figures: the visitor\'s own');
+  const NONE = 'Your avatar: site default', WALKER = 'Your avatar: walker.glb, 702 triangles';
+  const change = () => page.click('#chat .wwwad-go'), cancel = () => page.click('#chat .wwwad-who-buttons >> text=Cancel'), openYou = () => page.click('#chat .wwwad-me');
+  const adaWears = (hash) => eventually(() => { const a = adaAsBenSeesHer(); return a && a.appearance.avatar === hash; });
+  await openYou();
+  let r = await row();
+  check('the You panel has a row for an avatar: none yet, a button to choose a file, nothing to take off', r.shown && r.is === NONE && !r.off && !r.picker && r.note === '', r);
+  const where = await page.evaluate(() => { window.__plain.me.x = 4; window.__plain.me.z = 5; return [4, 5]; });
+  await choose(glb('walker'));
+  check('she chooses a file: it is sent and taken at once, and the row says what it is and how heavy', (await rowIs(WALKER)) && (r = await row()).off && r.note === '' && sends.length === 1, [await row(), sends]);
+  await sleep(500);
+  check('she does not wear it yet, and nothing is kept: that waits for Change', adaAsBenSeesHer().appearance.avatar === undefined && (await kept()) === null, [adaAsBenSeesHer(), await kept()]);
+  await cancel(); await sleep(500); await openYou();
+  check('Cancel: it is forgotten, and the row says she wears none', adaAsBenSeesHer().appearance.avatar === undefined && (await kept()) === null && (r = await row()).is === NONE && !r.off, [adaAsBenSeesHer(), await kept(), r]);
+  // Chosen, and the panel closed before the server has answered: the answer comes late and chooses nothing.
+  await page.evaluate((bytes) => { const picker = document.querySelector('#chat .wwwad-figure-file'), files = new DataTransfer(); files.items.add(new File([new Uint8Array(bytes)], 'walker.glb')); picker.files = files.files; picker.dispatchEvent(new Event('change')); [...document.querySelectorAll('#chat .wwwad-who-buttons button')].find((b) => b.textContent === 'Cancel').click(); }, [...walker]);
+  await eventually(() => sends.length === 2); await sleep(500); await openYou();
+  check('a file whose answer comes after the panel was closed is not chosen', (r = await row()).is === NONE && !r.off && sends.length === 2 && adaAsBenSeesHer().appearance.avatar === undefined, [r, sends]);
+  await choose(glb('walker')); await rowIs(WALKER); await page.fill('#name', 'Ada Again'); await change();
+  check('Change: he sees her come back in wearing it, where she stood, under the name in the panel', await eventually(() => [...seen.values()].some((p) => p.appearance.name === 'Ada Again' && p.appearance.avatar === walkerHash && p.p[0] === where[0] && p.p[2] === where[1])), [...seen.values()]);
+  check('the file is kept in this browser, with its hash and its name', JSON.stringify(await kept()) === JSON.stringify({ name: 'walker.glb', hash: walkerHash, triangles: 702, file: Math.ceil(walker.length / 3) * 4 }), await kept());
+  check('her own figure is not fetched: the site draws the others', fetched.length === 1, fetched);
+  await openYou(); await page.fill('#name', 'Ada'); await change();
+  check('and Change with nothing chosen leaves her in it', (await adaWears(walkerHash)) && (await kept()).hash === walkerHash, adaAsBenSeesHer());
+
+  await openYou();
+  const sentBefore = sends.length;
+  const bad = path.join(folder, 'bad.glb'); fs.writeFileSync(bad, Buffer.concat([Buffer.from('glTF'), Buffer.alloc(30)]));
+  await choose(bad);
+  check('a file that is no figure is refused, with the reader\'s reason', await until(page, () => document.querySelector('#chat .wwwad-figure-note').textContent === 'Not taken: glTF version 0; only version 2 is read'), await row());
+  const big = path.join(folder, 'big.glb'); fs.writeFileSync(big, Buffer.alloc(300 * 1024));
+  await choose(big);
+  check('and one that is too big is not sent at all', (await until(page, () => document.querySelector('#chat .wwwad-figure-note').textContent === 'Not taken: file: 307200 bytes, limit 262144')) && sends.length === sentBefore + 1, [await row(), sends]);
+  check('the row still says what she wears, and she wears it', (r = await row()).is === WALKER && (await kept()).hash === walkerHash && adaAsBenSeesHer().appearance.avatar === walkerHash, r);
+
+  const marked = path.join(folder, '<b>cat<img src=x onerror=window.__pwned=5>.glb'); fs.copyFileSync(glb('cat'), marked);
+  await choose(marked);
+  check('a file\'s name is shown as text, whatever it is', (await until(page, () => /^Your avatar: <b>cat<img src=x onerror=window.__pwned=5>.glb, \d+ triangles$/.test(document.querySelector('#chat .wwwad-figure-is').textContent))) && (r = await row()).markup === 0 && r.note === '' && await page.evaluate(() => window.__pwned === undefined), await row());
+  await change();
+  check('and with Change he sees her in the new figure', await adaWears(catHash), adaAsBenSeesHer());
+
+  console.log('--- figures: coming back, and a server that has forgotten');
+  const sentSoFar = sends.length;
+  await page.reload(); await ready(page);
+  check('the page is loaded again: she comes back in wearing it, and sends nothing, since the server has it', (await until(page, 'document.body.dataset.net === "on"')) && (await adaWears(catHash)) && (await page.evaluate(() => window.__plain.net.client.avatars.held)) && sends.length === sentSoFar, [adaAsBenSeesHer(), sends.length, sentSoFar]);
+  ben.close(); seen.clear();
+  await here.stop(); here = await startHere(here.port);    // the server is started again, and holds no figures
+  ben = wwwadConnect({ url: here.ws, headers: { Cookie: await here.cookieFor('ben@example.com') } }); listen(ben); ben.enter(BEN, SPOT);
+  check('the server is restarted and holds nothing: her page sends the file again by itself, once, and he sees her in it', (await adaWears(catHash)) && sends.length === sentSoFar + 1, [adaAsBenSeesHer(), sends.length, sentSoFar]);
+  await openYou();
+  check('and the row still says what she wears', (r = await row()).shown && /^Your avatar: <b>cat.*triangles$/.test(r.is) && r.note === '', r);
+  await page.click('#chat .wwwad-figure-off'); await sleep(500);
+  check('she presses to take it off: the row says so, and she wears it still', (r = await row()).is === NONE && !r.off && adaAsBenSeesHer().appearance.avatar === catHash && (await kept()).hash === catHash, [await row(), adaAsBenSeesHer()]);
+  await change();
+  check('Change: he sees her as anyone, and nothing is kept', (await adaWears(undefined)) && (await kept()) === null, [adaAsBenSeesHer(), await kept()]);
+  await page.reload(); await ready(page);
+  check('and it stays off', (await until(page, 'document.body.dataset.net === "on"')) && (await adaWears(undefined)) && sends.length === sentSoFar + 1);
+  // A browser that will keep nothing of that size: she wears it for this visit, and is told that it will not be remembered.
+  await page.evaluate(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) { if (key === 'wwwad.avatar' && value) throw new DOMException('no room', 'QuotaExceededError'); return set.call(this, key, value); }; });
+  await openYou(); await choose(glb('walker')); await rowIs(WALKER); await change();
+  check('where the browser will not keep it, she wears it all the same, and is told in the chat that it will not be remembered', (await adaWears(walkerHash)) && (await until(page, () => document.querySelector('#chat').textContent.includes('This browser will not keep your avatar: you will have to choose it again next time.'))) && (await kept()) === null, [adaAsBenSeesHer(), await kept()]);
+  check('no errors or warnings', errs.length === 0, errs);
+  ben.close(); await context.close(); await here.stop();
+
+  console.log('--- figures: a site that takes none');
+  const bare = path.join(folder, 'place.json'); fs.writeFileSync(bare, JSON.stringify(Object.assign(JSON.parse(fs.readFileSync(PLACE, 'utf8')), { avatars: false, static: [] })));
+  const none = await startServer({ place: bare, page: file });
+  const context2 = await browser.newContext({ viewport: { width: 900, height: 700 } });
+  await asUser(context2, 'ada@example.com');
+  const page2 = await context2.newPage(), asked2 = [];
+  page2.on('request', (q) => { if (/avatar/.test(new URL(q.url()).pathname)) asked2.push(q.url()); });
+  await page2.goto(none.http); await ready(page2);
+  await page2.evaluate(([hash, file]) => localStorage.setItem('wwwad.avatar', JSON.stringify({ name: 'walker.glb', hash, triangles: 702, file })), [walkerHash, walker.toString('base64')]);      // a figure from when the site took them
+  const back2 = page2.waitForResponse((q) => q.url().includes('/auth/google/callback'), { timeout: 15000 });
+  await page2.click('#chat .wwwad-join'); await back2; await ready(page2);
+  await until(page2, '!document.getElementById("who").hidden'); await page2.fill('#name', 'Ada'); await page2.press('#name', 'Enter');
+  await until(page2, 'document.body.dataset.net === "on"');
+  const cy = wwwadConnect({ url: none.ws, headers: { Cookie: await none.cookieFor('cy@example.com') } }); let adaThere = null;
+  cy.on('join', (p) => { adaThere = p; });
+  cy.enter({ name: 'Cy', avatar: walkerHash }, SPOT);
+  await page2.click('#chat .wwwad-me');
+  check('its You panel has no row for a figure', await page2.evaluate(() => !document.getElementById('who').hidden && document.querySelector('#chat .wwwad-who-figure').hidden));
+  check('nobody is told of anybody\'s figure, and nothing is asked for or sent', (await eventually(() => adaThere)) && adaThere.appearance.avatar === undefined && (await until(page2, 'window.__plain.net.drawn === 1')) && (await page2.evaluate(() => new Promise((done) => setTimeout(() => done(!window.__plain.others()[0].wears), 300)))) && asked2.length === 0, [adaThere, asked2]);
+  cy.close(); await context2.close(); await none.stop();
+}
+
 (async () => {
   const file = buildPage();
   const browser = await launch(['--no-sandbox']);       // no 3D here, so none of the flags for software WebGL
-  try { await alone(browser, file); await hostile(browser, file); await real(browser, file); }
+  try { await alone(browser, file); await hostile(browser, file); await real(browser, file); await figures(browser, file); }
   catch (err) { console.error(err); fails.push('the test itself failed: ' + err.message); }
   await browser.close();
   console.log(fails.length ? fails.length + ' check(s) FAILED: ' + fails.join('; ') : 'all checks passed');

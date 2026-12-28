@@ -11,7 +11,7 @@ import logging
 import random
 import time
 
-from . import protocol
+from . import avatar, protocol
 from .protocol import ProtocolError
 
 log = logging.getLogger(__name__)
@@ -36,6 +36,9 @@ SAY_BURST = 5
 # again only when its voice connection has dropped.
 VOICE_ASKS_PER_SECOND = 0.5
 VOICE_ASK_BURST = 5
+
+# (How often a figure's file may be sent is in avatars.py: it is counted by
+# account, and the limits here are each connection's own.)
 
 # A connection that keeps sending things the server refuses is closed.
 MAX_ERRORS = 30
@@ -114,10 +117,11 @@ class Connection:
 
 class Room:
     def __init__(self, place, send, clock=time.monotonic, wall_clock=time.time, dice=random,
-                 offers_sign_in=False, voices=None):
+                 offers_sign_in=False, voices=None, avatars=None):
         self.place = place
         self.offers_sign_in = offers_sign_in  # told to each page, so it knows whether to show a way to sign in
         self.voices = voices           # a voice.Voices if this place has voice, or None
+        self.avatars = avatars         # an avatars.Avatars if this place takes figures of a visitor's own, or None
         self._send = send
         self._clock = clock            # seconds, for measuring intervals
         self._wall_clock = wall_clock  # seconds since 1970, for timestamps on chat
@@ -148,6 +152,8 @@ class Room:
         state.left = True
         if self.voices is not None:
             self.voices.left(state)  # their voice connection goes with them
+        if self.avatars is not None:
+            self.avatars.left(state)
         if state.present:
             log.info("%s: %s (id %s) left", self.place.name, state.appearance["name"], state.id)
             self._send(self._everyone(), {"type": "leave", "id": state.id})
@@ -184,6 +190,13 @@ class Room:
             appearance = {**appearance, "name": state.account["name"]}
         if len(self._present()) >= MAX_PEOPLE:
             raise ProtocolError("full", "this place is full")
+        # A figure of their own: others are told of it only if it is one
+        # this server holds. Anything else is taken out, and they are drawn
+        # as anyone is. (Their page is told which, in "welcome", and sends
+        # the file if it has one to send.)
+        wears = appearance.pop("avatar", None)
+        if self.avatars is not None and protocol.is_avatar_hash(wears) and self.avatars.find(wears) is not None:
+            appearance["avatar"] = wears
         if p is None or not self.place.contains(p):
             arrival = self.place.default_arrival
             p, yaw, pitch = list(arrival.p), arrival.yaw, 0.0
@@ -200,7 +213,8 @@ class Room:
 
         self._send([connection], {"type": "welcome", "v": protocol.VERSION, "you": state.id,
                                   "p": p, "yaw": yaw, "pitch": pitch, "people": others,
-                                  "watchers": self.count_watchers(), **self._voice_told(state)})
+                                  "watchers": self.count_watchers(), **self._voice_told(state),
+                                  **self._avatars_told(appearance)})
         self._send(self._present(except_for=connection), {"type": "join", **state.as_person()})
         self._send(self._watchers(), {"type": "join", **state.as_watched()})
         # One watcher fewer, now that this one has said hello.
@@ -260,7 +274,25 @@ class Room:
             raise ProtocolError("slow_down", "you are asking for voice too often; wait a moment")
         self._send([connection], {"type": "voice", "url": protocol.VOICE_ADDRESS + "?ticket=" + self.voices.ticket_for(state)})
 
-    _handlers = {"hello": _on_hello, "move": _on_move, "say": _on_say, "voice": _on_voice}
+    def _on_avatar(self, connection, state, message):
+        """A denizen's page asks to send a figure's file: it is given the address of a WebSocket to send it on.
+
+        As for voice, the address has a ticket in it and is relative. How
+        often is counted by account, and not by connection as chat is: a
+        page reconnects to put a figure on, and would start afresh each
+        time. A person's account is their email address. A bot's is what
+        app.py made of its key, so that two bots under one name are two.
+        """
+        self._must_be_present(state)
+        if self.avatars is None:
+            raise ProtocolError("no_avatars", "this place takes no avatars")
+        account = ("bot", state.account["key_hash"]) if state.bot else ("person", state.account["email"])
+        ticket = self.avatars.ticket_for(state, account)
+        if ticket is None:
+            raise ProtocolError("slow_down", "you are sending avatars too often; wait a moment")
+        self._send([connection], {"type": "avatar", "url": protocol.AVATAR_ADDRESS + "?ticket=" + ticket})
+
+    _handlers = {"hello": _on_hello, "move": _on_move, "say": _on_say, "voice": _on_voice, "avatar": _on_avatar}
 
     # --- helpers --------------------------------------------------------------------
 
@@ -269,6 +301,21 @@ class Room:
         if self.voices is None or state.bot:
             return {}
         return {"voice": self.place.voice.as_told()}
+
+    def _avatars_told(self, appearance):
+        """What "welcome" says of avatars: nothing where the site takes none.
+
+        ``appearance`` is the denizen's as it will be passed on: it has
+        "avatar" only if the figure their hello named is held.
+        """
+        if self.avatars is None:
+            return {}
+        return {"avatars": {"max_bytes": avatar.MAX_BYTES, "held": "avatar" in appearance}}
+
+    def worn_avatars(self):
+        """The hashes of the figures that people present are wearing."""
+        return {state.appearance["avatar"] for state in self._connections.values()
+                if state.present and "avatar" in state.appearance}
 
     def _must_be_present(self, state):
         if not state.present:
