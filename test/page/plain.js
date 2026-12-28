@@ -105,7 +105,19 @@ function paint() {
   g.fillStyle = 'rgba(244, 244, 244, 0.5)'; g.font = '12px system-ui, sans-serif'; g.textAlign = 'center';
   for (const [name, x, , z] of PLACES) { g.fillRect(sx(x) - 3, sy(0, z) - 1, 6, 2); g.fillRect(sx(x) - 1, sy(0, z) - 3, 2, 6); g.fillText(name, sx(x), sy(0, z) + 18); }
   g.beginPath(); g.arc(sx(PORTAL.x), sy(0, PORTAL.z), PORTAL.inside * scale, 0, Math.PI * 2); g.strokeStyle = '#ffb347'; g.lineWidth = 3; g.stroke();
-  for (const v of others) disc(v.x, v.y, v.z, v.yaw, v.colour, false);      // v.colour has been through wwwadCleanColour, and a canvas takes it as a colour and nothing else
+  for (const v of others) {
+    if (!v.worn) { disc(v.x, v.y, v.z, v.yaw, v.colour, false); continue; }      // v.colour has been through wwwadCleanColour, and a canvas takes it as a colour and nothing else
+    // A figure of their own, seen from above like everything here: its triangles, each in its part's colour, turned the way
+    // they face. The figure faces +Z and yaw 0 looks along −Z, hence the half turn. A site in 3D hands the same numbers to a mesh.
+    const figure = v.avatar.figure, at = v.worn, c = Math.cos(v.yaw + Math.PI), s = Math.sin(v.yaw + Math.PI);
+    const px = (i) => sx(v.x + at[i * 3] * c + at[i * 3 + 2] * s), py = (i) => sy(v.y + at[i * 3 + 1], v.z - at[i * 3] * s + at[i * 3 + 2] * c);
+    let t = 0;
+    for (const part of figure.parts) {
+      g.fillStyle = part.colour; g.beginPath();              // "#rrggbb" and nothing else: wwwadAvatarRead made it from numbers
+      for (const end = t + part.triangles; t < end; t++) { const a = figure.triangles[t * 3], b = figure.triangles[t * 3 + 1], d = figure.triangles[t * 3 + 2]; g.moveTo(px(a), py(a)); g.lineTo(px(b), py(b)); g.lineTo(px(d), py(d)); g.closePath(); }
+      g.fill();
+    }
+  }
   disc(me.x, me.y, me.z, me.yaw, '#f4f4f4', true);
 }
 
@@ -113,7 +125,9 @@ function paint() {
 const net = wwwadVisitors({
   url: wwwadServerUrl(), camera, view: canvas,
   me: () => [me.x, me.y, me.z, me.yaw],
-  draw: (list) => { others = list; return list.length; },
+  // The list of who to draw, and the seconds since the last frame. Someone wearing a figure of their own (v.avatar: a draft,
+  // docs/AVATARS.md) has it moved on here, at the speed they are going; if it cannot be worked out they are drawn as anyone.
+  draw: (list, dt) => { others = list; for (const v of list) v.worn = v.avatar ? v.avatar.step(v.speed, dt) : null; return list.length; },
   headHeight: 0.8,
   labels: $('labels'), who: $('who'), nameBox: $('name'), swatchRow: $('swatches'), chat: $('chat'),
   chatOptions: { onOpen() { keys.clear(); }, onClose(byUser) { if (byUser) canvas.focus({ preventScroll: true }); } },      // typing is not walking
@@ -197,5 +211,5 @@ function frame(t) {
 requestAnimationFrame(frame);
 
 // For the tests, and for poking at from the console.
-window.__plain = { me, net, ways, keys, goTo, PLACES, PORTAL, WALL, RADIO, lies, voice, sound, told: () => told, picture: () => [picture, compass.naturalWidth, compass.src], others: () => others.map((v) => ({ id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw })) };
+window.__plain = { me, net, ways, keys, goTo, PLACES, PORTAL, WALL, RADIO, lies, voice, sound, told: () => told, picture: () => [picture, compass.naturalWidth, compass.src], others: () => others.map((v) => ({ id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw, wears: !!v.worn })) };
 window.__ready = true;

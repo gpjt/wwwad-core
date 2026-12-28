@@ -33,7 +33,7 @@
 //     url: wwwadServerUrl(),                // ws(s)://.../ws, or null to be here alone
 //     camera, view: canvas,                 // a three.js camera (see below), and the element the scene is drawn in
 //     me: () => [x, y, z, yawRadians, pitchRadians],   // where the visitor is, and the way they face; the pitch (up from level) may be left out
-//     draw: (list) => howManyWereDrawn,     // draw these people; called with [] when there is no one
+//     draw: (list, dt) => howManyWereDrawn, // draw these people; called with [] when there is no one. dt is the seconds since the last frame
 //     headHeight: 2.36,                     // metres from a figure's position up to where its name goes, for a figure of scale 1
 //     dress(v, n) { v.coat = ... },         // optional: add what your figure needs to a new visitor; n is a number that is theirs for as long as they stay (see "Who is who" below)
 //     labels, who, nameBox, swatchRow, chat,                    // elements of the page: see "The page" below
@@ -52,6 +52,7 @@
 //   net.account, net.signIn                 // who the server says they are ({ name } or null), and whether the site has sign-in
 //   net.joined, net.present, net.name, net.colour, net.chat, net.client, net.visitors (a Map), net.drawn
 //   net.showPosition(true); net.positionShown   // the readout of where they stand: see "Where am I" below
+//   net.wear(id, bytes)                     // a draft: give a visitor a figure of their own, or with null take it off. See "A figure of their own" below
 //
 // One visitor in the list: { id, name, colour, x, y, z, yaw (radians, the way
 // their camera looks), pitch (radians up from level; 0 from a site that
@@ -60,7 +61,20 @@
 // move, for a stride or a tail), bob (metres, as they step), s and tall (so
 // that not everyone is the same size: draw the figure scaled s wide and
 // s * tall high), bot (true for a program the site's owner has let in, false
-// for a person) }.
+// for a person), avatar (null, or the figure of their own they wear: below) }.
+//
+// A figure of their own (docs/AVATARS.md; a draft, and nothing yet tells a
+// page who wears what: that waits for the protocol). When v.avatar is not
+// null the visitor is wearing a figure from a file, and the site should draw
+// that in place of its own:
+//     const at = v.avatar.step(v.speed, dt);      // x y z for each point, or null: then draw your own figure
+// with v.avatar.figure for the triangles and colours (wwwad-avatar.js has it
+// in full). Put it at v.x, v.y, v.z, turned to v.yaw, and do not scale it by
+// s and tall: it is already the size it is allowed. Their name goes over the
+// figure's own top, not at headHeight. A site that does not look at v.avatar
+// draws everyone as before. net.wear(id, bytes) is how a figure is put on:
+// bytes in the plain form the server makes. It says whether it was worn, and
+// a figure that cannot be read is not. It needs wwwad-avatar.js in the page.
 //
 // Bots: the BOT mark beside a bot's name is made here, and a site need do
 // nothing. It may do more: give every bot a figure of its own, say, by looking
@@ -150,6 +164,7 @@ function wwwadServerUrl() {
 function wwwadVisitors(o) {
   const TAG_METRES = o.tagMetres || 0.13, TAG_PX = 12.5;   // a name is lettered 13 cm high in the place, which makes a short one about as wide as its owner's shoulders; 12.5 px is its size in the CSS
   const SEEN_TO = 45;                                      // metres: further off than this, no name is shown
+  const NAME_OVER = 0.13;                                  // metres between the top of a figure of a visitor's own and their name
   const swatches = o.swatches || WWWAD_SWATCHES;
   const visitors = new Map();                              // id -> what is drawn for one other person
   const net = { client: null, chat: null, state: 'closed', present: false, account: null, signIn: false, returning: null, joined: false, wantIn: false, name: '', colour: swatches[0], drawn: 0, visitors, url: o.url || null };
@@ -196,7 +211,7 @@ function wwwadVisitors(o) {
     if (person.bot) nm.appendChild(wwwadBotMark());         // "BOT" beside the name of a program: an element of its own, so that no name can imitate it
     el.append(say, nm); o.labels.appendChild(el);
     const v = { id: person.id, person, name, colour, bot: person.bot === true, s: 0.95 + (n * 7 % 9) / 100, tall: 0.96 + (n * 5 % 10) / 100,
-      x: person.p[0], y: person.p[1], z: person.p[2], yaw: person.yaw * Math.PI / 180, pitch: (person.pitch || 0) * Math.PI / 180, speed: 0, rise: 0, bob: 0, ph: 0, el, say, sayUntil: 0 };
+      x: person.p[0], y: person.p[1], z: person.p[2], yaw: person.yaw * Math.PI / 180, pitch: (person.pitch || 0) * Math.PI / 180, speed: 0, rise: 0, bob: 0, ph: 0, avatar: null, el, say, sayUntil: 0 };
     if (o.dress) o.dress(v, n);
     visitors.set(person.id, v);
   }
@@ -231,7 +246,7 @@ function wwwadVisitors(o) {
       if (v.sayUntil && t > v.sayUntil) { v.say.textContent = ''; v.sayUntil = 0; }
       const dist = Math.hypot(v.x - eye.x, v.y + o.headHeight * 0.7 - eye.y, v.z - eye.z);
       // where the top of their head is on the screen: into the camera's own space, then through its projection
-      const hx = v.x, hy = v.y + o.headHeight * v.s * v.tall, hz = v.z;
+      const hx = v.x, hy = v.y + (v.avatar ? v.avatar.figure.top + NAME_OVER : o.headHeight * v.s * v.tall), hz = v.z;       // a figure of their own says how high it stands
       const ex = V[0] * hx + V[4] * hy + V[8] * hz + V[12], ey = V[1] * hx + V[5] * hy + V[9] * hz + V[13], ez = V[2] * hx + V[6] * hy + V[10] * hz + V[14];
       const cw = Pr[3] * ex + Pr[7] * ey + Pr[11] * ez + Pr[15];
       const sx = (Pr[0] * ex + Pr[4] * ey + Pr[8] * ez + Pr[12]) / cw, sy = (Pr[1] * ex + Pr[5] * ey + Pr[9] * ez + Pr[13]) / cw, sz = (Pr[2] * ex + Pr[6] * ey + Pr[10] * ez + Pr[14]) / cw;
@@ -241,7 +256,17 @@ function wwwadVisitors(o) {
       v.el.style.display = shown ? '' : 'none';
       if (shown) { v.el.style.opacity = clamp((SEEN_TO - dist) / 20, 0, 1).toFixed(2); v.el.style.transform = `translate(${((sx + 1) * w / 2).toFixed(1)}px, ${((1 - sy) * h / 2).toFixed(1)}px) translate(-50%, -100%) scale(${size.toFixed(3)})`; }
     }
-    net.drawn = o.draw(list);
+    net.drawn = o.draw(list, dt);
+  };
+
+  // A figure of their own, for one visitor: bytes in the plain form (docs/AVATARS.md), or null to go back to the site's figure.
+  // A draft until the protocol says who wears what; until then only a test calls it. A figure that cannot be read is not worn.
+  net.wear = (id, bytes) => {
+    const v = visitors.get(id); if (!v) return false;
+    v.avatar = null;
+    if (!bytes || typeof wwwadAvatarRead !== 'function') return false;
+    try { v.avatar = wwwadAvatarBody(wwwadAvatarRead(bytes)); } catch (e) { return false; }
+    return true;
   };
 
   // --- arriving and leaving ourselves ------------------------------------------------

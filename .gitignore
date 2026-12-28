@@ -10,3 +10,6 @@ __pycache__/
 
 # the plain test page, built by test/page/build.cjs
 test/page/dist/
+
+# pictures of avatars, taken by test/avatar.test.cjs to be looked at
+test/avatar-shots/

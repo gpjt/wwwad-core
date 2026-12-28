@@ -26,6 +26,10 @@ This repository holds what a site needs whatever it looks like:
 - `client/wwwad-icons.js` pictures for the round buttons at the top of
   a site: a pin, full screen, and the three the sound controls use. It
   draws a button and does nothing else.
+- `client/wwwad-avatar.js` a figure of a visitor's own: reads the plain
+  form the server makes of their file and works out where its points
+  are each frame, for a site to draw. Nothing sends an avatar yet
+  ([docs/AVATARS.md](docs/AVATARS.md)).
 - `client/wwwad-voice.js` and `client/wwwad-sound.js` voice chat on a
   page: the microphone and playing the people nearby, each quieter with
   distance and from the side they are on; and the loudspeaker, the

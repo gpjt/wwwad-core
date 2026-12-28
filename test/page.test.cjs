@@ -7,6 +7,9 @@
 //      one static file, a picture, from a server that serves it and from one told not to
 //   node test/page.test.cjs          (npm run test:page)
 const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { execFileSync } = require('child_process');
 const { launch, serve } = require('./tools/browser.cjs');       // the tools that sites' tests share: how a browser is started, and how a page is served with no server
 const { readStatic } = require('../scripts/static.cjs');
 const { startServer, asUser } = require('./server.cjs');
@@ -18,6 +21,12 @@ const FAKE = 'https://plain.test/';                        // where the page "is
 const plain = (file) => ({ origin: FAKE, page: file, static: readStatic(PLACE) });       // the Plain as serve() wants a site described
 const picture = (page) => page.evaluate(() => window.__plain.picture());
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// The plain form of one of the test figures (test/avatars/), made by the server's own reader as a site's server would make it.
+function wwav(name) {
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wwwad-avatar-')), name + '.wwav');
+  execFileSync('uv', ['run', '--project', path.join(__dirname, '..', 'server'), 'python', '-m', 'wwwad_server.avatar', path.join(__dirname, 'avatars', name + '.glb'), '--plain', out], { stdio: 'pipe' });
+  return out;
+}
 
 const fails = [];
 const check = (name, ok, detail) => { console.log(ok ? '  ok  ' : '  FAIL', name, ok ? '' : JSON.stringify(detail === undefined ? '' : detail)); if (!ok) fails.push(name); };
@@ -196,6 +205,27 @@ async function real(browser, file) {
   ben.move([0, 0, 0], 0); await sleep(150);
   check('he jumps to a place, and the page shows him there at once, not sliding', await until(page, () => { const v = window.__plain.others()[0]; return v.at[0] === 0 && v.at[2] === 0; }), await page.evaluate(() => window.__plain.others()));
   check('the server refused him nothing', benErrors.length === 0, benErrors);
+
+  console.log('--- a figure of his own (a draft: nothing yet tells a page who wears what, so the test puts it on him)');
+  const plainForm = [...fs.readFileSync(wwav('walker'))];
+  const tagTop = () => page.evaluate(() => document.querySelector('#labels .wwwad-tag').getBoundingClientRect().bottom);
+  const before0 = await tagTop();
+  const wear = (bytes) => page.evaluate((b) => { const net = window.__plain.net, v = [...net.visitors.values()][0]; return [net.wear(v.id, b && new Uint8Array(b)), !!v.avatar]; }, bytes);
+  check('given the plain form of a file, he wears it', JSON.stringify(await wear(plainForm)) === '[true,true]');
+  check('the site is handed where its points are, every frame', await until(page, () => window.__plain.others()[0].wears), await page.evaluate(() => window.__plain.others()));
+  const worn = await page.evaluate(() => { const v = [...window.__plain.net.visitors.values()][0]; return { top: v.avatar.figure.top, points: v.worn.length, numbers: [...v.worn].every(Number.isFinite), movement: v.avatar.movement }; });
+  check('they are numbers, and he stands, being still', worn.numbers && worn.points > 100 && worn.movement === 'stand', worn);
+  await sleep(100);
+  check('his name is over the top of his own figure, which is taller than the Plain\'s', (await tagTop()) < before0 - 5, [before0, await tagTop(), worn.top]);
+  ben.move([3, 0, 0], 0); await sleep(120); ben.move([6, 0, 0], 0);
+  check('when he moves, it walks or runs', await until(page, () => /walk|run/.test([...window.__plain.net.visitors.values()][0].avatar.movement)), await page.evaluate(() => [...window.__plain.net.visitors.values()][0].avatar.movement));
+  ben.move([0, 0, 0], 0);
+  const damaged = plainForm.slice(); damaged[2] ^= 0xff;
+  check('bytes that are no figure are not worn, and he is drawn as anyone', JSON.stringify(await wear(damaged)) === '[false,false]' && await until(page, () => !window.__plain.others()[0].wears));
+  check('put on again, and taken off with null', JSON.stringify(await wear(plainForm)) === '[true,true]' && JSON.stringify(await wear(null)) === '[false,false]');
+  check('and nobody who is not here can be dressed', await page.evaluate(() => window.__plain.net.wear('nobody', new Uint8Array(8)) === false));
+  await sleep(100);
+  check('his name is back where it was', Math.abs((await tagTop()) - before0) < 1.5, [before0, await tagTop()]);
 
   console.log('--- talking');
   ben.say('hello <i>there</i>');

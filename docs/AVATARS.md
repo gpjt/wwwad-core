@@ -10,19 +10,38 @@ Status, as of 27 December 2026.
 - **Built:** the reader and checker, `server/wwwad_server/avatar.py`.
   It is handed the bytes of a file and gives back a plain form of our
   own for a page to draw from, or refuses with the reason.
-- **Not built:** everything else. Nothing sends a file to a server,
-  nothing stores or serves one, the protocol says nothing of avatars,
-  and no page draws one. No site is changed by this.
+- **Built:** the page's side, `client/wwwad-avatar.js`. It is handed
+  the plain form and works out, each frame, where every point of the
+  figure is, for a site to draw ("The page's side", below).
+- **Built, as a draft:** the join to a site. The visitors code hands a
+  site whoever is wearing a figure (`v.avatar`), and puts their name
+  over it; the site template draws them; a test any site can run
+  takes pictures ("How a site draws one", below).
+- **Not built:** what joins the two ends. Nothing sends a file to a
+  server, nothing stores or serves one, and the protocol says nothing
+  of avatars, so nothing yet tells a page who wears what: only a test
+  puts a figure on anyone. No deployed site is changed by this.
 - **Tried:** the reader on small files built for its tests, on the
   same files broken in each way thought of, on four figures made by a
   script (`test/avatars/`), and on 2,100 copies of those damaged at
   random (`server/tests/test_avatar.py`). Twenty-two of its guards and
   rules were each broken in turn, in a copy, and a test failed for
   every one.
+- **Tried:** the page's side on the plain forms the reader makes of
+  those four figures: it measures each to be the size the reader said,
+  to a fifth of a millimetre, which is two programs in two languages
+  agreeing; on small figures made by hand for each rule of the sums;
+  on the plain form spoiled in each way thought of, and on 2,000
+  copies damaged at random (`client/test/avatar.test.cjs`). Thirty-six
+  of its guards and rules were each broken in turn, and a test failed
+  for every one. A browser draws the four from it, flat on a canvas,
+  for pictures to look at (`test/avatar.test.cjs`).
 - **Not tried:** a file from a modelling program. Every file it has
   met was written by this repository's own code, so it is not yet known
-  to read what Blender or anything else writes. Nor has anything yet
-  drawn a figure from the plain form.
+  to read what Blender or anything else writes. Nor has anybody seen
+  a figure on a real device in a real place: the site template draws
+  the four, and the pictures of that were looked at, but in a headless
+  browser drawing in software, standing still for each picture.
 
 ## What a file must be
 
@@ -105,8 +124,10 @@ What a page is to be sent is not the file but a plain form made from
 it: a short header in JSON, then rows of numbers that a page can use as
 they are. The top of `server/wwwad_server/avatar.py` describes it
 exactly, and says how a figure is drawn from it. It is version 1 and
-**a draft**: nothing reads it yet but the tests, and it becomes part of
-the protocol only when the sending and the serving are decided.
+**a draft**: `client/wwwad-avatar.js` reads it, and nothing sends it
+yet. It becomes part of the protocol only when the sending and the
+serving are decided. Until then a change to it is a change to both
+files and their tests, and to nothing else.
 
 What the reader does on the way:
 
@@ -118,6 +139,132 @@ What the reader does on the way:
   is dropped. A file with a normal at each corner of each triangle has
   three points a triangle, and comes out with far fewer.
 - How much each joint holds a point is made to add up to 1.
+
+## The page's side
+
+`client/wwwad-avatar.js`, which a site's build puts in its page like
+the rest of `client/`. No three.js, and nothing of the network: it is
+handed bytes and hands back lists of numbers. The top of the file has
+it in full; in short:
+
+```js
+const figure = wwwadAvatarRead(bytes);     // the plain form; throws an Error that says why not
+const body = wwwadAvatarBody(figure);      // one for each person wearing it
+const at = body.step(speed, dt);           // every frame: x y z for each point, or null
+```
+
+- **`figure`** has what does not change: `triangles` (three points
+  each, in the order of the parts), `parts` (a colour and a count of
+  triangles each), `top` (how high it stands, for where a name goes)
+  and `movements` (what the file has, and the speed each suits).
+- **`body.step(speed, dt)`** is given how fast the person is going, in
+  metres a second, and the seconds since the last frame. It picks the
+  movement, plays it so that feet keep step, eases from one movement
+  to the next over a third of a second, and gives back the points: in
+  metres, standing on y = 0 at x = 0 and z = 0, facing +z, already at
+  the size the figure is allowed. The site puts that where the person
+  is and turns it the way they face. It is the same list every time,
+  written over by the next step. A third argument, `true`, says the
+  person is swimming.
+- **`null`** from `step` means the figure could not be worked out, and
+  the site draws its own figure for that person.
+- **`wwwadAvatarCorners(figure)`** is for a material that wants a
+  colour at every corner: the colours once, and each frame the points
+  copied out to a corner of its own for each triangle.
+- **`wwwadPace(speed, { walk: 1.5, run: 3.8 })`** is the sum that keeps
+  feet in step, for a site's own figures too. It gives the movement
+  that needs the least change and the rate to play it at.
+
+**Feet that keep step.** For `walk`, `run` and `swim` the file says the
+speed each suits. Of walk and run, the one whose speed is nearest the
+person's, as a ratio, is played faster or slower by that ratio, between
+half speed and double. A movement that does not say is taken to suit
+the site's own pace (2.7 metres a second walking and 5.6 running, the
+walking library's, unless the site gives others) and is played as
+made. Under 0.2 metres a second a figure stands.
+
+**What it checks.** The bytes come from the site's own server, which
+checked the file they were made from. They are checked again all the
+same: every count, every number that points at another, every colour,
+and that each number is a number and not far off. A figure whose
+numbers are each allowed but multiply to something that cannot be
+drawn gives `null`. What a site is handed is never a number that is
+not one. The size is not checked again: the figure is drawn at the
+scale the server worked out. `wwwadAvatarMeasure(figure)` measures it
+as the server does, for a test.
+
+**What it costs**, from a throwaway page run on five devices on 27
+December 2026 (the project's design note, milestone 9, has the
+readings): for sixty-four figures, about a thousandth of a second a
+frame to work the points out and half that again to copy them to
+corners, on a desktop, a laptop and two good phones. On the cheapest
+phone to be had, ten times that; Giles has said that phone is not the
+least a site must run on. This file's sums are a fifth to two fifths
+quicker than that page's were (timed in Node). Two things learned
+there bear on any site:
+
+- A page with little to do is run at a fifth to a third of its
+  device's speed, on phones and on desktops. Time spent posing,
+  measured in a quiet page, is several times what it would be in a
+  busy one. Whether there is too much to draw is told by frames coming
+  late, not by that time.
+- Safari's clock ticks once in a thousandth of a second. One figure's
+  posing cannot be timed in a page: only sums over many frames.
+
+**Not here yet:** which people wear what (that comes with the
+protocol), and a limit on how many figures a page works out, nearest
+first, with the site's own figure for the rest. Thirty-two is the
+number in mind. A site need not ask for a step for anyone it is not
+drawing.
+
+### How a site draws one
+
+A draft: it will stand or change when the protocol is decided.
+
+The visitors code (`client/wwwad-visitors.js`) gives each visitor in
+the list it hands to a site's `draw` one more thing, `avatar`: `null`
+for most, and for someone wearing a figure, the `body` above. `draw`
+is now also handed the seconds since the last frame. So a site's
+`draw(list, dt)` does this for each visitor:
+
+```js
+const at = v.avatar ? v.avatar.step(v.speed, dt) : null;
+if (at) { /* their own figure: at, with v.avatar.figure, put at v.x v.y v.z and turned to v.yaw */ }
+else { /* the site's figure, as before */ }
+```
+
+- The figure faces +z and a visitor's heading 0 looks along -z, so it
+  is turned by `v.yaw` and half a turn more.
+- It is not scaled by `v.s` and `v.tall`: it is already the size it
+  is allowed.
+- Their name is put over the figure's own top by the visitors code.
+  The site does nothing for that.
+- A site that never looks at `v.avatar` draws everyone as before, and
+  nothing breaks.
+- `net.wear(id, bytes)` puts a figure on a visitor, from the plain
+  form, and `net.wear(id, null)` takes it off. It answers `true` if
+  it is worn; bytes that are no figure are not. Until the protocol
+  exists nothing calls it but a test. The page must have
+  `wwwad-avatar.js` in it.
+
+The site template's `src/80-visitors.js` is the worked example, in
+three.js: a mesh for each wearer in flat colours, and nobody worked
+out who is outside the camera's view. `test/tools/avatar.cjs` is a
+test of it that any site can run (`docs/TESTING.md`), and
+`test/page/plain.js` is the least a page can do, on a 2D canvas.
+
+**Left for Giles to settle**, done here in the way that seemed least
+surprising:
+
+1. A file with `run` and no `walk` runs at every speed, slowed to half
+   at the least. The design note has "without `walk`, standing".
+2. Someone swimming, in a figure with no `swim`, moves as the figure
+   does on land.
+3. A person whose speed hovers between what suits the walk and what
+   suits the run changes from one to the other each time it crosses.
+   The change is eased, and one that comes in the middle of another no
+   longer makes the figure leap, but nothing yet holds a figure to the
+   movement it is in.
 
 ## What is known against it
 

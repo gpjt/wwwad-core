@@ -193,12 +193,24 @@ repository is for and how it is to grow.
   together with the lines after it, it can take the next line as its
   answer.
 - Avatars (milestone 9 in the project's design note, 27 December
-  2026): a figure of a visitor's own, in a file. **Only the reader is
-  here**: `server/wwwad_server/avatar.py` takes the bytes of a glTF
-  binary and gives back a plain form for a page to draw from, or
-  refuses with the reason; `docs/AVATARS.md` says what a file must be,
-  the limits (all provisional) and what is not built, which is
-  everything else. Nothing calls it yet. **It is written to be handed
+  2026): a figure of a visitor's own, in a file. **Two ends are here
+  and nothing joins them yet**: `server/wwwad_server/avatar.py` takes
+  the bytes of a glTF binary and gives back a plain form for a page to
+  draw from, or refuses with the reason; `client/wwwad-avatar.js`
+  takes the plain form and works out each frame where the figure's
+  points are, for a site to draw, playing its movements so that feet
+  keep step. `docs/AVATARS.md` says what a file must be, the limits
+  (all provisional), the page's side, and what is not built: the
+  sending, storing and serving, the protocol, the visitors code and
+  any site. Nothing calls either yet but tests. A draft of the join
+  to a site is here too: the visitors code hands a site `v.avatar`
+  and has `net.wear(id, bytes)`, which only a test calls until the
+  protocol says who wears what, and `test/tools/avatar.cjs` is a test
+  of a site's drawing that any site can run (the site template is the
+  worked example). The two must do the same sums:
+  the page's tests measure each test figure and hold it to the size
+  the reader said. `npm run test:avatar` runs the page's tests and
+  takes pictures (`test/avatar-shots/`) to be looked at. **It is written to be handed
   any bytes by a stranger**: every position the file names is checked
   (`_index`: Python would take -1 and True), nothing is read from
   outside the file, and the two ways a small file could ask for a great
