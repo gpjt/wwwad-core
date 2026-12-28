@@ -253,18 +253,23 @@ out who is outside the camera's view. `test/tools/avatar.cjs` is a
 test of it that any site can run (`docs/TESTING.md`), and
 `test/page/plain.js` is the least a page can do, on a 2D canvas.
 
-**Left for Giles to settle**, done here in the way that seemed least
-surprising:
+**Settled by Giles on 28 December 2026** (the project's decision 33),
+each as it was built:
 
 1. A file with `run` and no `walk` runs at every speed, slowed to half
-   at the least. The design note has "without `walk`, standing".
+   at the least. A slow jog is better than a figure that glides.
 2. Someone swimming, in a figure with no `swim`, moves as the figure
-   does on land.
+   does on land. To be looked at again in a place that is swum.
 3. A person whose speed hovers between what suits the walk and what
    suits the run changes from one to the other each time it crosses.
-   The change is eased, and one that comes in the middle of another no
-   longer makes the figure leap, but nothing yet holds a figure to the
-   movement it is in.
+   The change is eased, and one that comes in the middle of another
+   does not make the figure leap, but nothing holds a figure to the
+   movement it is in. Left until someone has seen it in a site.
+
+A figure made for these sites does well to say its walk suits about
+2.7 metres a second, the pace people walk at here. One that says 1.5,
+a real person's pace, is seen running, slowed, whenever its wearer
+walks.
 
 ## What is known against it
 
