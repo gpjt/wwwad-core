@@ -159,7 +159,10 @@ design note)
   the hook add the same. `test/site.cjs` says where they stand and
   where they are seen from: `avatars: { at: [x, y, z], view: { ... }
   }`, a clear stretch of floor five metres wide and a shot for
-  `__dbg.view` some five metres off. If what `__dbg.view` returns has
+  `__dbg.view` some five metres off. `avatars.cfg`, optional, is
+  more test settings for the page that joins in, which draws all the
+  time: a heavy scene thinned out, as for the voice test, so that
+  taking a picture of it does not time out. If what `__dbg.view` returns has
   `tris`, the number of triangles that frame drew, the tool checks
   the counts too; without it those checks are left out, and it says
   so.

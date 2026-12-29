@@ -182,6 +182,38 @@ def test_movements_are_known_by_name():
     assert len(r["notes"]) == 2 and "Wave ?script?" in r["notes"][0] and r["notes"][1].startswith("swim does not say")
 
 
+def test_a_movement_begins_at_its_first_key():
+    # Blender numbers its frames from one, so at 24 frames a second every key it writes is a 24th of a second late.
+    # Played as written, a walk of one second would take a 24th longer and stand still for that long at every turn.
+    g = person()
+    late = 1 / 24
+    g.movement("walk", [(0, "translation", [late, late + 0.5, late + 1], [(0, 0, 0), (0, 0, 0.1), (0, 0, 0)]),
+                        (0, "scale", [late + 0.25, late + 0.75], [(1, 1, 1), (1, 1.01, 1)])])
+    g.movement("run", [(0, "translation", [0, 0.5], [(0, 0, 0), (0, 0, 0.1)])])      # one that begins at nought is left as it is
+    found = read_avatar(g.bytes())
+    assert found.report["movements"]["walk"]["seconds"] == 1.0 and found.report["movements"]["run"]["seconds"] == 0.5
+    header, rows = unpack(found.plain)
+    assert header["movements"]["walk"]["seconds"] == pytest.approx(1.0, abs=1e-6)
+    (moved, _), (grown, _) = rows["tracks"]["walk"]
+    assert moved[0] == 0 and moved == pytest.approx((0, 0.5, 1), abs=1e-6)
+    assert grown == pytest.approx((0.25, 0.75), abs=1e-6)       # the tracks keep step with each other
+    assert rows["tracks"]["run"][0][0] == (0, 0.5)
+    # And the limit on a movement's length is on what is left: ten seconds of keys that begin five seconds in.
+    g = person()
+    g.movement("walk", [(0, "translation", [5, 14.5], [(0, 0, 0), (0, 0, 1)])])
+    assert read_avatar(g.bytes()).report["movements"]["walk"]["seconds"] == 9.5
+    # Two times as near each other as four bytes can tell apart, and a first key chosen so that once it is taken from
+    # them they cannot be told apart: a page must not be sent two keys at one time.
+    g = person()
+    hair = 2.0 ** -23
+    g.movement("walk", [(0, "translation", [hair / 2, 1], [(0, 0, 0), (0, 0, 0.1)]),
+                        (0, "scale", [1.5, 1.5 + hair], [(1, 1, 1), (1, 1.01, 1)])])
+    assert refusal(g.bytes()) == "walk: keys too close together in time to tell apart"
+    g = person()        # and the same two times are taken where nothing is taken from them
+    g.movement("walk", [(0, "translation", [0, 1], [(0, 0, 0), (0, 0, 0.1)]), (0, "scale", [1.5, 1.5 + hair], [(1, 1, 1), (1, 1.01, 1)])])
+    assert unpack(read_avatar(g.bytes()).plain)[1]["tracks"]["walk"][1][0] == (1.5, 1.5 + hair)
+
+
 def test_a_track_that_steps_is_kept_as_one():
     g = person()
     g.movement("always", [(0, "translation", [0, 1, 2], [(0, 0, 0), (0, 0.1, 0), (0, 0, 0)])], joined="STEP")
@@ -412,12 +444,34 @@ def test_the_four_made_by_script(name):
         assert all(0 <= node < header["nodes"] for node, _path, _keys, _steps in movement["tracks"])
 
 
+def test_one_made_in_blender():
+    """A file this repository's code did not write: test/avatars/blender.py, run in Blender 5.3.1, wrote it."""
+    found = read_avatar((FILES / "blender.glb").read_bytes())
+    r = found.report
+    assert (r["triangles"], r["points"], r["bones"]) == (672, 364, 12)
+    # As made in Blender it stands 1.75 m and faces -y there, which glTF has as +z: its feet and nose are in front.
+    assert r["top"] == pytest.approx(1.75, abs=1e-3) and r["scale"] == 1 and r["notes"] == []
+    assert (r["size"]["wide"], r["size"]["tall"], r["size"]["long"]) == pytest.approx((0.58, 1.77, 1.63), abs=0.01)
+    # Keyed on frames 1 to 25, 1 to 17 and 1 to 73 at 24 a second, and the speeds are custom properties of the actions.
+    assert r["movements"] == {"walk": {"seconds": 1.0, "speed": 1.4}, "run": {"seconds": 0.667, "speed": 3.5},
+                              "stand": {"seconds": 3.0, "speed": None}}
+    header, rows = unpack(found.plain)
+    assert [part["colour"] for part in header["parts"]] == ["#5995cb", "#e7c4aa", "#6c6c76"]     # shirt, skin, trousers
+    front = max(rows["points"][2::3])
+    assert front == pytest.approx(0.19, abs=0.005) and -min(rows["points"][2::3]) < 0.12
+    # Blender writes a key for every frame of what turns, and two keys that step for what does not (in the walk, the
+    # hips and the head do not turn, and nothing is moved or made larger).
+    walk = header["movements"]["walk"]["tracks"]
+    assert sorted({(path, keys, steps) for _node, path, keys, steps in walk}) == [("r", 2, 1), ("r", 25, 0), ("s", 2, 1), ("t", 2, 1)]
+    assert all(times[0] == 0 for times, _values in rows["tracks"]["walk"])
+
+
 def test_whatever_is_done_to_a_file_it_is_taken_or_refused():
     """Damage the files at random, several thousand times: nothing but Refused may come out, and never slowly."""
     chance = random.Random(20261227)
     taken = refused = 0
     began = time.perf_counter()
-    for name in ("cat", "cartographer", "walker"):
+    for name in ("cat", "cartographer", "walker", "blender"):
         whole = (FILES / f"{name}.glb").read_bytes()
         described = 20 + int.from_bytes(whole[12:16], "little")      # where the file's description of itself ends
         for _ in range(700):

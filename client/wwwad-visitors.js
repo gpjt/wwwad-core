@@ -279,7 +279,7 @@ function wwwadVisitors(o) {
   }
 
   // --- seeing yourself: the visitor's own figure, in front of them, while the You panel is open ----------------------
-  const SELF_METRES = 2.3;                                 // the frame is this many metres across where the figure stands: a figure is at most 2 m tall and 2 m long
+  const SELF_METRES = 2.3;                                 // the frame is this many metres across where the figure stands: a figure from a file is at most 2 m tall and 2 m long
   const SELF_SECONDS = 3.5, SELF_TURN = 0.7;               // it stands, walks and runs for this long each, and turns at this many radians a second
   const own = { v: null, el: null, t: 0, wears: undefined, drawn: false };
   // The square of the view that the panel leaves free, in CSS pixels from the view's corner: above the panel, or beside it,
@@ -293,20 +293,23 @@ function wwwadVisitors(o) {
     for (const [x0, y0, x1, y1] of free) { const size = Math.min(x1 - x0, y1 - y0, 520); if (size >= 110 && (!best || size > best.size)) best = { left: (x0 + x1 - size) / 2, top: (y0 + y1 - size) / 2, size }; }
     return best;
   }
-  // Where the figure's feet go for its middle to be in the middle of that square, and the square to be SELF_METRES across
-  // there. `tall` is how high the figure stands, in metres.
-  function selfFromCamera(box, tall) {
+  // Where the figure's feet go for its middle to be in the middle of that square, and the square to be `across` metres
+  // across there. `tall` is how high the figure stands, in metres.
+  function selfFromCamera(box, tall, across) {
     const Pr = o.camera.projectionMatrix.elements, M = o.camera.matrixWorld && o.camera.matrixWorld.elements, w = o.view.clientWidth, h = o.view.clientHeight;
     if (!M || Pr[11] !== -1 || !(w > 0 && h > 0)) return null;      // not a camera with perspective: the page must say where, with selfAt
-    const d = clamp(Pr[5] * h / 2 * SELF_METRES / box.size, 1.5, 15);
+    const d = clamp(Pr[5] * h / 2 * across / box.size, 1.5, 15);
     const x = ((box.left + box.size / 2) / w * 2 - 1) * d / Pr[0], y = (1 - (box.top + box.size / 2) / h * 2) * d / Pr[5], z = -d;       // in the camera's own space
     return [M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13] - tall / 2, M[2] * x + M[6] * y + M[10] * z + M[14]];
   }
   // The entry for the list, or null when it is not to be drawn. Called every frame.
   function selfNow(dt) {
     const box = o.self && figureRow.open && !o.who.hidden ? selfBox() : null;
-    const tall = clamp(own.v && own.v.avatar ? own.v.avatar.figure.top : o.headHeight || 1.8, 0.3, 2);      // a small figure is put in the middle of the frame, and not at the foot of it
-    const at = box ? (o.selfAt ? o.selfAt(box) : selfFromCamera(box, tall)) : null;
+    // How high it stands: a figure from a file says, and the site's own is taken to reach to where its name goes. A small
+    // figure is put in the middle of the frame, and not at the foot of it. A site's own may be taller than a figure from
+    // a file can be (someone under a parasol), and the frame then takes in more, so that all of it is inside.
+    const tall = own.v && own.v.avatar ? clamp(own.v.avatar.figure.top, 0.3, 2) : clamp(o.headHeight || 1.8, 0.3, 4);
+    const at = box ? (o.selfAt ? o.selfAt(box) : selfFromCamera(box, tall, Math.max(SELF_METRES, tall + 0.3))) : null;
     if (!(at && at.length === 3 && at.every(Number.isFinite))) { if (own.el) own.el.hidden = true; return null; }
     if (!own.v) {
       own.v = { id: 'wwwad-self', self: true, person: null, name: '', colour: net.colour, bot: false, s: 1, tall: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, rise: 0, bob: 0, ph: 0, avatar: null, wears: null };

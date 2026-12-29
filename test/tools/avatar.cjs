@@ -27,7 +27,9 @@
 //   window.__dbg.avatar(bytes)            wwwadAvatarBody(wwwadAvatarRead(new Uint8Array(bytes))): what a visitor wears
 // and of test/site.cjs:
 //   avatars: { at: [x, y, z],             the middle of a clear stretch of floor at least five metres wide, where they stand in a row
-//              view: { walk: [x, z], yaw } }   a shot for __dbg.view, some five metres off, that looks at them
+//              view: { walk: [x, z], yaw },    a shot for __dbg.view, some five metres off, that looks at them
+//              cfg: { ... } }             optional: more test settings for the page that joins in, which draws all the time:
+//                                         a heavy scene thinned out, as for the voice test, so that pictures of it do not time out
 // The row runs across the view, and the figures face the camera. `facing` (degrees, as a visitor's heading) may be given if
 // the view does not say which way it looks.
 const fs = require('fs');
@@ -135,7 +137,7 @@ const COLOURS = ['#ff2e88', '#2ee6ff', '#ffb02e', '#7dff5a'];
   watch(live, liveErrs, 'joined up: ');
   live.on('response', (r) => { const at = new URL(r.url()); if (at.pathname.startsWith('/avatar/')) fetched.push(at.pathname + ' ' + r.status()); });
   await serveLibrary(live);
-  await live.addInitScript(([flag, cfg]) => { window[flag] = cfg; }, [scene.flag, Object.assign({}, scene.quick, { manual: false })]);
+  await live.addInitScript(([flag, cfg]) => { window[flag] = cfg; }, [scene.flag, Object.assign({}, scene.quick, said.cfg, { manual: false })]);
   const until = (js, arg, ms = 30000) => live.waitForFunction(js, arg, { timeout: ms }).then(() => true, () => false);
   const settled = async () => { for (let tries = 0; ; tries++) { try { await live.waitForFunction('window.__ready === true && !window.__before', null, { timeout: 120000 }); return; } catch (err) { if (tries > 5 || !/context|navigat/i.test(err.message)) throw err; } } };
   await live.goto(server.http); await settled();

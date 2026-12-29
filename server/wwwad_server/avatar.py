@@ -28,6 +28,7 @@ The file is a glTF binary (.glb), and only this much of it is read:
   - movements with agreed names: stand, walk, run, swim, and always (one that
     never stops, and plays beside whichever of the others is current).
     Capitals do not matter. Movements under other names are left out;
+    a movement begins at its earliest key, whatever time the file gives it;
   - for walk, run and swim, the speed in metres a second that the movement
     suits when played as made: a number called "speed" in the movement's
     "extras". A page plays the movement faster or slower by it, so that feet
@@ -674,6 +675,24 @@ def _movements(figure, wanted, numbers, nodes, notes):
                 values = tuple(v for k in range(len(times)) for v in _unit(values[k * 4:k * 4 + 4], name))
             seconds = max(seconds, times[-1])
             tracks.append((node, path, times, values, joined == "STEP"))
+        # A movement begins at its first key. A modelling program that
+        # numbers its frames from one (Blender does) writes the first key
+        # a frame late, and played round and round as written the figure
+        # would stand still for that frame at every turn.
+        late = min((times[0] for _node, _path, times, _values, _steps in tracks), default=0.0)
+        if late > 0:
+            slid, seconds = [], 0.0
+            for node, path, times, values, steps in tracks:
+                # Taking one number from another leaves one that four bytes
+                # may not hold exactly, and two times a hair apart can come
+                # out of that the same. So they are made what a page will
+                # be sent, and looked at again.
+                times = _single([t - late for t in times])
+                if any(later <= earlier for earlier, later in zip(times, times[1:])):
+                    raise Refused(f"{name}: keys too close together in time to tell apart")
+                seconds = max(seconds, times[-1])
+                slid.append((node, path, times, values, steps))
+            tracks = slid
         if seconds > MAX_SECONDS:
             raise Refused(f"{name}: {seconds:.2f} seconds long, limit {MAX_SECONDS:g}")
         speed = None
@@ -684,6 +703,11 @@ def _movements(figure, wanted, numbers, nodes, notes):
             else:
                 notes.append(f"{name} does not say what speed it suits (a number, \"speed\", in its extras): it will be played as made")
         figure.movements[name] = _Movement(seconds, speed, tracks)
+
+
+def _single(values):
+    """Numbers as they are once written in four bytes each, which is how a page is sent them."""
+    return struct.unpack(f"<{len(values)}f", struct.pack(f"<{len(values)}f", *values))
 
 
 def _at(track, when):

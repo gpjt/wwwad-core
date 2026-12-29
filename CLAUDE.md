@@ -237,9 +237,9 @@ repository is for and how it is to grow.
   sides: used only if it is 64 hex characters in lower case
   (`protocol.is_avatar_hash`, `wwwadAvatarHash`), and never put in an
   address otherwise. `test/avatars/` has four figures made by
-  a script, which the tests read; no file from a modelling program has
-  been tried. Not built: seeing your own figure, and a figure from an
-  address.
+  a script and one made in Blender (`blender.py` there, which no test
+  runs), all read by the tests. A movement begins at its first key,
+  since Blender writes every key a frame late.
 - Not here: walking. It is in a repository of its own, `wwwad-walk`
   (Giles, 12 December 2026), because nothing here may assume how
   visitors move. The browser test tools for walking are there too,

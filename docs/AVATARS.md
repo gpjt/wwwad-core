@@ -31,10 +31,10 @@ Status, as of 28 December 2026.
 - **Not built:** any limit on how many figures a page draws.
 - **Tried:** the reader on small files built for its tests, on the
   same files broken in each way thought of, on four figures made by a
-  script (`test/avatars/`), and on 2,100 copies of those damaged at
-  random (`server/tests/test_avatar.py`). Twenty-two of its guards and
-  rules were each broken in turn, in a copy, and a test failed for
-  every one.
+  script and one made in Blender (`test/avatars/`), and on 2,800
+  copies of those damaged at random (`server/tests/test_avatar.py`).
+  Twenty-five of its guards and rules were each broken in turn, in a
+  copy, and a test failed for every one.
 - **Tried:** the page's side on the plain forms the reader makes of
   those four figures: it measures each to be the size the reader said,
   to a fifth of a millimetre, which is two programs in two languages
@@ -53,10 +53,14 @@ Status, as of 28 December 2026.
   `test/page.test.cjs`, "figures"). Twenty-nine of the server's guards
   and rules for it were each broken in turn, and a test failed for
   every one.
-- **Not tried:** a file from a modelling program. Every file it has
-  met was written by this repository's own code, so it is not yet known
-  to read what Blender or anything else writes. Nor has anybody sent a
-  figure from a real device, or seen one move in a real place: the
+- **Tried:** a file from a modelling program, Blender 5.3.1 ("A
+  figure from Blender", below). What its exporter writes as it comes
+  was taken at the first go, and one thing was changed for it: a
+  movement begins at its first key. The figure was made in Blender by
+  a script and not by a person at its windows, and no other program
+  and no other version of Blender has been tried.
+- **Not tried:** anybody sending a
+  figure from a real device, or seeing one move in a real place: the
   site template draws the four, and the pictures of that were looked
   at, but in a headless browser drawing in software, standing still
   for each picture. Nothing of it has run behind nginx or on
@@ -80,8 +84,14 @@ Only this much of it is read:
   number called `speed` in the movement's `extras`: the metres a second
   that the movement covers when played as made. A page plays it faster
   or slower by that, so that feet keep step with the ground. Without
-  it the movement is played as made. Where a modelling program lets
-  this be set has not been looked into.
+  it the movement is played as made. In Blender it is a custom
+  property of the action ("A figure from Blender", below).
+- **When a movement begins:** at its earliest key, whatever time the
+  file gives that. Blender numbers frames from one and so writes every
+  key a frame late; played as written, the figure would stand still
+  for that frame each time round. (A file whose keys cannot be told
+  apart in time once they are moved is refused: one made to be so, and
+  not one a modelling program writes.)
 
 Everything must be inside the one file and stored plainly. A file that
 points to other files, needs an extension to be unpacked (Draco,
@@ -136,6 +146,71 @@ As a page is sent it: 36620 bytes.
 ```
 
 `--plain OUT` writes the plain form to a file as well.
+
+## A figure from Blender
+
+Tried on 28 December 2026 with Blender 5.3.1 and the glTF exporter it
+comes with. The figure was made by a script, `test/avatars/blender.py`,
+doing what someone following a tutorial would: boxes joined into one
+mesh, an armature, "With Automatic Weights", three materials, three
+actions keyed at a few frames, and File > Export > glTF 2.0. What it
+wrote is kept as `test/avatars/blender.glb` and read by the tests. **No
+person has yet made a figure at Blender's own windows and sent it.**
+
+What to do, as far as that shows:
+
+- **Make it in metres, standing on the ground, facing Blender's
+  front** (towards −y, so that the front view shows its face). The
+  exporter turns that to glTF's own way up, and the figure faced the
+  right way in a site.
+- **A material for each colour**, its Base Color set. A picture joined
+  to the Base Color is left out, with a note, and the part is drawn in
+  white.
+- **An action for each movement, named `stand`, `walk`, `run`, `swim`
+  or `always`.** Pushed down into the NLA or only kept (the shield
+  button): both were written, with one armature in the file. Key it
+  with Blender's curves as usual: the exporter writes a key for every
+  frame, which is what is read.
+- **The speed a movement suits** is a custom property of the action,
+  called `speed`, a number. It is written only if **Include > Custom
+  Properties** is ticked when exporting, which it is not as Blender
+  comes. Where in Blender's windows an action's custom properties
+  are set was not looked at: the script sets it.
+- **Export as glTF Binary (.glb)**, which is what the exporter offers
+  first, and leave the rest as it comes but for that one box.
+
+What the reader made of each way the file was varied:
+
+| Made or exported with | The reader |
+|---|---|
+| Everything as it comes | Taken; notes that `walk` and `run` say no speed |
+| Custom Properties ticked | Taken, with the speeds |
+| Shade Smooth | Taken, and the same figure: how a surface is lit is not read |
+| Blender's own camera and light left in the scene | Taken: they are not written |
+| A picture on a material, kept in the file | Taken, with a note that pictures are not read |
+| A shape key, with an action that moves it | Taken; that action is left out by its name |
+| The armature turned and made half size, never applied | Taken as Blender shows it: half as tall, facing the way it was turned |
+| Actions kept and not pushed down | Taken, all three |
+| "Set all glTF Animation starting at 0" ticked | Taken, and the same as without it: no key differs by a millionth of a second |
+| Compression ticked (Draco) | Refused: "it needs KHR_draco_mesh_compression to be read, and nothing of that kind is" |
+| Sampling Animations unticked | Refused: "run: keys joined by curves, which are not read. Save it with a key for every frame (sampled)" |
+| Format: glTF Separate | Refused: "not a glTF binary file (.glb)" |
+
+The figure as exported is 72 KB for 672 triangles and three movements,
+of which the reader keeps 29 KB. For every bone Blender writes where it
+is, how it is turned and how big it is, in every movement, whether or
+not the movement changes them: what does not change costs two keys.
+
+Looked at in the site template, worn by a visitor and seen in the
+frame that shows them their own figure: it stands, walks and runs
+facing the way it goes, its arms and legs swinging fore and aft and
+its knees bending backwards, as made.
+
+Not tried: a figure made by hand; a modifier left on the mesh (the
+exporter does not apply them unless told to, so a figure mirrored by a
+modifier may come out as half of one); a rig with bones that only steer
+others, which are written as bones and count towards the limit; more
+than one armature; any other program, or any other Blender.
 
 ## The plain form
 
@@ -346,6 +421,11 @@ list as everyone and is drawn by the same code.
   otherwise), and far enough off that a square 2.3 metres across
   fits there. Its feet may be off the ground. The shared code draws a
   frame round that square, with the words "You, as others see you".
+  A site's own figure is taken to be as tall as `headHeight`, where
+  its name goes; if that is over two metres (someone under a parasol)
+  the square takes in that and 0.3 m more, so that all of the figure
+  is inside it. Found in the palace, whose parasols stood out of the
+  top of the frame.
 - **Walls.** Nothing in the shared code knows where a wall is, so a
   wall nearer than the figure hides it, and the frame is then empty.
   A site that minds draws `v.self` over everything. The site template
@@ -505,3 +585,9 @@ figure of a hundred boxes, each a node of its own, in rings that turn
 and sliding along the limbs; one of two parts with no legs; and a cat,
 a metre from nose to the tip of her tail. They are kept in the
 repository so that the server's tests need no Node.
+
+A fifth, `blender.glb`, written by Blender 5.3.1 from `blender.py`
+there ("A figure from Blender", above; the top of the script says how
+to run it). No test runs Blender: the file is kept so that the reader
+goes on meeting what another program writes. Blender wrote the same
+bytes each time it was asked.
