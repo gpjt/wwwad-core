@@ -409,11 +409,11 @@ class Server:
             try:
                 found = await asyncio.to_thread(avatar.read_avatar, data, avatars.CHECK_SECONDS)
             except avatar.Refused as refused:
-                log.info("%s: a figure from id %s was refused: %s", self.place.name, person.id, refused)
+                log.info("%s: a figure from %s was refused: %s", self.place.name, _sender(person), refused)
                 return {"type": "refused", "reason": str(refused)}
         self.avatars.keep(digest, found.plain, found.report, self.room.worn_avatars())
-        log.info("%s: a figure from id %s was taken: %d triangles, %d bytes as a page is sent it; %d held",
-                 self.place.name, person.id, found.report["triangles"], len(found.plain), self.avatars.count())
+        log.info("%s: a figure from %s was taken: %d triangles, %d bytes as a page is sent it; %d held",
+                 self.place.name, _sender(person), found.report["triangles"], len(found.plain), self.avatars.count())
         return {"type": "taken", "avatar": digest, "report": found.report}
 
     def listen(self, host, port):
@@ -439,6 +439,11 @@ class Server:
             process_request=self._process_request,
             max_size=protocol.MAX_MESSAGE_BYTES,
         )
+
+
+def _sender(person):
+    """Whose file it was, for the log: their id in the place, which someone who has not yet said hello has not got."""
+    return "id %s" % person.id if person.id is not None else "someone signed in and not yet in"
 
 
 def _bot_key(headers):

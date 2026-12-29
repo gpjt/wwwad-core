@@ -1,7 +1,8 @@
 """Avatars: the figures this server holds, and who may send one.
 
 A place whose file says "avatars": true (place.py) takes figures of a
-visitor's own. A denizen's page sends a file; avatar.py reads and checks it
+visitor's own. The page of someone who has signed in sends a file, before
+they join in or after (decision 34); avatar.py reads and checks it
 and makes the plain form; this file keeps the plain forms and says who may
 send another; app.py is the network: it takes the file in and serves the
 plain form to whoever is to draw it. protocol.py has the messages.
@@ -80,7 +81,7 @@ class Avatars:
     # --- who may send a file -----------------------------------------------------------
 
     def ticket_for(self, person, account):
-        """A ticket for a denizen to send a file with, or None if their account has sent too many lately.
+        """A ticket for someone signed in to send a file with, or None if their account has sent too many lately.
 
         ``account`` is whatever tells one account from another (room.py
         says what). A ticket works once and for half a minute, so a ticket
@@ -97,7 +98,7 @@ class Avatars:
         return self._tickets.redeem(ticket)
 
     def left(self, person):
-        """A denizen has left the place: a ticket they had not used is void."""
+        """Their connection has closed: a ticket they had not used is void."""
         self._tickets.forget(person)
 
     # --- the figures held ----------------------------------------------------------------

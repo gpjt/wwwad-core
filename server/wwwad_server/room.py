@@ -142,7 +142,8 @@ class Room:
         people = [state.as_watched() for state in self._connections.values() if state.present]
         self._send([connection], {"type": "watching", "v": protocol.VERSION, "people": people,
                                   "sign_in": self.offers_sign_in,
-                                  "account": None if account is None else {"name": account["name"]}})
+                                  "account": None if account is None else {"name": account["name"]},
+                                  **self._avatars_offered()})
         self._tell_watcher_count(self._present())
 
     def disconnect(self, connection):
@@ -275,7 +276,12 @@ class Room:
         self._send([connection], {"type": "voice", "url": protocol.VOICE_ADDRESS + "?ticket=" + self.voices.ticket_for(state)})
 
     def _on_avatar(self, connection, state, message):
-        """A denizen's page asks to send a figure's file: it is given the address of a WebSocket to send it on.
+        """A page asks to send a figure's file: it is given the address of a WebSocket to send it on.
+
+        Anyone who has signed in may ask, before saying hello as well as
+        after (decision 34): someone about to join in chooses a figure and
+        is shown it first. Who has signed in is who the site's owner has
+        let in, so nobody may send a file who could not join in.
 
         As for voice, the address has a ticket in it and is relative. How
         often is counted by account, and not by connection as chat is: a
@@ -283,7 +289,8 @@ class Room:
         time. A person's account is their email address. A bot's is what
         app.py made of its key, so that two bots under one name are two.
         """
-        self._must_be_present(state)
+        if state.account is None:
+            raise ProtocolError("not_signed_in", "sign in first")
         if self.avatars is None:
             raise ProtocolError("no_avatars", "this place takes no avatars")
         account = ("bot", state.account["key_hash"]) if state.bot else ("person", state.account["email"])
@@ -301,6 +308,12 @@ class Room:
         if self.voices is None or state.bot:
             return {}
         return {"voice": self.place.voice.as_told()}
+
+    def _avatars_offered(self):
+        """What "watching" says of avatars, to everyone who connects: nothing where the site takes none."""
+        if self.avatars is None:
+            return {}
+        return {"avatars": {"max_bytes": avatar.MAX_BYTES}}
 
     def _avatars_told(self, appearance):
         """What "welcome" says of avatars: nothing where the site takes none.

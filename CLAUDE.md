@@ -213,6 +213,9 @@ repository is for and how it is to grow.
   `client/wwwad-visitors.js` fetches each wearer's figure, hands a
   site `v.avatar`, and has the row in the You panel where a visitor
   chooses a file or gives an address for the page to read one from.
+  The box for joining in is that same panel, row and frame and all
+  (decision 34, 29 December 2026: the server tells every page that
+  it takes avatars, and takes a file from anyone signed in).
   With `self: true` it also hands a site the visitor's own figure to
   draw while that panel is open (`docs/AVATARS.md`, "Seeing
   yourself"); where it stands comes from the camera, or from the

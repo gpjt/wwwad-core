@@ -91,7 +91,7 @@ Server to client:
 
 | type      | fields                                    | notes |
 |-----------|-------------------------------------------|-------|
-| `watching`| `v`, `people [...]`, `sign_in`, `account` | on connecting: who is here, as a watcher is shown them; whether the site has sign-in; and `{name}` if this browser has signed in, else null |
+| `watching`| `v`, `people [...]`, `sign_in`, `account`, and `avatars` where the site takes them | on connecting: who is here, as a watcher is shown them; whether the site has sign-in; `{name}` if this browser has signed in, else null; and that the site takes avatars ("Avatars", below) |
 | `welcome` | `v`, `you` (id), `p`, `yaw`, `pitch`, `people [...]`, `watchers`, `voice {radius, voices, bytes_per_second, message_bytes}` where there is voice, and `avatars {max_bytes, held}` where the site takes avatars | the current room, and where the server put you |
 | `voice`   | `url`                                     | the address of a WebSocket to open for sound, in answer to `voice` |
 | `avatar`  | `url`                                     | the address of a WebSocket to send one file on, in answer to `avatar` |
@@ -107,7 +107,8 @@ How it behaves:
 - Ids are assigned by the server per connection and never reused while it
   runs. A client never states its own id or anyone else's.
 - **A connection that has not said hello is a watcher** (decision 19). It
-  is invisible, and may send nothing but `hello`. It is sent `watching`
+  is invisible, and may send nothing but `hello` (and, if it has signed
+  in, the asking to send a figure's file: "Avatars"). It is sent `watching`
   when it connects, and then every `join`, `move` and `leave`. Each person
   is described to it with the appearance `{name: "Denizen 21", number: 21,
   colour}`, the number and colour drawn by the server at that person's
@@ -312,6 +313,13 @@ passes `appearance.avatar` on unread, as it does any field it does not
 know: a newer page then finds nothing at the figure's address and draws
 the site's own figure.
 
+Changed on 29 December 2026 (decision 34), when one site had avatars
+and no care was needed for what came before: `watching` says that a
+site takes avatars, and anyone signed in may send a file before
+joining in. A page from before that, at a server from after, behaves
+as it did. A page from after at a server from before is told nothing
+of avatars until it is let in, and offers none until then.
+
 A site takes figures of a visitor's own if its place file says so:
 
     "avatars": true
@@ -331,6 +339,16 @@ written as one, and the server holds that figure. Otherwise it takes
 the field out, and the wearer is drawn as anyone is. A watcher is told
 of nobody's figure (decision 19: what someone looks like by their own
 choice is not for watchers).
+
+**What `watching` says** (decision 34, 29 December 2026). Where the
+site takes avatars, the first message to everyone who connects, signed
+in or not, has
+
+    "avatars": {"max_bytes": 262144}
+
+so that a page can offer a figure, and show it, to someone about to
+join in. Where the site takes none it has no `avatars`, and a page
+offers none and asks for none.
 
 **What `welcome` says.** Where the site takes avatars, `welcome` has
 
@@ -355,8 +373,10 @@ changes. 404 if the figure is not held, or the address does not end in
 a hash, or the site takes none. A page at another origin may read it
 only if that origin was listed with `--allow-origin`.
 
-**Sending a figure.** When `held` is false and the page has a figure to
-wear, it sends the file, on a WebSocket of its own:
+**Sending a figure.** A page sends the file of a figure the server does
+not hold: when `welcome` says `held` is false; or, before joining in,
+when it asks for the figure at its address and gets 404. On a WebSocket
+of its own:
 
 1. On its ordinary connection the page sends `{"type": "avatar"}`.
 2. The server answers `{"type": "avatar", "url": "avatar?ticket=..."}`.
@@ -375,16 +395,19 @@ wear, it sends the file, on a WebSocket of its own:
    `triangles`, `points`, `bones`, `movements`, `size`, `scale`, `top`
    and `notes`. A `reason`, and a note, is for whoever chose the file,
    and may quote a name from the file: a page shows it as text.
-5. The page says hello again, as it does to change a name (core's
-   client reconnects to do it). This time the figure is held, and the
-   others are told.
+5. A page that was in the place says hello again, as it does to change
+   a name (core's client reconnects to do it). This time the figure is
+   held, and the others are told. A page that had not yet said hello
+   says it when its visitor joins in, naming the figure.
 
 A file that the server already holds is not checked again: it is
 answered `taken` at once, with the report from the first time.
 
-Who may ask: a denizen, and a bot the same way. A watcher is refused
-with `not_here`, and anyone in a place that takes no avatars with
-`no_avatars`. **How often is counted by account**, a person's by the
+Who may ask: anyone who has signed in, before saying hello as well as
+after (decision 34), and a bot the same way. Who has signed in is who
+the site's owner has let in, so nobody may send a file who could not
+join in. Someone who has not signed in is refused with `not_signed_in`,
+and anyone in a place that takes no avatars with `no_avatars`. **How often is counted by account**, a person's by the
 address they signed in with and a bot's by its key, and not by
 connection, since putting a figure on reconnects: five straight away,
 then one every thirty seconds. Past that the asking is refused with

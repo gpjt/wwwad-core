@@ -115,7 +115,8 @@ def test_a_place_that_takes_no_avatars_says_nothing_of_them_and_passes_none_on()
     h.hello("ben", "Ben")
     h.received("ben")
     h.connect("ada")
-    h.sent.pop("ada")
+    [watching] = h.received("ada", "watching")
+    assert "avatars" not in watching
     h.send("ada", {"type": "hello", "v": 1, "appearance": {"name": "Ada", "avatar": a_hash(1)}})
     [welcome] = h.received("ada", "welcome")
     assert "avatars" not in welcome
@@ -131,12 +132,36 @@ def test_someone_with_no_figure_is_told_that_the_site_takes_them(h):
     assert welcome["avatars"] == {"max_bytes": avatar.MAX_BYTES, "held": False}
 
 
+def test_everyone_who_connects_is_told_that_the_site_takes_them_signed_in_or_not(h):
+    # Decision 34: someone about to join in is offered a figure before they
+    # do, so their page must know. It is no secret that a site takes them.
+    h.connect("stranger", account=None)
+    h.connect("ada")
+    for who in ("stranger", "ada"):
+        [watching] = h.received(who, "watching")
+        assert watching["avatars"] == {"max_bytes": avatar.MAX_BYTES}
+
+
 # --- who may send a file --------------------------------------------------------------------------------------------
 
-def test_a_denizen_is_given_a_ticket_that_works_once_and_a_watcher_is_given_none(h):
-    h.connect("watcher", account=None)
-    h.send("watcher", {"type": "avatar"})
-    assert h.last_error("watcher") == "not_here"
+def test_someone_signed_in_may_send_a_file_before_joining_in_and_nobody_else(h):
+    # Decision 34. Who has signed in is who the owner has let in: nobody
+    # may send a file who could not say hello.
+    h.connect("stranger", account=None)
+    h.send("stranger", {"type": "avatar"})
+    assert h.last_error("stranger") == "not_signed_in"
+    h.connect("ada")
+    ticket = h.ask("ada")
+    assert h.avatars.redeem(ticket) is h.room._connections["ada"]
+    assert not h.room._connections["ada"].present
+    # What they send before and after joining in is counted together.
+    for _ in range(avatars.SEND_BURST - 1):
+        h.ask("ada")
+    h.send("ada", {"type": "hello", "v": 1, "appearance": {"name": "Ada"}})
+    assert h.ask("ada") == "slow_down"
+
+
+def test_a_denizen_is_given_a_ticket_that_works_once(h):
     h.hello("ada", "Ada")
     ticket = h.ask("ada")
     assert h.avatars.redeem(ticket) is h.room._connections["ada"]

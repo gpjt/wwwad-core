@@ -15,7 +15,8 @@ Client to server:
 Server to client:
     {"type": "watching", "v": 1, "people": [person, ...],
                          "sign_in": whether this site has a way to sign in,
-                         "account": {"name": first name} if signed in, else null}
+                         "account": {"name": first name} if signed in, else null,
+                         "avatars": {"max_bytes": the largest file taken}   only where the site takes avatars}
     {"type": "welcome", "v": 1, "you": id, "people": [person, ...], "watchers": count,
                         "voice": {"radius": metres, "voices": how many at once,
                                   "bytes_per_second": ..., "message_bytes": ...},  only where there is voice
@@ -88,8 +89,10 @@ the place's number of voices, and never its own. voice.py has the rules,
 and docs/PROTOCOL.md says what the bytes of sound are.
 
 Avatars. A place whose file says "avatars": true takes figures of a
-visitor's own (avatars.py), and says so to each denizen in "welcome"; a
-place that takes none says nothing. A figure is known by its hash: the
+visitor's own (avatars.py), and says so to everyone as they connect, in
+"watching", and again to each denizen in "welcome"; a place that takes none
+says nothing. (In "watching" since decision 34, 29 December 2026, so that
+someone about to join in can choose a figure, and see it, before they do.) A figure is known by its hash: the
 SHA-256 of the file as it was sent, 64 hex characters in lower case. A
 wearer's hello names it, as "avatar" in their appearance, and the server
 passes that on to the other denizens only if the site takes avatars, the
@@ -115,10 +118,14 @@ closed:
 
 A reason, and a report's notes, may quote a name from the file: a page
 shows them as text. Then the page says hello again, as it does to change a
-name, and this time the figure is held. A watcher who asks is refused as
-for anything else ("not_here"); anyone in a place that takes none, with
-"no_avatars"; and an account that has sent too many lately, with
-"slow_down". A bot may wear a figure and sends it the same way.
+name, and this time the figure is held.
+
+Who may send a file: anyone who has signed in, whether or not they have
+said hello yet (decision 34), so that a figure can be chosen, checked and
+looked at before joining in. Someone who has not signed in is refused
+("not_signed_in"); anyone in a place that takes none, with "no_avatars";
+and an account that has sent too many lately, with "slow_down". A bot may
+wear a figure and sends it the same way.
 """
 
 import json

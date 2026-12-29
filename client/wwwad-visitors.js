@@ -37,7 +37,7 @@
 //     headHeight: 2.36,                     // metres from a figure's position up to where its name goes, for a figure of scale 1
 //     dress(v, n) { v.coat = ... },         // optional: add what your figure needs to a new visitor; n is a number that is theirs for as long as they stay (see "Who is who" below)
 //     figures: { paces: { walk: 2.7, run: 5.6, swim: 2.7 } },   // optional: passed to wwwadAvatarBody for each figure of a visitor's own (wwwad-avatar.js)
-//     self: true,                           // optional: while the You panel is open, draw is also handed the visitor's own figure, marked v.self (see "Seeing yourself" below)
+//     self: true,                           // optional: while the You panel is open (or the box for joining in, which is the same panel), draw is also handed the visitor's own figure, marked v.self (see "Seeing yourself" below)
 //     selfAt(box) { return [x, y, z]; },    // optional, with self: where that figure stands, for a page whose camera is not a three.js perspective camera
 //     labels, who, nameBox, swatchRow, chat,                    // elements of the page: see "The page" below
 //     joinLabel: 'Join in', signInLabel: 'Sign in with Google',    // optional: the words on the button
@@ -83,10 +83,13 @@
 // file is sent to the server at once, which checks it; it is worn when the
 // panel's Change is pressed (the client reconnects, as for a change of
 // name). It is kept in this browser, for this site, and sent again by itself
-// whenever the server no longer has it.
+// whenever the server no longer has it. The box for joining in is the same
+// panel, row and all (decision 34): the server says that a site takes avatars
+// as soon as a page connects, and takes a file from anyone signed in.
 //
 // Seeing yourself. A site is seen through the visitor's own eyes, so they
 // cannot tell how they look. With `self: true`, while the You panel is open
+// (before joining in as well as after)
 // the list handed to draw has one more in it: the visitor's own figure, as
 // the panel now has it (the colour picked, the avatar chosen, before Change
 // is pressed), standing in front of them, turning, and standing, walking and
@@ -338,10 +341,6 @@ function wwwadVisitors(o) {
     const placed = inside.size < 60 ? null : o.selfAt ? { at: o.selfAt(inside), square: null } : selfFromCamera(inside, tall, Math.max(SELF_METRES, tall + 0.3)), at = placed && placed.at;
     if (!(at && at.length === 3 && at.every(Number.isFinite))) { own.el.hidden = true; return null; }
     // What they would wear: the avatar the row shows, where the site takes them and the page can read one; else the site's own figure.
-    // Someone about to join in, whose browser remembers a figure, is shown none at all. The page is not yet told whether
-    // the site takes avatars, and a site that takes none is never asked for one; so the remembered figure cannot be had,
-    // and the site's own would be a guess. The row says what is remembered.
-    if (!net.present && !net.took && f && typeof wwwadAvatarRead === 'function') { own.el.hidden = true; return null; }
     const hash = f && takesAvatars() && typeof wwwadAvatarRead === 'function' ? f.hash : null;
     if (hash !== own.wears) {
       own.wears = v.wears = hash; v.avatar = null;
@@ -425,23 +424,22 @@ function wwwadVisitors(o) {
   // for nothing, null for taking the figure off, or a figure as net.figure holds one. `opened` counts the panel's openings and
   // closings, so that an answer which comes after the panel has closed is known to be late.
   // `open` is whether the panel is; `busy` is what the row is waiting for, in words ("Sending walker.glb").
-  const figureRow = { el: null, is: null, note: null, off: null, choose: null, address: null, from: null, busy: false, waiting: null, said: '', chosen: undefined, opened: 0, open: false };
+  const figureRow = { el: null, is: null, note: null, off: null, busy: false, waiting: null, said: '', chosen: undefined, opened: 0, open: false };
   const FIGURE_WAIT_MS = 30000;                            // how long a file chosen while the connection is down waits for it to come back
   const shownFigure = () => (figureRow.chosen !== undefined ? figureRow.chosen : net.figure);      // what the row says they wear: what is chosen, if anything is, and else what they do wear
   net.figure = keptFigure();
-  // Does the site take avatars? The server says when it lets someone in; with the connection down, what it last said holds.
-  const takesAvatars = () => !!(net.present ? net.client && net.client.avatars : net.took);
+  // Does the site take avatars? The server says as soon as a page connects, and again when it lets someone in (net.took is
+  // what it last said). With the connection down that still holds, so that the row stays as it was: without it the address
+  // box shut whenever a phone let go of the connection.
+  const takesAvatars = () => !!net.took;
+  function avatarsSaid(avatars) {                           // on 'watching' and on 'welcome'
+    net.took = !!avatars;
+    if (avatars && figureRow.waiting) figureRow.waiting();  // a file chosen while the connection was down
+  }
   function showFigure() {
     const row = figureRow, f = shownFigure(); if (!row.el) return;
-    // Someone who has joined in, where the site takes avatars, has the whole row. So has anyone with a file on its way, or
-    // waiting for the connection to come back. Someone about to join in is only told what this browser remembers them
-    // wearing here, and may take it off: the server takes a file from nobody who has not joined in, and the page does not
-    // yet know whether the site takes avatars at all.
-    // (While the connection is down, someone who had joined in keeps the row they had: net.took is what the server last
-    // said of avatars. Without it the address box shut whenever a phone let go of the connection.)
-    const takes = takesAvatars(), told = !net.present && !takes && !!net.figure && typeof wwwadAvatarRead === 'function';
-    row.el.hidden = !(row.busy || takes || told);
-    row.choose.hidden = row.address.hidden = !(row.busy || takes); if (row.choose.hidden) row.from.hidden = true;
+    // The same row for someone about to join in as for someone already in (decision 34): the panel is one panel.
+    row.el.hidden = !(row.busy || takesAvatars());
     row.is.textContent = row.busy ? row.busy + '…' : f ? 'Your avatar: ' + f.name + (f.triangles ? ', ' + f.triangles + ' triangles' : '') : 'Your avatar: site default';
     row.note.textContent = row.said; row.off.hidden = !f;
   }
@@ -451,8 +449,8 @@ function wwwadVisitors(o) {
     const fail = (err) => { figureRow.busy = false; figureRow.said = 'Not taken: ' + wwwadCleanText(err.message, 200); showFigure(); };      // the reason may quote the file: cleaned, and shown with textContent
     const go = () => net.client.sendAvatar(bytes).then(({ avatar, report }) => { figureRow.busy = false; then(avatar, report); showFigure(); }, fail);
     // The connection may be down at this moment, and back in a second: a phone can let go of it while its file chooser is in
-    // front, or while the visitor is in another app copying an address. Then the file waits for the page to be let in again.
-    if (net.present) { go(); return; }
+    // front, or while the visitor is in another app copying an address. Then the file waits for the server to be there again.
+    if (net.client.avatars) { go(); return; }
     const timer = setTimeout(() => { figureRow.waiting = null; fail(new Error('the server could not be reached')); }, FIGURE_WAIT_MS);
     figureRow.waiting = () => { clearTimeout(timer); figureRow.waiting = null; go(); };
   }
@@ -518,14 +516,31 @@ function wwwadVisitors(o) {
   // On becoming a denizen: if they have a figure and the server does not hold it (their first time in it here, or the server was
   // restarted), send the file. Once only: if the server took it and still does not hold it, say so and leave it.
   function figureOnWelcome(avatars) {
-    net.took = !!avatars;
-    if (figureRow.waiting) figureRow.waiting();             // a file chosen while the connection was down (it marks the row busy, so nothing below sends another)
+    avatarsSaid(avatars);                                   // (a file that was waiting marks the row busy, so nothing below sends another)
     const sent = justSent; justSent = false;
     if (avatars && net.figure && !avatars.held && !figureRow.busy) {
       if (sent) figureRow.said = 'The server took the file and then did not have it. Choose it again in a while.';
       else { let bytes = null; try { bytes = fromText(net.figure.file); } catch (err) { /* not base 64: tampered with */ } if (bytes) sendFigure(net.figure.name, bytes, () => { justSent = true; comeBackIn(); }); }
     }
     showFigure();
+  }
+  // As the box for joining in opens: if this browser remembers a figure and the server no longer holds it (it was restarted,
+  // or the figure went to make room), the file is sent now. So they are shown the figure before they join in, and the others
+  // see them in it from the moment they do. Whether it is held is found by asking for it, as for anyone's.
+  function holdRemembered() {
+    const f = net.figure, opened = figureRow.opened;
+    if (!f || !takesAvatars() || figureRow.busy || typeof wwwadAvatarRead !== 'function') return;
+    figureOf(f.hash).then((figure) => {
+      if (figure || figureRow.opened !== opened || figureRow.busy || net.figure !== f) return;
+      let bytes = null; try { bytes = fromText(f.file); } catch (err) { /* not base 64: tampered with */ }
+      if (!bytes) return;
+      figures.delete(f.hash);                               // it was not to be had: asked for again once the server has taken it
+      sendFigure(f.name, bytes, () => {
+        own.wears = undefined;                              // their own figure, in its frame, is fetched again
+        // They pressed Join in while it was on its way, and came in without it: come in again, as on any welcome that says it is not held.
+        if (net.present && net.client.avatars && !net.client.avatars.held && net.figure === f) { justSent = true; comeBackIn(); }
+      });
+    });
   }
 
   // --- arriving and leaving ourselves ------------------------------------------------
@@ -582,17 +597,17 @@ function wwwadVisitors(o) {
     const JOIN = o.joinLabel || 'Join in', SIGN_IN = o.signInLabel || 'Sign in with Google';
     const who = o.who, joinBtn = button(SIGN_IN, net.chat.foot);
     joinBtn.classList.add('wwwad-join'); who.classList.add('wwwad-who'); who.hidden = true; o.chat.appendChild(who);
-    const whereRow = document.createElement('label'); whereRow.className = 'wwwad-who-where'; whereRow.hidden = true; who.appendChild(whereRow);      // only in the You panel: someone joining in for the first time is not asked about it
+    const whereRow = document.createElement('label'); whereRow.className = 'wwwad-who-where'; who.appendChild(whereRow);      // in the panel before joining in as well as after: it is one panel (decision 34)
     where.tick = document.createElement('input'); where.tick.type = 'checkbox'; where.tick.checked = net.positionShown; whereRow.appendChild(where.tick); whereRow.appendChild(document.createTextNode('Show my position'));
     where.tick.addEventListener('change', () => net.showPosition(where.tick.checked));
-    // A figure of their own, also only in the You panel, and only where the site takes them: what is worn, a button to choose a file and one to take it off.
+    // A figure of their own, only where the site takes them: what is worn, buttons to choose a file or give an address, and one to take it off.
     const fig = figureRow; fig.el = document.createElement('div'); fig.el.className = 'wwwad-who-figure'; fig.el.hidden = true; who.appendChild(fig.el);
     fig.is = document.createElement('span'); fig.is.className = 'wwwad-figure-is'; fig.el.appendChild(fig.is);
     const picker = document.createElement('input'); picker.type = 'file'; picker.accept = '.glb,model/gltf-binary'; picker.hidden = true; picker.className = 'wwwad-figure-file'; fig.el.appendChild(picker);
-    const chooseBtn = fig.choose = button('Choose a file', fig.el); chooseBtn.classList.add('wwwad-figure-choose');
-    const fromBtn = fig.address = button('From an address', fig.el); fromBtn.classList.add('wwwad-figure-address');
+    const chooseBtn = button('Choose a file', fig.el); chooseBtn.classList.add('wwwad-figure-choose');
+    const fromBtn = button('From an address', fig.el); fromBtn.classList.add('wwwad-figure-address');
     fig.off = button('Take it off', fig.el); fig.off.classList.add('wwwad-figure-off');
-    const from = fig.from = document.createElement('div'); from.className = 'wwwad-figure-from'; from.hidden = true; fig.el.appendChild(from);
+    const from = document.createElement('div'); from.className = 'wwwad-figure-from'; from.hidden = true; fig.el.appendChild(from);
     const urlBox = document.createElement('input'); urlBox.type = 'url'; urlBox.className = 'wwwad-figure-url'; urlBox.placeholder = 'https://…'; urlBox.setAttribute('aria-label', 'The address of an avatar\'s file'); urlBox.autocapitalize = 'off'; urlBox.spellcheck = false; from.appendChild(urlBox);
     const fetchBtn = button('Fetch', from); fetchBtn.classList.add('wwwad-figure-fetch');
     const fetchIt = () => { if (!fig.busy && urlBox.value.trim()) fetchFigure(urlBox.value); };
@@ -605,7 +620,7 @@ function wwwadVisitors(o) {
     picker.addEventListener('change', () => { const file = picker.files && picker.files[0]; picker.value = ''; if (file && !fig.busy) chooseFigure(file); });
     fig.off.addEventListener('click', () => { if (!fig.busy) takeOffFigure(); });
     const buttons = document.createElement('div'); buttons.className = 'wwwad-who-buttons'; who.appendChild(buttons);
-    const goBtn = button(JOIN, buttons), cancelBtn = button('Not now', buttons), outBtn = button('Sign out', buttons), meBtn = button('You', net.chat.foot);
+    const goBtn = button(JOIN, buttons), cancelBtn = button('Cancel', buttons), outBtn = button('Sign out', buttons), meBtn = button('You', net.chat.foot);
     goBtn.classList.add('wwwad-go'); outBtn.classList.add('wwwad-out'); meBtn.classList.add('wwwad-me'); meBtn.setAttribute('aria-label', 'Your name and colour');
     const offer = () => {                                  // the buttons: for a watcher, whichever step comes next; for a denizen, a way back to the panel
       joinBtn.textContent = net.account ? JOIN : SIGN_IN;
@@ -615,13 +630,16 @@ function wwwadVisitors(o) {
     const openJoin = () => {
       if (chatOptions.onOpen) chatOptions.onOpen();
       if (!box.value && net.account) box.value = wwwadCleanText(net.account.name, WWWAD_NAME_LENGTH);
-      goBtn.textContent = net.present ? 'Change' : JOIN; cancelBtn.textContent = net.present ? 'Cancel' : 'Not now'; outBtn.hidden = !net.account; whereRow.hidden = !net.present;
+      // One panel, for someone about to join in and for someone already in (decision 34, Giles: "as close to identical as
+      // possible"). Its main button says which it is, and nothing else differs.
+      goBtn.textContent = net.present ? 'Change' : JOIN; outBtn.hidden = !net.account;
       fig.opened++; fig.open = true; fig.chosen = undefined; from.hidden = true; own.t = 0; own.wears = undefined; showFigure();
       who.hidden = false; o.chat.classList.add('wwwad-who-open'); offer();
-      // Someone joining in is about to say who they are: the name box takes the keyboard. Someone already in, who pressed
-      // You, may have come for their colour or their avatar, and on a phone the keyboard would cover half the screen and
-      // their own figure with it: the main button is given the keys instead, so that Enter and Escape still do their work.
-      if (net.present) goBtn.focus({ preventScroll: true }); else { box.focus({ preventScroll: true }); box.select(); }
+      if (!net.present) holdRemembered();
+      // Someone who has never said who they are here is about to: the name box takes the keyboard. Anyone else may have
+      // come for their colour or their avatar, and on a phone the keyboard would cover half the screen and their own
+      // figure with it: the main button is given the keys instead, so that Enter and Escape still do their work.
+      if (remember('wwwad.name')) goBtn.focus({ preventScroll: true }); else { box.focus({ preventScroll: true }); box.select(); }
     };
     // Signing in leaves this page for the site's server, then Google, then back here. Remember where they stood, for when the page loads again.
     const leaveFor = (path) => {
@@ -661,8 +679,8 @@ function wwwadVisitors(o) {
       const left = JSON.parse(sessionStorage.getItem('wwwad.signin') || 'null'); sessionStorage.removeItem('wwwad.signin');
       if (left && Date.now() - left.t < 15 * 60000 && Array.isArray(left.at) && left.at.length === 4 && left.at.every((n) => typeof n === 'number' && isFinite(n))) { net.returning = left.at; back = true; }
     } catch (err) { /* nothing was kept */ }
-    net.client.on('watching', ({ account, signIn }) => {
-      net.account = account; net.signIn = signIn; offer();
+    net.client.on('watching', ({ account, signIn, avatars }) => {
+      net.account = account; net.signIn = signIn; avatarsSaid(avatars); offer(); showFigure();
       if (account && !net.joined) {
         if (remember('wwwad.joined') === '1') { net.joined = true; if (o.onJoin) o.onJoin(); net.enter(); offer(); }       // they have joined in here before: no need to ask again
         else if (back) openJoin();                         // just signed in for the first time: straight on to the name and colour

@@ -24,7 +24,12 @@ Status, as of 28 December 2026.
 - **Built:** seeing yourself, for a site that asks for it. While the
   You panel is open, the site is handed the visitor's own figure to
   draw as well, in a frame ("Seeing yourself", below).
-- **No deployed site has it.** Each gets it when its keeper pins this
+- **Built:** joining in with an avatar (decision 34, 29 December
+  2026). The box for joining in is the You panel, row and frame and
+  all: a figure is chosen, checked and looked at before its wearer
+  is in the place.
+- **One deployed site has it**, the palace, since 29 December 2026.
+  Each other gets it when its keeper pins this
   core, draws `v.avatar` and adds `"avatars": true` to its place file.
   The site template is the worked example, and its `CHANGES.md` has
   the steps for a site made from an earlier copy.
@@ -400,15 +405,21 @@ Two things found by the first person to put a figure on, on a phone
   Change, Escape shuts it): they may have come for their colour or
   their avatar, and a keyboard covers half a phone's screen and
   their own figure with it.
-- **The box for joining in says what will be worn.** Someone who
-  has signed in and not yet joined in was shown no row, and then
-  drawn in what the browser remembered. They now read "Your avatar:
-  cat.glb, 722 triangles" there, with "Take it off" and nothing
-  else, and only where the browser remembers a figure. They cannot
-  choose one there: the server takes a file only from someone who
-  has joined in, and the page is not yet told whether the site
-  takes avatars. For the same reason the line can be wrong where a
-  site has stopped taking avatars since.
+- **The box for joining in is the You panel** (decision 34, the
+  same day). At first it was given one line saying what would be
+  worn; Giles wanted it "as close to identical to the You box as
+  possible in all aspects, including the preview frame", and that
+  needed the protocol changed, which was done while one site had
+  avatars. The server now tells every page that it takes avatars
+  as soon as the page connects, and takes a file from anyone who
+  has signed in, in the place yet or not. So someone about to join
+  in has the whole row and their own figure in its frame, and a
+  figure chosen there is checked at once and worn on joining in.
+  The main button says "Join in" where the other says "Change",
+  and nothing else differs. If the browser remembers a figure that
+  the server no longer holds, the file is sent as the box opens,
+  so that they see it, and so that the others see them in it from
+  the moment they join in.
 
 The site template's `src/80-visitors.js` is the worked example, in
 three.js: a mesh for each wearer in flat colours, and nobody worked
@@ -440,7 +451,8 @@ walks.
 A site is seen through the visitor's own eyes, so they cannot tell how
 they look. A site that gives the visitors code `self: true` is handed,
 while the You panel is open, one more to draw: the visitor's own
-figure. Nothing else is asked of the site, since it comes in the same
+figure. (The box for joining in is that same panel, so a site is
+handed the figure there too, before its visitor has joined in.) Nothing else is asked of the site, since it comes in the same
 list as everyone and is drawn by the same code.
 
 - **What it is.** An entry like any other, with the id `'wwwad-self'`
@@ -469,15 +481,8 @@ list as everyone and is drawn by the same code.
   the frame sits above the keyboard, smaller, or is left out where
   that leaves no room, as on a narrow phone with the panel and the
   keyboard both up.
-- **Before joining in**, someone whose browser remembers a figure
-  is shown no frame and no figure: the page is not yet told whether
-  the site takes avatars, a site that takes none is never asked for
-  one, and the site's own figure would be a guess. The row says
-  what is remembered. (Tried and taken out, 29 December 2026:
-  asking for the remembered figure anyway. It looked right, and
-  asked a site that takes none. To show it, the server would have
-  to tell someone who has not joined in that the site takes
-  avatars, which is a change to the protocol and not made.)
+- **Before joining in** it is shown as after: the figure the
+  browser remembers, or one just chosen (decision 34).
 - **What is behind the figure.** The entry has `v.square`: the four
   corners, in the place, of the square inside the frame, at the
   figure's distance (top left, top right, bottom right, bottom
@@ -557,18 +562,21 @@ Change.
 
 ## Sending, keeping and serving
 
-Decision 33, built on 28 December 2026. `docs/PROTOCOL.md`, "Avatars",
-has every message; this is the shape of it.
+Decision 33, built on 28 December 2026, and changed the next day by
+decision 34 (who is told, and who may send). `docs/PROTOCOL.md`,
+"Avatars", has every message; this is the shape of it.
 
 - **Off unless the place file says `"avatars": true`.** Nothing else
   is set. The limits above are the same at every site, so that a
-  figure taken at one is taken at all.
+  figure taken at one is taken at all. A site that takes them says
+  so to every page as it connects.
 - **A figure is known by its hash**, the SHA-256 of the file as sent.
   A wearer's `appearance` carries it; the server passes it on to
   denizens only for a figure it holds, and to no watcher.
-- **The wearer's page sends the file** when the server says it does
-  not hold it: on a WebSocket of its own, opened with a ticket as
-  voice is. One message in, one answer out: taken, with what the
+- **The wearer's page sends the file** when the server does not
+  hold it: on a WebSocket of its own, opened with a ticket as voice
+  is. Anyone who has signed in may, before joining in as well as
+  after; nobody else. One message in, one answer out: taken, with what the
   reader found, or refused, with the reader's reason.
 - **How often: five straight away, then one every thirty seconds**,
   counted by account.

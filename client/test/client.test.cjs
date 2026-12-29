@@ -372,6 +372,38 @@ test('where a place takes no avatars, a client is told nothing of them and sends
   assert.match(await refusal(ada.sendAvatar(figureFile('walker'))), /takes no avatars/);
 });
 
+test('a client is told that a place takes avatars as it connects, and someone signed in sends a figure before entering', async (t) => {
+  // Decision 34: a figure is chosen, checked and looked at before joining in, and worn from the first hello.
+  const server = await startServer({ place: avatarPlace() });
+  const stranger = wwwadConnect({ url: server.ws });
+  const strangerSees = next(stranger, 'watching');
+  const [ada, ben] = await clients(server, ['ada@example.com', 'ben@example.com']);
+  t.after(async () => { stranger.close(); ada.close(); ben.close(); await server.stop(); });
+  assert.deepEqual((await strangerSees).avatars, { maxBytes: 262144, held: false });
+  assert.match(await refusal(stranger.sendAvatar(figureFile('cat'))), /sign in first/);
+  const benIn = next(ben, 'welcome');
+  ben.enter({ name: 'Ben' }, START);
+  await benIn;
+  assert.deepEqual(ada.avatars, { maxBytes: 262144, held: false });
+  assert.equal(ada.you, null);
+  const { avatar } = await ada.sendAvatar(figureFile('cat'));
+  assert.equal(ada.you, null);
+  assert.equal((await fetch(wwwadAvatarAddress(server.ws, avatar))).status, 200);
+  const adaIn = next(ada, 'welcome'), benSees = next(ben, 'join', (p) => p.appearance.name === 'Ada');
+  ada.enter({ name: 'Ada', avatar }, START);
+  assert.equal((await adaIn).avatars.held, true);
+  assert.equal((await benSees).appearance.avatar, avatar);
+  // Asked for between "watching" and "welcome", as a page does whose connection has come back with a file waiting: its hello
+  // has gone already, and "welcome", which comes on the same connection, must not lose the asking. (It did.)
+  const [cy] = await clients(server, ['cy@example.com']);
+  t.after(() => cy.close());
+  let sent = null; cy.on('watching', () => { sent = cy.sendAvatar(figureFile('walker')); });
+  const cyIn = next(cy, 'welcome');
+  cy.enter({ name: 'Cy' }, START);
+  await cyIn;
+  assert.match((await sent).avatar, /^[0-9a-f]{64}$/);
+});
+
 test('a bot sends a figure and wears it, as anyone does', async (t) => {
   const key = 'k'.repeat(40);
   const server = await startServer({ place: avatarPlace(), bots: { Echo: key } });
