@@ -387,8 +387,19 @@ Two things found by the first person to put a figure on, on a phone
   and a file chosen while the connection is down waits up to thirty
   seconds for it and is then sent (the row says "Sending ..."
   meanwhile). `test/page.test.cjs` stops the server with the panel
-  open and chooses a file. **Whether this cures what he saw is not
-  known until he tries it.**
+  open and chooses a file. He tried it on the phone the same day,
+  and it cured what he saw. One thing was still wrong: the address
+  box shut when the connection went, since the row forgot that the
+  site takes avatars. The row now keeps what the server last said
+  while the connection is down, and the chat's corner of the screen
+  stays shown while the panel is open (it is hidden otherwise when
+  there is no connection, and the panel blinked out and back).
+- **Pressing You does not bring a phone's keyboard up.** The name
+  box takes the keyboard only for someone joining in. For someone
+  already in, the panel's main button has the keys (Enter is
+  Change, Escape shuts it): they may have come for their colour or
+  their avatar, and a keyboard covers half a phone's screen and
+  their own figure with it.
 - **The box for joining in says what will be worn.** Someone who
   has signed in and not yet joined in was shown no row, and then
   drawn in what the browser remembered. They now read "Your avatar:
@@ -452,6 +463,12 @@ list as everyone and is drawn by the same code.
   the square takes in that and 0.3 m more, so that all of the figure
   is inside it. Found in the palace, whose parasols stood out of the
   top of the frame.
+- **Above a phone's keyboard.** A keyboard covers the foot of the
+  view without making the view any shorter. The square is found in
+  the part that can be seen (the browser's `visualViewport`), so
+  the frame sits above the keyboard, smaller, or is left out where
+  that leaves no room, as on a narrow phone with the panel and the
+  keyboard both up.
 - **Before joining in**, someone whose browser remembers a figure
   is shown no frame and no figure: the page is not yet told whether
   the site takes avatars, a site that takes none is never asked for

@@ -181,6 +181,8 @@ const WWWAD_VISITORS_CSS = `
 :where(.wwwad-chat.open) .wwwad-me { display: none; }
 :where(.wwwad-who) .wwwad-who-where { display: flex; align-items: center; gap: 0.5em; margin: 8px 0 6px; font-size: 13px; color: var(--wwwad-dim, rgba(244, 244, 244, 0.75)); cursor: pointer; }
 :where(.wwwad-who) .wwwad-who-where[hidden] { display: none; }
+/* The chat is not shown while there is no connection. With the panel open it is, so that the panel does not blink out and back when a phone lets go of the connection for a moment. */
+.wwwad-chat.wwwad-who-open { display: flex; }
 :where(.wwwad-who) .wwwad-who-figure { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; font-size: 13px; }
 :where(.wwwad-who) .wwwad-who-figure[hidden], :where(.wwwad-who) .wwwad-who-figure [hidden] { display: none; }
 :where(.wwwad-who) .wwwad-who-figure span { flex: 1 1 100%; overflow-wrap: anywhere; color: var(--wwwad-dim, rgba(244, 244, 244, 0.75)); }
@@ -291,8 +293,11 @@ function wwwadVisitors(o) {
   // The square of the view that the panel leaves free, in CSS pixels from the view's corner: above the panel, or beside it,
   // whichever is the larger. Under the top of the view is left alone, for a site's own buttons. Null if there is no room.
   function selfBox() {
-    const view = o.view.getBoundingClientRect(), panel = o.who.getBoundingClientRect(), w = view.width, h = view.height;
-    const top = clamp(h * 0.12, 56, 110), edge = 12, l = panel.left - view.left, r = panel.right - view.left, t = panel.top - view.top, b = panel.bottom - view.top;
+    const view = o.view.getBoundingClientRect(), panel = o.who.getBoundingClientRect(), w = view.width, vv = window.visualViewport;
+    // A phone's keyboard covers the foot of the view without making it any shorter: only what can be seen counts, so that
+    // the frame sits above the keyboard, as the panel does, or is left out where that leaves no room.
+    const h = vv ? Math.min(view.height, vv.offsetTop + vv.height - view.top) : view.height;
+    const top = clamp(view.height * 0.12, 56, 110), edge = 12, l = panel.left - view.left, r = panel.right - view.left, t = panel.top - view.top, b = panel.bottom - view.top;
     const inTheWay = panel.width > 0 && l < w && r > 0 && t < h && b > 0;
     const free = inTheWay ? [[edge, top, w - edge, t - edge], [r + edge, top, w - edge, h - edge], [edge, top, l - edge, h - edge]] : [[edge, top, w - edge, h - edge]];
     let best = null;
@@ -336,8 +341,8 @@ function wwwadVisitors(o) {
     // Someone about to join in, whose browser remembers a figure, is shown none at all. The page is not yet told whether
     // the site takes avatars, and a site that takes none is never asked for one; so the remembered figure cannot be had,
     // and the site's own would be a guess. The row says what is remembered.
-    if (!net.present && f && typeof wwwadAvatarRead === 'function') { own.el.hidden = true; return null; }
-    const hash = f && net.client && net.client.avatars && typeof wwwadAvatarRead === 'function' ? f.hash : null;
+    if (!net.present && !net.took && f && typeof wwwadAvatarRead === 'function') { own.el.hidden = true; return null; }
+    const hash = f && takesAvatars() && typeof wwwadAvatarRead === 'function' ? f.hash : null;
     if (hash !== own.wears) {
       own.wears = v.wears = hash; v.avatar = null;
       if (hash) figureOf(hash).then((figure) => {
@@ -424,13 +429,17 @@ function wwwadVisitors(o) {
   const FIGURE_WAIT_MS = 30000;                            // how long a file chosen while the connection is down waits for it to come back
   const shownFigure = () => (figureRow.chosen !== undefined ? figureRow.chosen : net.figure);      // what the row says they wear: what is chosen, if anything is, and else what they do wear
   net.figure = keptFigure();
+  // Does the site take avatars? The server says when it lets someone in; with the connection down, what it last said holds.
+  const takesAvatars = () => !!(net.present ? net.client && net.client.avatars : net.took);
   function showFigure() {
     const row = figureRow, f = shownFigure(); if (!row.el) return;
     // Someone who has joined in, where the site takes avatars, has the whole row. So has anyone with a file on its way, or
     // waiting for the connection to come back. Someone about to join in is only told what this browser remembers them
     // wearing here, and may take it off: the server takes a file from nobody who has not joined in, and the page does not
     // yet know whether the site takes avatars at all.
-    const takes = !!(net.present && net.client && net.client.avatars), told = !net.present && !!net.figure && typeof wwwadAvatarRead === 'function';
+    // (While the connection is down, someone who had joined in keeps the row they had: net.took is what the server last
+    // said of avatars. Without it the address box shut whenever a phone let go of the connection.)
+    const takes = takesAvatars(), told = !net.present && !takes && !!net.figure && typeof wwwadAvatarRead === 'function';
     row.el.hidden = !(row.busy || takes || told);
     row.choose.hidden = row.address.hidden = !(row.busy || takes); if (row.choose.hidden) row.from.hidden = true;
     row.is.textContent = row.busy ? row.busy + '…' : f ? 'Your avatar: ' + f.name + (f.triangles ? ', ' + f.triangles + ' triangles' : '') : 'Your avatar: site default';
@@ -509,6 +518,7 @@ function wwwadVisitors(o) {
   // On becoming a denizen: if they have a figure and the server does not hold it (their first time in it here, or the server was
   // restarted), send the file. Once only: if the server took it and still does not hold it, say so and leave it.
   function figureOnWelcome(avatars) {
+    net.took = !!avatars;
     if (figureRow.waiting) figureRow.waiting();             // a file chosen while the connection was down (it marks the row busy, so nothing below sends another)
     const sent = justSent; justSent = false;
     if (avatars && net.figure && !avatars.held && !figureRow.busy) {
@@ -607,7 +617,11 @@ function wwwadVisitors(o) {
       if (!box.value && net.account) box.value = wwwadCleanText(net.account.name, WWWAD_NAME_LENGTH);
       goBtn.textContent = net.present ? 'Change' : JOIN; cancelBtn.textContent = net.present ? 'Cancel' : 'Not now'; outBtn.hidden = !net.account; whereRow.hidden = !net.present;
       fig.opened++; fig.open = true; fig.chosen = undefined; from.hidden = true; own.t = 0; own.wears = undefined; showFigure();
-      who.hidden = false; offer(); box.focus({ preventScroll: true }); box.select();
+      who.hidden = false; o.chat.classList.add('wwwad-who-open'); offer();
+      // Someone joining in is about to say who they are: the name box takes the keyboard. Someone already in, who pressed
+      // You, may have come for their colour or their avatar, and on a phone the keyboard would cover half the screen and
+      // their own figure with it: the main button is given the keys instead, so that Enter and Escape still do their work.
+      if (net.present) goBtn.focus({ preventScroll: true }); else { box.focus({ preventScroll: true }); box.select(); }
     };
     // Signing in leaves this page for the site's server, then Google, then back here. Remember where they stood, for when the page loads again.
     const leaveFor = (path) => {
@@ -619,13 +633,16 @@ function wwwadVisitors(o) {
     const signIn = () => leaveFor(o.signInPath || '/auth/google/login');
     // Signing out also leaves the page, and brings them back a watcher. Forget that they joined in here, or the next sign-in would not ask who they want to be.
     const signOut = () => { remember('wwwad.joined', ''); leaveFor(o.signOutPath || '/auth/signout'); };
-    const closeJoin = (byUser) => { if (who.hidden) return; who.hidden = true; fig.opened++; fig.open = false; fig.chosen = undefined; fig.said = ''; offer(); if (document.activeElement === box) box.blur(); if (chatOptions.onClose) chatOptions.onClose(!!byUser); };
+    const closeJoin = (byUser) => { if (who.hidden) return; who.hidden = true; o.chat.classList.remove('wwwad-who-open'); fig.opened++; fig.open = false; fig.chosen = undefined; fig.said = ''; offer(); if (document.activeElement === box) box.blur(); if (chatOptions.onClose) chatOptions.onClose(!!byUser); };
     // The panel's main button: become a denizen, or, for one already, come back under the new name, colour and figure (the client reconnects to do it).
     const joinIn = () => { const fresh = !net.present; net.joined = true; remember('wwwad.joined', '1'); wearChosen(); closeJoin(true); if (fresh && o.onJoin) o.onJoin(); net.wantIn = false; net.enter(); offer(); };
     meBtn.addEventListener('click', openJoin); outBtn.addEventListener('click', signOut);
     joinBtn.addEventListener('click', () => (net.account ? openJoin() : signIn())); goBtn.addEventListener('click', joinIn); cancelBtn.addEventListener('click', () => closeJoin(true));
     box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); joinIn(); } else if (e.key === 'Escape') { e.preventDefault(); closeJoin(true); } });      // what is typed here is not for the page's own keys
     box.addEventListener('keyup', (e) => e.stopPropagation());
+    // And with a button of the panel holding the keys: they are not for the page's own keys either, and Escape shuts the panel.
+    who.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); closeJoin(true); } });
+    who.addEventListener('keyup', (e) => e.stopPropagation());
     offer();
 
     net.client.on('status', ({ state }) => {

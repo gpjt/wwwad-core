@@ -537,15 +537,33 @@ async function figures(browser, file) {
   check('and it stays off', (await until(page, 'document.body.dataset.net === "on"')) && (await adaWears(undefined)) && sends.length === sentSoFar + 1);
   // The connection lost while the You panel is open: a phone can let go of it while its file chooser is in front. The panel
   // stays as it is, and a file chosen while the connection is down is sent when the page is let in again.
-  await openYou(); await page.fill('#name', 'Ada L');
+  await openYou();
+  // Opened by You, the panel does not put the cursor in the name box, which on a phone would bring the keyboard up over half
+  // the screen: its main button has the keys. And where a keyboard does cover the foot of the view, the frame keeps above it.
+  check('opened by You, the keys are with the Change button and not the name box', await page.evaluate(() => document.activeElement === document.querySelector('#chat .wwwad-go')));
+  await page.keyboard.press('Escape');
+  check('Escape shuts it all the same', await page.evaluate(() => document.getElementById('who').hidden));
+  await openYou(); await until(page, () => { const el = document.querySelector('.wwwad-self'); return !!el && !el.hidden; });
+  const whole = await framed();
+  await page.evaluate(() => { window.__vv = Object.getOwnPropertyDescriptor(window, 'visualViewport'); Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => ({ offsetTop: 0, height: 330 }) }); });
+  await sleep(300);
+  let f2 = await framed();
+  check('with a keyboard over the foot of the view, the frame is above it, and smaller', f2.shown && f2.frame.bottom <= 330 && f2.frame.bottom - f2.frame.top < whole.frame.bottom - whole.frame.top, [whole.frame, f2.frame]);
+  await page.evaluate(() => { Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => ({ offsetTop: 0, height: 150 }) }); });
+  await sleep(300);
+  check('and where that leaves no room, there is no frame', !(await framed()).shown, await framed());
+  await page.evaluate(() => { if (window.__vv) Object.defineProperty(window, 'visualViewport', window.__vv); else delete window.visualViewport; });
+  await page.click('#chat .wwwad-figure-address'); await page.fill('#chat .wwwad-figure-url', HOST + '/cat.glb');
+  await page.fill('#name', 'Ada L');
   ben.close(); seen.clear();
   await here.stop();
-  check('the connection is lost with the You panel open: the panel stays open, with what was typed in it', (await until(page, 'document.body.dataset.net === "off"')) && await page.evaluate(() => !document.getElementById('who').hidden && document.getElementById('name').value === 'Ada L'));
+  check('the connection is lost with the You panel open: the panel stays open, with what was typed in it', (await until(page, 'document.body.dataset.net === "off"')) && await page.evaluate(() => !document.getElementById('who').hidden && document.getElementById('who').getClientRects().length > 0 && document.getElementById('name').value === 'Ada L'));
+  check('the row is as it was: its buttons, and the address box with what was typed in it', (r = await row()).shown && (await page.evaluate(() => [...document.querySelectorAll('#chat .wwwad-who-figure button')].filter((b) => !b.hidden && b.getClientRects().length > 0).map((b) => b.textContent).join())) === 'Choose a file,From an address,Fetch' && (await urlBox()).shown && (await urlBox()).value === HOST + '/cat.glb', [await row(), await urlBox()]);
   await choose(glb('cat'));
   check('a file chosen while it is down waits, and the row says it is being sent', (await until(page, () => document.querySelector('#chat .wwwad-figure-is').textContent === 'Sending cat.glb…')) && (r = await row()).shown && r.note === '', await row());
   here = await startHere(here.port);
   ben = wwwadConnect({ url: here.ws, headers: { Cookie: await here.cookieFor('ben@example.com') } }); listen(ben); ben.enter(BEN, SPOT);
-  check('the connection comes back: the file is sent, the row says what it is, and the panel is still open', (await until(page, () => /^Your avatar: cat\.glb, \d+ triangles$/.test(document.querySelector('#chat .wwwad-figure-is').textContent))) && await page.evaluate(() => !document.getElementById('who').hidden && document.getElementById('name').value === 'Ada L'), await row());
+  check('the connection comes back: the file is sent, the row says what it is, and the panel is still open, the address box with it', (await until(page, () => /^Your avatar: cat\.glb, \d+ triangles$/.test(document.querySelector('#chat .wwwad-figure-is').textContent))) && (await urlBox()).shown && await page.evaluate(() => !document.getElementById('who').hidden && document.getElementById('name').value === 'Ada L'), [await row(), await urlBox()]);
   await page.fill('#name', 'Ada'); await change();
   check('and with Change he sees her in it', await adaWears(catHash), adaAsBenSeesHer());
   // The box for joining in: someone not yet in is told what this browser remembers them wearing here, and may take it off.
@@ -553,6 +571,7 @@ async function figures(browser, file) {
   const buttons = () => page.evaluate(() => [...document.querySelectorAll('#chat .wwwad-who-figure button')].filter((b) => !b.hidden && b.getClientRects().length > 0).map((b) => b.textContent));
   const toTheBox = async () => { await page.evaluate(() => localStorage.removeItem('wwwad.joined')); await page.reload(); await ready(page); await until(page, 'document.body.dataset.net === "watch"'); await page.click('#chat .wwwad-join'); };
   await toTheBox();
+  check('someone joining in has the cursor in the name box', await page.evaluate(() => document.activeElement === document.getElementById('name')));
   check('the box for joining in says what she will be wearing, with a button to take it off and none to choose', (r = await row()).shown && r.is === 'Your avatar: cat.glb, 722 triangles' && (await buttons()).join() === 'Take it off', [r, await buttons()]);
   await page.press('#name', 'Enter');
   check('and she joins in wearing it', (await until(page, 'document.body.dataset.net === "on"')) && await adaWears(catHash), adaAsBenSeesHer());
