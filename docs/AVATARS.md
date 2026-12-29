@@ -373,6 +373,32 @@ have to be chosen again next time. (What a visitor reads says "avatar", by
 Giles's word, 28 December 2026: people know the word. These guides
 say "figure" for the thing drawn.)
 
+Two things found by the first person to put a figure on, on a phone
+(Giles, in the palace, 29 December 2026), and what was done:
+
+- **A lost connection leaves the panel open.** On coming back from
+  the phone's file chooser he found the panel shut, where he had
+  stood, and the file not worn. Not reproduced here. Read in the
+  code: nothing shut the panel but its own buttons and a lost
+  connection, and a file chosen while the panel shut was forgotten.
+  So a lost connection is the likely cause (a phone may let go of
+  one while another app is in front), and it no longer shuts the
+  panel: the page asks again by itself, a name half typed stays,
+  and a file chosen while the connection is down waits up to thirty
+  seconds for it and is then sent (the row says "Sending ..."
+  meanwhile). `test/page.test.cjs` stops the server with the panel
+  open and chooses a file. **Whether this cures what he saw is not
+  known until he tries it.**
+- **The box for joining in says what will be worn.** Someone who
+  has signed in and not yet joined in was shown no row, and then
+  drawn in what the browser remembered. They now read "Your avatar:
+  cat.glb, 722 triangles" there, with "Take it off" and nothing
+  else, and only where the browser remembers a figure. They cannot
+  choose one there: the server takes a file only from someone who
+  has joined in, and the page is not yet told whether the site
+  takes avatars. For the same reason the line can be wrong where a
+  site has stopped taking avatars since.
+
 The site template's `src/80-visitors.js` is the worked example, in
 three.js: a mesh for each wearer in flat colours, and nobody worked
 out who is outside the camera's view. `test/tools/avatar.cjs` is a
@@ -426,6 +452,40 @@ list as everyone and is drawn by the same code.
   the square takes in that and 0.3 m more, so that all of the figure
   is inside it. Found in the palace, whose parasols stood out of the
   top of the frame.
+- **Before joining in**, someone whose browser remembers a figure
+  is shown no frame and no figure: the page is not yet told whether
+  the site takes avatars, a site that takes none is never asked for
+  one, and the site's own figure would be a guess. The row says
+  what is remembered. (Tried and taken out, 29 December 2026:
+  asking for the remembered figure anyway. It looked right, and
+  asked a site that takes none. To show it, the server would have
+  to tell someone who has not joined in that the site takes
+  avatars, which is a change to the protocol and not made.)
+- **What is behind the figure.** The entry has `v.square`: the four
+  corners, in the place, of the square inside the frame, at the
+  figure's distance (top left, top right, bottom right, bottom
+  left; `null` for a page that gives `selfAt`). A site may draw
+  something there behind its figure. The site template and the
+  palace lay a pale sheet across it, half see-through, drawn after
+  everything but the figure and over whatever is there, so that the
+  scene inside the frame is washed out and the figure reads as a
+  picture of the visitor, not as someone standing in the place
+  (Giles, 29 December 2026: without it "it looks a bit
+  artificial").
+- **The frame is a site's to dress.** It is an element with the
+  class `wwwad-self`, among the names over heads, and the words are
+  a `span` inside it. As it comes it is a pale line three pixels
+  wide with a dark edge either side, so that it shows on a pale
+  scene and on a dark one; `--wwwad-frame` changes its colour. Any
+  rule in a site's own style sheet takes the place of the shared
+  one: `.wwwad-self { border: 18px solid ...; border-image: ...; }`
+  makes a picture frame of it, or carved stone. The border may be as
+  wide as the site likes, since the figure is fitted to what the
+  border leaves, and `selfAt` is handed that inner square. Do not
+  give the element a background: the figure is drawn in the view
+  underneath it and would be covered. (Giles, 29 December 2026,
+  after the first trial on a deployed site, where a line one pixel
+  wide was lost against the palace's front. The palace's is gilt.)
 - **Walls.** Nothing in the shared code knows where a wall is, so a
   wall nearer than the figure hides it, and the frame is then empty.
   A site that minds draws `v.self` over everything. The site template

@@ -216,7 +216,10 @@ repository is for and how it is to grow.
   With `self: true` it also hands a site the visitor's own figure to
   draw while that panel is open (`docs/AVATARS.md`, "Seeing
   yourself"); where it stands comes from the camera, or from the
-  site's `selfAt`. `docs/AVATARS.md` says what a file must be, the
+  site's `selfAt`. The frame round it is an element a site dresses
+  in its own styles, and `v.square` is where a site may wash the
+  scene out behind the figure. A lost connection does not shut the
+  You panel (29 December 2026: a phone's file chooser). `docs/AVATARS.md` says what a file must be, the
   limits (all provisional), what a site does, and what is known
   against it; `docs/PROTOCOL.md`, "Avatars", has the messages.
   `test/tools/avatar.cjs` is a test that any site can run, of its

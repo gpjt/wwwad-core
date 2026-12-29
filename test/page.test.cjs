@@ -443,6 +443,7 @@ async function figures(browser, file) {
   await choose(big);
   check('and one that is too big is not sent at all', (await until(page, () => document.querySelector('#chat .wwwad-figure-note').textContent === 'Not taken: file: 307200 bytes, limit 262144')) && sends.length === sentBefore + 1, [await row(), sends]);
   check('the row still says what she wears, and she wears it', (r = await row()).is === WALKER && (await kept()).hash === walkerHash && adaAsBenSeesHer().appearance.avatar === walkerHash, r);
+  await cancel();                                          // the panel is shut here: the restart below no longer shuts it
 
   console.log('--- figures: from an address');
   // A host that is not this site's, made up here: the page asks it for files as a visitor's page would ask wherever they keep theirs.
@@ -534,6 +535,34 @@ async function figures(browser, file) {
   check('Change: he sees her as anyone, and nothing is kept', (await adaWears(undefined)) && (await kept()) === null, [adaAsBenSeesHer(), await kept()]);
   await page.reload(); await ready(page);
   check('and it stays off', (await until(page, 'document.body.dataset.net === "on"')) && (await adaWears(undefined)) && sends.length === sentSoFar + 1);
+  // The connection lost while the You panel is open: a phone can let go of it while its file chooser is in front. The panel
+  // stays as it is, and a file chosen while the connection is down is sent when the page is let in again.
+  await openYou(); await page.fill('#name', 'Ada L');
+  ben.close(); seen.clear();
+  await here.stop();
+  check('the connection is lost with the You panel open: the panel stays open, with what was typed in it', (await until(page, 'document.body.dataset.net === "off"')) && await page.evaluate(() => !document.getElementById('who').hidden && document.getElementById('name').value === 'Ada L'));
+  await choose(glb('cat'));
+  check('a file chosen while it is down waits, and the row says it is being sent', (await until(page, () => document.querySelector('#chat .wwwad-figure-is').textContent === 'Sending cat.glb…')) && (r = await row()).shown && r.note === '', await row());
+  here = await startHere(here.port);
+  ben = wwwadConnect({ url: here.ws, headers: { Cookie: await here.cookieFor('ben@example.com') } }); listen(ben); ben.enter(BEN, SPOT);
+  check('the connection comes back: the file is sent, the row says what it is, and the panel is still open', (await until(page, () => /^Your avatar: cat\.glb, \d+ triangles$/.test(document.querySelector('#chat .wwwad-figure-is').textContent))) && await page.evaluate(() => !document.getElementById('who').hidden && document.getElementById('name').value === 'Ada L'), await row());
+  await page.fill('#name', 'Ada'); await change();
+  check('and with Change he sees her in it', await adaWears(catHash), adaAsBenSeesHer());
+  // The box for joining in: someone not yet in is told what this browser remembers them wearing here, and may take it off.
+  // They cannot choose a file there, since the server takes one only from someone who has joined in.
+  const buttons = () => page.evaluate(() => [...document.querySelectorAll('#chat .wwwad-who-figure button')].filter((b) => !b.hidden && b.getClientRects().length > 0).map((b) => b.textContent));
+  const toTheBox = async () => { await page.evaluate(() => localStorage.removeItem('wwwad.joined')); await page.reload(); await ready(page); await until(page, 'document.body.dataset.net === "watch"'); await page.click('#chat .wwwad-join'); };
+  await toTheBox();
+  check('the box for joining in says what she will be wearing, with a button to take it off and none to choose', (r = await row()).shown && r.is === 'Your avatar: cat.glb, 722 triangles' && (await buttons()).join() === 'Take it off', [r, await buttons()]);
+  await page.press('#name', 'Enter');
+  check('and she joins in wearing it', (await until(page, 'document.body.dataset.net === "on"')) && await adaWears(catHash), adaAsBenSeesHer());
+  await toTheBox(); await page.click('#chat .wwwad-figure-off');
+  check('taken off there, the row says so and offers nothing more', (r = await row()).shown && r.is === NONE && (await buttons()).length === 0, [r, await buttons()]);
+  await page.press('#name', 'Enter');
+  check('and she joins in as anyone, with nothing kept', (await until(page, 'document.body.dataset.net === "on"')) && (await adaWears(undefined)) && (await kept()) === null, [adaAsBenSeesHer(), await kept()]);
+  await toTheBox();
+  check('with nothing kept, the box for joining in has no row for an avatar', !(await row()).shown, await row());
+  await page.press('#name', 'Enter'); await until(page, 'document.body.dataset.net === "on"');
   // A browser that will keep nothing of that size: she wears it for this visit, and is told that it will not be remembered.
   await page.evaluate(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) { if (key === 'wwwad.avatar' && value) throw new DOMException('no room', 'QuotaExceededError'); return set.call(this, key, value); }; });
   await openYou(); await choose(glb('walker')); await rowIs(WALKER); await change();

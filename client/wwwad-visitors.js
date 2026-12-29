@@ -96,7 +96,13 @@
 // it stands is worked out from the screen and not from the place: in the
 // middle of the part of the view that the panel leaves free, far enough off
 // to fit, so its feet may be off the ground; a frame is drawn round it
-// here, with a few words, so that it is plain what it is. Nothing here knows
+// here, with a few words, so that it is plain what it is. The frame is an
+// element with the class `wwwad-self`, and a site may dress it in its own
+// style sheet, with a border as wide as it likes: the figure is fitted to
+// what the border leaves. v.square is that square's four corners in the
+// place (top left, top right, bottom right, bottom left; null with selfAt),
+// for a site that draws something behind its figure there: the site
+// template washes the scene out with a pale sheet. Nothing here knows
 // where a wall is, so a wall nearer than the figure hides it unless the
 // site draws v.self over everything (the site template does, for a figure
 // from a file). The place is worked out from `camera`, which for this must
@@ -182,7 +188,7 @@ const WWWAD_VISITORS_CSS = `
 :where(.wwwad-who) .wwwad-figure-from { flex: 1 1 100%; display: flex; gap: 6px; align-items: center; }
 :where(.wwwad-who) .wwwad-figure-url { flex: 1 1 auto; min-width: 0; box-sizing: border-box; font: inherit; color: var(--wwwad-text, #f4f4f4); background: var(--wwwad-field, rgba(0, 0, 0, 0.35));
   border: 1px solid var(--wwwad-edge, rgba(244, 244, 244, 0.25)); border-radius: 999px; padding: 7px 12px; outline: none; -webkit-user-select: text; user-select: text; }
-:where(.wwwad-self) { position: absolute; box-sizing: border-box; border: 1px solid var(--wwwad-edge, rgba(244, 244, 244, 0.45)); border-radius: 12px; pointer-events: none; }
+:where(.wwwad-self) { position: absolute; box-sizing: border-box; border: 3px solid var(--wwwad-frame, rgba(244, 244, 244, 0.85)); border-radius: 12px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(0, 0, 0, 0.5); pointer-events: none; }
 :where(.wwwad-self[hidden]) { display: none; }
 :where(.wwwad-self) span { position: absolute; left: 10px; top: 8px; padding: 2px 8px; border-radius: 999px; background: var(--wwwad-panel, rgba(20, 20, 24, 0.72)); color: var(--wwwad-text, #f4f4f4); font: 12px system-ui, sans-serif; white-space: nowrap; }
 :where(.wwwad-where) { position: fixed; top: 56px; left: 50%; transform: translateX(-50%); z-index: 1; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); box-sizing: border-box; padding: 4px 6px 4px 12px;
@@ -299,8 +305,12 @@ function wwwadVisitors(o) {
     const Pr = o.camera.projectionMatrix.elements, M = o.camera.matrixWorld && o.camera.matrixWorld.elements, w = o.view.clientWidth, h = o.view.clientHeight;
     if (!M || Pr[11] !== -1 || !(w > 0 && h > 0)) return null;      // not a camera with perspective: the page must say where, with selfAt
     const d = clamp(Pr[5] * h / 2 * across / box.size, 1.5, 15);
-    const x = ((box.left + box.size / 2) / w * 2 - 1) * d / Pr[0], y = (1 - (box.top + box.size / 2) / h * 2) * d / Pr[5], z = -d;       // in the camera's own space
-    return [M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13] - tall / 2, M[2] * x + M[6] * y + M[10] * z + M[14]];
+    const there = (px, py, down) => {                      // where in the place a point of the view is, that far off; `down` metres lower
+      const x = (px / w * 2 - 1) * d / Pr[0], y = (1 - py / h * 2) * d / Pr[5], z = -d;       // in the camera's own space
+      return [M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13] - down, M[2] * x + M[6] * y + M[10] * z + M[14]];
+    };
+    // The feet, and the square's own corners there, for a site that draws something behind its figure: top left, top right, bottom right, bottom left.
+    return { at: there(box.left + box.size / 2, box.top + box.size / 2, tall / 2), square: [[0, 0], [1, 0], [1, 1], [0, 1]].map(([i, j]) => there(box.left + i * box.size, box.top + j * box.size, 0)) };
   }
   // The entry for the list, or null when it is not to be drawn. Called every frame.
   function selfNow(dt) {
@@ -309,15 +319,24 @@ function wwwadVisitors(o) {
     // figure is put in the middle of the frame, and not at the foot of it. A site's own may be taller than a figure from
     // a file can be (someone under a parasol), and the frame then takes in more, so that all of it is inside.
     const tall = own.v && own.v.avatar ? clamp(own.v.avatar.figure.top, 0.3, 2) : clamp(o.headHeight || 1.8, 0.3, 4);
-    const at = box ? (o.selfAt ? o.selfAt(box) : selfFromCamera(box, tall, Math.max(SELF_METRES, tall + 0.3))) : null;
-    if (!(at && at.length === 3 && at.every(Number.isFinite))) { if (own.el) own.el.hidden = true; return null; }
+    if (!box) { if (own.el) own.el.hidden = true; return null; }
     if (!own.v) {
       own.v = { id: 'wwwad-self', self: true, person: null, name: '', colour: net.colour, bot: false, s: 1, tall: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, rise: 0, bob: 0, ph: 0, avatar: null, wears: null };
       if (o.dress) o.dress(own.v, 7);
       own.el = document.createElement('div'); own.el.className = 'wwwad-self'; const words = document.createElement('span'); words.textContent = 'You, as others see you'; own.el.appendChild(words); o.labels.appendChild(own.el);
     }
     const v = own.v, m = o.me(), view = o.view.getBoundingClientRect(), f = shownFigure();
+    // The frame is put round the square, and the figure inside the frame: a site may give `.wwwad-self` a border of its
+    // own, as wide as it likes (a carved one, a gilt one), and what that border leaves is where the figure stands.
+    own.el.hidden = false; own.el.style.left = (view.left + box.left).toFixed(1) + 'px'; own.el.style.top = (view.top + box.top).toFixed(1) + 'px'; own.el.style.width = own.el.style.height = box.size.toFixed(1) + 'px';
+    const inside = { left: box.left + own.el.clientLeft, top: box.top + own.el.clientTop, size: Math.min(own.el.clientWidth, own.el.clientHeight) };
+    const placed = inside.size < 60 ? null : o.selfAt ? { at: o.selfAt(inside), square: null } : selfFromCamera(inside, tall, Math.max(SELF_METRES, tall + 0.3)), at = placed && placed.at;
+    if (!(at && at.length === 3 && at.every(Number.isFinite))) { own.el.hidden = true; return null; }
     // What they would wear: the avatar the row shows, where the site takes them and the page can read one; else the site's own figure.
+    // Someone about to join in, whose browser remembers a figure, is shown none at all. The page is not yet told whether
+    // the site takes avatars, and a site that takes none is never asked for one; so the remembered figure cannot be had,
+    // and the site's own would be a guess. The row says what is remembered.
+    if (!net.present && f && typeof wwwadAvatarRead === 'function') { own.el.hidden = true; return null; }
     const hash = f && net.client && net.client.avatars && typeof wwwadAvatarRead === 'function' ? f.hash : null;
     if (hash !== own.wears) {
       own.wears = v.wears = hash; v.avatar = null;
@@ -334,8 +353,8 @@ function wwwadVisitors(o) {
     v.speed = [0, suits('walk'), suits('run')][Math.floor(own.t / SELF_SECONDS) % 3];
     v.name = typedName(); v.colour = net.colour;
     v.x = at[0]; v.y = at[1]; v.z = at[2]; v.yaw = m[3] + Math.PI + own.t * SELF_TURN;       // facing the visitor to begin with
+    v.square = placed.square;                              // the frame's four corners in the place, or null where the page said where with selfAt
     v.ph += v.speed * (dt > 0 ? dt : 0) * 3.4; v.bob = Math.abs(Math.sin(v.ph)) * 0.02 * Math.min(1, v.speed / 1.2);
-    own.el.hidden = false; own.el.style.left = (view.left + box.left).toFixed(1) + 'px'; own.el.style.top = (view.top + box.top).toFixed(1) + 'px'; own.el.style.width = own.el.style.height = box.size.toFixed(1) + 'px';
     return v;
   }
 
@@ -401,20 +420,32 @@ function wwwadVisitors(o) {
   // for nothing, null for taking the figure off, or a figure as net.figure holds one. `opened` counts the panel's openings and
   // closings, so that an answer which comes after the panel has closed is known to be late.
   // `open` is whether the panel is; `busy` is what the row is waiting for, in words ("Sending walker.glb").
-  const figureRow = { el: null, is: null, note: null, off: null, busy: false, said: '', chosen: undefined, opened: 0, open: false };
+  const figureRow = { el: null, is: null, note: null, off: null, choose: null, address: null, from: null, busy: false, waiting: null, said: '', chosen: undefined, opened: 0, open: false };
+  const FIGURE_WAIT_MS = 30000;                            // how long a file chosen while the connection is down waits for it to come back
   const shownFigure = () => (figureRow.chosen !== undefined ? figureRow.chosen : net.figure);      // what the row says they wear: what is chosen, if anything is, and else what they do wear
   net.figure = keptFigure();
   function showFigure() {
     const row = figureRow, f = shownFigure(); if (!row.el) return;
-    row.el.hidden = !(net.present && net.client && net.client.avatars);
+    // Someone who has joined in, where the site takes avatars, has the whole row. So has anyone with a file on its way, or
+    // waiting for the connection to come back. Someone about to join in is only told what this browser remembers them
+    // wearing here, and may take it off: the server takes a file from nobody who has not joined in, and the page does not
+    // yet know whether the site takes avatars at all.
+    const takes = !!(net.present && net.client && net.client.avatars), told = !net.present && !!net.figure && typeof wwwadAvatarRead === 'function';
+    row.el.hidden = !(row.busy || takes || told);
+    row.choose.hidden = row.address.hidden = !(row.busy || takes); if (row.choose.hidden) row.from.hidden = true;
     row.is.textContent = row.busy ? row.busy + '…' : f ? 'Your avatar: ' + f.name + (f.triangles ? ', ' + f.triangles + ' triangles' : '') : 'Your avatar: site default';
     row.note.textContent = row.said; row.off.hidden = !f;
   }
   const comeBackIn = () => { if (net.wantIn) { net.wantIn = false; net.enter(true); } };
   function sendFigure(name, bytes, then) {                  // send a file to be checked; if it is taken, then(hash, report)
     figureRow.busy = 'Sending ' + name; figureRow.said = ''; showFigure();
-    net.client.sendAvatar(bytes).then(({ avatar, report }) => { figureRow.busy = false; then(avatar, report); showFigure(); },
-      (err) => { figureRow.busy = false; figureRow.said = 'Not taken: ' + wwwadCleanText(err.message, 200); showFigure(); });      // the reason may quote the file: cleaned, and shown with textContent
+    const fail = (err) => { figureRow.busy = false; figureRow.said = 'Not taken: ' + wwwadCleanText(err.message, 200); showFigure(); };      // the reason may quote the file: cleaned, and shown with textContent
+    const go = () => net.client.sendAvatar(bytes).then(({ avatar, report }) => { figureRow.busy = false; then(avatar, report); showFigure(); }, fail);
+    // The connection may be down at this moment, and back in a second: a phone can let go of it while its file chooser is in
+    // front, or while the visitor is in another app copying an address. Then the file waits for the page to be let in again.
+    if (net.present) { go(); return; }
+    const timer = setTimeout(() => { figureRow.waiting = null; fail(new Error('the server could not be reached')); }, FIGURE_WAIT_MS);
+    figureRow.waiting = () => { clearTimeout(timer); figureRow.waiting = null; go(); };
   }
   // A file is sent as soon as it is chosen, so that the row can say at once how heavy it is or why it was not taken. It is
   // not worn until Change is pressed.
@@ -478,6 +509,7 @@ function wwwadVisitors(o) {
   // On becoming a denizen: if they have a figure and the server does not hold it (their first time in it here, or the server was
   // restarted), send the file. Once only: if the server took it and still does not hold it, say so and leave it.
   function figureOnWelcome(avatars) {
+    if (figureRow.waiting) figureRow.waiting();             // a file chosen while the connection was down (it marks the row busy, so nothing below sends another)
     const sent = justSent; justSent = false;
     if (avatars && net.figure && !avatars.held && !figureRow.busy) {
       if (sent) figureRow.said = 'The server took the file and then did not have it. Choose it again in a while.';
@@ -547,10 +579,10 @@ function wwwadVisitors(o) {
     const fig = figureRow; fig.el = document.createElement('div'); fig.el.className = 'wwwad-who-figure'; fig.el.hidden = true; who.appendChild(fig.el);
     fig.is = document.createElement('span'); fig.is.className = 'wwwad-figure-is'; fig.el.appendChild(fig.is);
     const picker = document.createElement('input'); picker.type = 'file'; picker.accept = '.glb,model/gltf-binary'; picker.hidden = true; picker.className = 'wwwad-figure-file'; fig.el.appendChild(picker);
-    const chooseBtn = button('Choose a file', fig.el); chooseBtn.classList.add('wwwad-figure-choose');
-    const fromBtn = button('From an address', fig.el); fromBtn.classList.add('wwwad-figure-address');
+    const chooseBtn = fig.choose = button('Choose a file', fig.el); chooseBtn.classList.add('wwwad-figure-choose');
+    const fromBtn = fig.address = button('From an address', fig.el); fromBtn.classList.add('wwwad-figure-address');
     fig.off = button('Take it off', fig.el); fig.off.classList.add('wwwad-figure-off');
-    const from = document.createElement('div'); from.className = 'wwwad-figure-from'; from.hidden = true; fig.el.appendChild(from);
+    const from = fig.from = document.createElement('div'); from.className = 'wwwad-figure-from'; from.hidden = true; fig.el.appendChild(from);
     const urlBox = document.createElement('input'); urlBox.type = 'url'; urlBox.className = 'wwwad-figure-url'; urlBox.placeholder = 'https://…'; urlBox.setAttribute('aria-label', 'The address of an avatar\'s file'); urlBox.autocapitalize = 'off'; urlBox.spellcheck = false; from.appendChild(urlBox);
     const fetchBtn = button('Fetch', from); fetchBtn.classList.add('wwwad-figure-fetch');
     const fetchIt = () => { if (!fig.busy && urlBox.value.trim()) fetchFigure(urlBox.value); };
@@ -599,7 +631,11 @@ function wwwadVisitors(o) {
     net.client.on('status', ({ state }) => {
       net.state = state; net.present = state === 'present';
       document.body.dataset.net = net.present ? 'on' : state === 'open' ? 'watch' : 'off';
-      if (state === 'closed') { closeJoin(false); net.drawn = o.draw([]); }
+      // A lost connection empties the place and leaves the panel as it is: the page asks again by itself, and whatever the
+      // visitor was doing there (a name half typed, a file being chosen) is still to be done. It used to shut the panel,
+      // and a file being chosen was then forgotten. On a phone the panel was found shut on coming back from the file
+      // chooser (29 December 2026), which a connection lost while the chooser was in front would explain.
+      if (state === 'closed') net.drawn = o.draw([]);
       offer(); showFigure();
       if (o.onStatus) o.onStatus(state);
     });
