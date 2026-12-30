@@ -23,7 +23,7 @@ code: https://wwwad.gpjt.dev/privacy.html (its source is
 ## The link to a privacy page
 
 A site gives the visitors code the address of its page, and a
-"Privacy" link stands beside the button that signs in or joins in:
+"Privacy" link ends the row of buttons at the foot of the page:
 
 ```js
 const net = wwwadVisitors({
@@ -32,12 +32,15 @@ const net = wwwadVisitors({
 });
 ```
 
-The link is there for as long as that button is: for a watcher, and
-for someone signed in who has not yet joined in. So a visitor can read
-the page before anything about them reaches the server. It opens in a
-tab of its own. With no address there is no link, and only an `http`
-or `https` address makes one. A site whose server has no sign-in set
-up shows no button, and so no link.
+A watcher sees it beside "Sign in with Google", so a visitor can
+read the page before anything about them reaches the server. Someone
+who has joined in sees it in the same row, after Chat, the count of
+watchers and You: it is their data the site holds, and they should
+find the page where they first saw it. Like the buttons, it makes way
+while the panel or the box for typing chat is open. It opens in a tab
+of its own. With no address there is no link, and only an `http` or
+`https` address makes one. A site whose server has no sign-in set up
+shows no button, and so no link.
 
 ## A watcher: someone who has not joined in
 
