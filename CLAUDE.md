@@ -294,7 +294,7 @@ does not get it.
   names by; it does not load three.js.) A site with its own controls, or a plain page with
   chat, must be able to use all of it.
 - **Keys and people's addresses never go in the repo**: Google client
-  secrets, session secrets, and the lists of allowed emails. They live in
+  secrets, session secrets, and the lists of allowed or blocked emails. They live in
   files outside it (`docs/SIGN-IN-SETUP.md`). Do not ask Giles to paste a
   secret into a conversation.
 - **Names and chat are untrusted text.** Use `wwwadCleanName`,

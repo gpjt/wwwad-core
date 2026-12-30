@@ -41,16 +41,17 @@ function listen(command, args, options, pattern, quiet) {
   });
 }
 
-async function startServer({ place, page, port = 0, quiet = true, allowed = ALLOWED, signIn = true, bots = null, serveStatic = true } = {}) {
+// `blocked`, a list of addresses, makes the site's list one of those kept out: anyone else who signs in may join in.
+async function startServer({ place, page, port = 0, quiet = true, allowed = ALLOWED, blocked = null, signIn = true, bots = null, serveStatic = true } = {}) {
   const env = Object.assign({}, process.env);
   for (const name of Object.keys(env)) if (name.startsWith('WWWAD_')) delete env[name];        // whatever keys the developer has set are not for tests
   let google = null, listFile = null;
   if (signIn) {
     google = await listen('uv', ['run', '--project', path.join(REPO, 'server'), 'python', path.join(REPO, 'server/tests/mock_google.py'), '0'], {}, /mock google: listening on (http:\/\/[^\s]+?)\//, quiet);
-    listFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wwwad-test-')), 'allowed.txt');
-    fs.writeFileSync(listFile, '# who may join in, for a test\n' + allowed.join('\n') + '\n');
+    listFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wwwad-test-')), blocked ? 'blocked.txt' : 'allowed.txt');
+    fs.writeFileSync(listFile, (blocked ? '# who may not join in, for a test\n' : '# who may join in, for a test\n') + (blocked || allowed).join('\n') + '\n');
     Object.assign(env, { WWWAD_GOOGLE_CLIENT_ID: 'mock-client-id.apps.googleusercontent.com', WWWAD_GOOGLE_CLIENT_SECRET: 'mock-client-secret', WWWAD_SESSION_SECRET: SESSION_SECRET,
-      WWWAD_ALLOWED_EMAILS: listFile, WWWAD_GOOGLE_AUTH_URL: google.match[1] + '/authorize', WWWAD_GOOGLE_TOKEN_URL: google.match[1] + '/token' });
+      [blocked ? 'WWWAD_BLOCKED_EMAILS' : 'WWWAD_ALLOWED_EMAILS']: listFile, WWWAD_GOOGLE_AUTH_URL: google.match[1] + '/authorize', WWWAD_GOOGLE_TOKEN_URL: google.match[1] + '/token' });
   }
   if (bots) {                                              // the site's list of bots, as its owner would write it
     const botsFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wwwad-test-')), 'allowed-bots.txt');

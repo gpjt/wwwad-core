@@ -31,11 +31,15 @@ SESSION_SECRET = "a secret for the tests, long enough to pass"
 ALLOWED = ["ada@example.com", "ben@example.com"]
 
 
-def run_with_server(test, page_path=None, allowed_origins=(), allowed=ALLOWED, place=PLACE, hand_over_server=False):
+def run_with_server(test, page_path=None, allowed_origins=(), allowed=ALLOWED, place=PLACE, hand_over_server=False,
+                    blocked=None):
     """Start a server on a free port, run ``await test(port)``, stop the server.
 
     The server has sign-in set up, with a stand-in for Google (mock_google.py)
-    and a list of allowed emails holding ``allowed``.
+    and a list of allowed emails holding ``allowed``. With ``blocked``, a list
+    of addresses, its list is of that other kind: those kept out, and anyone
+    else may join in. The test may change the file: ``server.sign_in`` says
+    where it is.
 
     With ``hand_over_server``, the test is run as ``await test(port, server)``,
     for the few tests that must look inside.
@@ -44,10 +48,12 @@ def run_with_server(test, page_path=None, allowed_origins=(), allowed=ALLOWED, p
     async def main():
         google = mock_google.start()
         with tempfile.NamedTemporaryFile("w", suffix=".txt") as allow_file:
-            allow_file.write("# friends\n" + "\n".join(allowed) + "\n")
+            allow_file.write("# friends\n" + "\n".join(allowed if blocked is None else blocked) + "\n")
             allow_file.flush()
-            sign_in = auth.Config(mock_google.CLIENT_ID, mock_google.CLIENT_SECRET, SESSION_SECRET, allow_file.name,
-                                  auth_url=google.url + "/authorize", token_url=google.url + "/token")
+            which = "allowed_emails_path" if blocked is None else "blocked_emails_path"
+            sign_in = auth.Config(mock_google.CLIENT_ID, mock_google.CLIENT_SECRET, SESSION_SECRET,
+                                  auth_url=google.url + "/authorize", token_url=google.url + "/token",
+                                  **{which: allow_file.name})
             server = Server(place, page_path, allowed_origins, sign_in)
             try:
                 async with server.listen("127.0.0.1", 0) as listener:
@@ -307,6 +313,53 @@ def test_a_sign_in_that_does_not_work_leaves_a_watcher(mock_user, outcome):
     run_with_server(test, allowed=ALLOWED + ["unverified.ada@example.com"])
 
 
+def test_with_a_list_of_those_kept_out_anyone_else_signs_in_and_they_do_not():
+    async def test(port):
+        site = f"http://127.0.0.1:{port}"
+        # Mallory is on no list anywhere, and is let in; so is Ada.
+        for stranger in ("mallory@example.com", "ada@example.com"):
+            browser = Browser(stranger)
+            end, _ = await asyncio.to_thread(browser.get, site + "/auth/google/login")
+            assert end == f"{site}/#signin=ok"
+            async with connect(f"ws://127.0.0.1:{port}/ws", additional_headers=browser.cookie_header()) as socket:
+                assert (await receive(socket, "watching"))["account"] is not None
+                await say_hello(socket, "Someone")
+        # Ben is on the list, however he writes his address: refused, and a watcher.
+        browser = Browser("Ben@Example.com")
+        end, _ = await asyncio.to_thread(browser.get, site + "/auth/google/login")
+        assert end == f"{site}/#signin=refused"
+        async with connect(f"ws://127.0.0.1:{port}/ws", additional_headers=browser.cookie_header()) as socket:
+            assert (await receive(socket, "watching"))["account"] is None
+        # An address Google has not verified is refused as ever.
+        end, _ = await asyncio.to_thread(Browser("unverified.ada@example.com").get, site + "/auth/google/login")
+        assert end == f"{site}/#signin=refused"
+
+    run_with_server(test, blocked=["ben@example.com"])
+
+
+def test_someone_put_on_the_list_of_those_kept_out_is_a_watcher_from_their_next_connection():
+    async def test(port, server):
+        url = f"ws://127.0.0.1:{port}/ws"
+        async with connect_as(url, email="mallory@example.com") as socket:
+            await say_hello(socket, "Mallory")
+            # The owner adds the address while Mallory is here. Nothing happens to this connection...
+            path = server.sign_in.blocked_emails_path
+            with open(path, "a", encoding="utf-8") as file:
+                file.write("Mallory@example.com\n")
+            os.utime(path, ns=(1, 1))   # make sure the change shows, however fast the test runs
+            await socket.send(json.dumps({"type": "say", "text": "still here"}))
+            assert (await receive(socket, "say"))["text"] == "still here"
+        # ...and the next one, with the same cookie, is nobody in particular.
+        async with connect_as(url, email="mallory@example.com") as socket:
+            assert (await receive(socket, "watching"))["account"] is None
+            await socket.send(json.dumps({"type": "hello", "v": 1, "appearance": {"name": "Mallory"}}))
+            assert (await receive(socket, "error"))["code"] == "not_signed_in"
+        async with connect_as(url, email="ada@example.com") as socket:
+            await say_hello(socket, "Ada")
+
+    run_with_server(test, blocked=[], hand_over_server=True)
+
+
 def test_the_address_on_the_list_is_matched_whatever_its_case():
     async def test(port):
         end, _ = await asyncio.to_thread(Browser("Ada@Example.com").get, f"http://127.0.0.1:{port}/auth/google/login")
@@ -377,6 +430,37 @@ def test_the_allow_list_is_read_again_when_the_file_changes(tmp_path):
     assert allowed.allows("ben@example.com") and not allowed.allows("ada@example.com")
     path.unlink()
     assert not allowed.allows("ben@example.com")
+
+
+def test_the_block_list_lets_in_everyone_it_does_not_name_and_nobody_when_it_cannot_be_read(tmp_path):
+    path = tmp_path / "blocked.txt"
+    path.write_text("# kept out\n\nMallory@Example.com\n")
+    blocked = auth.BlockList(str(path))
+    assert blocked.allows("ada@example.com") and blocked.allows("anyone.at.all@example.org")
+    assert not blocked.allows("mallory@example.com") and not blocked.allows(" MALLORY@example.com ")
+    path.write_text("")          # an empty list keeps nobody out
+    os.utime(path, ns=(1, 1))
+    assert blocked.allows("mallory@example.com")
+    path.unlink()                # and a list that has gone lets nobody in, the blocked or anyone
+    assert not blocked.allows("ada@example.com") and not blocked.allows("mallory@example.com")
+    path.write_text("mallory@example.com\n")
+    assert blocked.allows("ada@example.com") and not blocked.allows("mallory@example.com")
+
+
+def test_a_site_has_a_list_of_who_may_join_in_or_of_who_may_not_and_must_say_which():
+    most = {"WWWAD_GOOGLE_CLIENT_ID": "id", "WWWAD_GOOGLE_CLIENT_SECRET": "secret", "WWWAD_SESSION_SECRET": "x" * 40}
+    allowing = auth.config_from_environment({**most, "WWWAD_ALLOWED_EMAILS": "/tmp/allowed.txt"})
+    blocking = auth.config_from_environment({**most, "WWWAD_BLOCKED_EMAILS": "/tmp/blocked.txt"})
+    assert isinstance(auth.who_may_join(allowing), auth.AllowList) and not isinstance(auth.who_may_join(allowing), auth.BlockList)
+    assert isinstance(auth.who_may_join(blocking), auth.BlockList) and auth.who_may_join(blocking).path == "/tmp/blocked.txt"
+    # Neither: the server does not start, so that no site is open to everyone by a forgotten line.
+    with pytest.raises(ValueError, match="WWWAD_ALLOWED_EMAILS or WWWAD_BLOCKED_EMAILS"):
+        auth.config_from_environment(most)
+    with pytest.raises(ValueError, match="both set"):
+        auth.config_from_environment({**most, "WWWAD_ALLOWED_EMAILS": "/tmp/a.txt", "WWWAD_BLOCKED_EMAILS": "/tmp/b.txt"})
+    # A list alone, with no keys, is half a set too.
+    with pytest.raises(ValueError, match="WWWAD_GOOGLE_CLIENT_ID"):
+        auth.config_from_environment({"WWWAD_BLOCKED_EMAILS": "/tmp/blocked.txt"})
 
 
 def test_sign_in_settings_come_from_the_environment_and_half_a_set_is_an_error():

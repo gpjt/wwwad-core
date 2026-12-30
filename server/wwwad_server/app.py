@@ -90,7 +90,7 @@ class Server:
         self._big_files_noted = set()
         if sign_in is not None:
             self.sessions = auth.Sessions(sign_in.session_secret, place.name)
-            self.allow_list = auth.AllowList(sign_in.allowed_emails_path)
+            self.allow_list = auth.who_may_join(sign_in)   # those let in, or those kept out: the site's one list
         # Voice, for a place whose file gives it a radius; None for one that has none.
         self.voices = Voices(place, self._send_sound, self._close_soon) if place.voice is not None else None
         self.voice_skipped = 0     # messages of sound not sent to a listener who was behind
@@ -295,9 +295,9 @@ class Server:
     def _account(self, headers):
         """The account of whoever sent these headers, or None if they are not signed in.
 
-        The list of allowed emails is checked every time, not only at
-        sign-in, so taking someone off it keeps them out from their next
-        connection on.
+        The site's list is checked every time, not only at sign-in, so
+        taking someone off a list of those allowed, or putting them on a list
+        of those kept out, keeps them out from their next connection on.
         """
         if self.sign_in is None:
             return None
@@ -551,6 +551,12 @@ async def run(place, page_path, host, port, allowed_origins=(), sign_in=None, bo
         # no sign-in button to show, and its owner may wonder where it went.
         log.warning("%s: no sign-in is set up, so every visitor is a watcher and the page offers no way "
                     "to sign in (see docs/SIGN-IN-SETUP.md)", place.name)
+    elif sign_in.blocked_emails_path:
+        # Said loudly, since it is the setting that lets strangers in.
+        log.warning("%s: anyone with a Google account may join in, but for those listed in %s "
+                    "(see docs/SIGN-IN-SETUP.md)", place.name, sign_in.blocked_emails_path)
+    else:
+        log.info("%s: only those listed in %s may join in", place.name, sign_in.allowed_emails_path)
     if bots is not None:
         log.info("%s: bots are let in by the keys in %s (see docs/BOTS.md)", place.name, bots.path)
     if place.voice is not None:

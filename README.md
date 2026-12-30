@@ -9,8 +9,8 @@ This repository holds what a site needs whatever it looks like:
 - `docs/PROTOCOL.md` the protocol and the conventions every site follows.
   This is the whole contract; the code here is a convenience.
 - `server/` the presence and chat relay, in Python. One process serves one
-  place and its page. It signs people in with Google against a list of
-  allowed emails.
+  place and its page. It signs people in with Google against the site's
+  list of emails: those let in, or those kept out.
 - `client/wwwad.js` the protocol client: no rendering, no dependencies,
   runs in a browser and in Node.
 - `client/wwwad-chat.js` the chat box. It needs a page and the client, and

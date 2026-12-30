@@ -210,7 +210,11 @@ class Room:
         state.yaw = yaw
         state.pitch = pitch
         state.moved_at = self._clock()
-        log.info("%s: %s%s (id %s) arrived", self.place.name, "the bot " if state.bot else "", appearance["name"], state.id)
+        # A person's address is logged beside the name they chose, so that the
+        # site's owner can tell whose account a name was, to keep them out if
+        # need be. A bot has no address, and its key is never logged.
+        who = "the bot %s" % appearance["name"] if state.bot else "%s, %s," % (appearance["name"], state.account["email"])
+        log.info("%s: %s (id %s) arrived", self.place.name, who, state.id)
 
         self._send([connection], {"type": "welcome", "v": protocol.VERSION, "you": state.id,
                                   "p": p, "yaw": yaw, "pitch": pitch, "people": others,

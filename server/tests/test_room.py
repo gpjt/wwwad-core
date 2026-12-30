@@ -453,6 +453,19 @@ def test_pitch_is_passed_on_and_held_within_straight_up_and_down(h):
 A_BOT = {"name": "Echo", "bot": True}
 
 
+def test_an_arrival_is_logged_with_the_address_behind_the_name_and_a_bot_with_none(caplog):
+    # So that a site's owner can tell whose account a name was, and keep them out (docs/SIGN-IN-SETUP.md).
+    caplog.set_level("INFO", logger="wwwad_server.room")
+    h = Harness()
+    h.hello("ada", "Countess")
+    h.connect("bot", account={**A_BOT, "key_hash": "0f" * 32})
+    h.send("bot", {"type": "hello", "v": 1, "appearance": {"name": "x", "colour": "#3dff8e"}})
+    arrivals = [record.getMessage() for record in caplog.records if "arrived" in record.getMessage()]
+    assert len(arrivals) == 2
+    assert "Countess, zed@example.com," in arrivals[0]
+    assert "the bot Echo (id" in arrivals[1] and "0f0f" not in arrivals[1] and "@" not in arrivals[1]
+
+
 def test_a_bot_goes_by_the_name_its_owner_gave_it_and_is_marked_as_a_bot_to_everyone():
     h = Harness()
     h.connect("watcher", account=None)

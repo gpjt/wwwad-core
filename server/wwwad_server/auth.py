@@ -11,9 +11,12 @@ How it goes, for a visitor who presses "Sign in" on the page:
    request really is the end of a sign-in this browser began.
 4. ``fetch_identity`` sends the code to Google, from this server, with the
    client secret. Google answers with who signed in.
-5. If their email address is on the site's list (``AllowList``), the server
-   sets a cookie that says so (``Sessions.make``). The cookie is signed with
-   the site's own secret, so nobody can write one for themselves.
+5. If the site's list lets their email address in, the server sets a cookie
+   that says so (``Sessions.make``). The cookie is signed with the site's
+   own secret, so nobody can write one for themselves. A site has one list,
+   of one of two kinds: those who may join in and nobody else
+   (``AllowList``), or those who may not, and everybody else may
+   (``BlockList``). ``who_may_join`` makes the one its settings name.
 
 After that the browser sends the cookie with every request, including the one
 that opens the WebSocket, and ``Sessions.read`` turns it back into an account.
@@ -74,7 +77,11 @@ class Config:
     client_id: str
     client_secret: str
     session_secret: str
-    allowed_emails_path: str
+    # The site's list of email addresses: a file of those who may join in, or
+    # a file of those who may not. One of these two is a path and the other
+    # is empty (config_from_environment sees to it).
+    allowed_emails_path: str = ""
+    blocked_emails_path: str = ""
     # Where this site is reached, e.g. https://amagasa.example. If empty, the
     # address is taken from each request's Host header, as plain http.
     public_url: str = ""
@@ -121,13 +128,24 @@ def config_from_environment(environ=os.environ):
         "client_secret": "WWWAD_GOOGLE_CLIENT_SECRET",
         "session_secret": "WWWAD_SESSION_SECRET",
         "allowed_emails_path": "WWWAD_ALLOWED_EMAILS",
+        "blocked_emails_path": "WWWAD_BLOCKED_EMAILS",
     }
     values = {key: environ.get(name, "").strip() for key, name in names.items()}
     if not any(values.values()):
         return None
-    missing = [names[key] for key, value in values.items() if not value]
+    # The site's list is one of two kinds, and its owner must say which. With
+    # neither, the server does not start: a site is never open to everyone
+    # because a line was forgotten. With both, it does not start either,
+    # since nobody could say what was meant.
+    lists = ("allowed_emails_path", "blocked_emails_path")
+    missing = [names[key] for key, value in values.items() if not value and key not in lists]
+    if not any(values[key] for key in lists):
+        missing.append("WWWAD_ALLOWED_EMAILS or WWWAD_BLOCKED_EMAILS")
     if missing:
         raise ValueError("sign-in is only partly set up: missing " + ", ".join(missing))
+    if all(values[key] for key in lists):
+        raise ValueError("WWWAD_ALLOWED_EMAILS and WWWAD_BLOCKED_EMAILS are both set: a site has a list of who "
+                         "may join in or a list of who may not, and not both (see docs/SIGN-IN-SETUP.md)")
     if len(values["session_secret"]) < 32:
         raise ValueError("WWWAD_SESSION_SECRET is too short: see docs/SIGN-IN-SETUP.md for how to make one")
     return Config(
@@ -145,8 +163,11 @@ class AllowList:
 
     One address to a line. Blank lines and lines starting with # are ignored.
     The file is read again whenever it has changed, so adding or removing
-    someone needs no restart.
+    someone needs no restart. If it cannot be read, nobody may join in.
     """
+
+    kind = "allowed"                              # in what the log says
+    refusal = "is not on this site's list"        # why a sign-in was refused, for the log
 
     def __init__(self, path):
         self.path = path
@@ -162,7 +183,7 @@ class AllowList:
             changed_at = os.stat(self.path).st_mtime_ns
         except OSError:
             if self._read_at != "missing":
-                log.warning("the list of allowed emails, %s, cannot be read: nobody can join in", self.path)
+                log.warning("the list of %s emails, %s, cannot be read: nobody can join in", self.kind, self.path)
             self._emails, self._read_at = set(), "missing"
             return
         if changed_at == self._read_at:
@@ -171,7 +192,34 @@ class AllowList:
             lines = [line.strip() for line in file]
         self._emails = {line.lower() for line in lines if line and not line.startswith("#")}
         self._read_at = changed_at
-        log.info("read %d allowed email(s) from %s", len(self._emails), self.path)
+        log.info("read %d %s email(s) from %s", len(self._emails), self.kind, self.path)
+
+
+class BlockList(AllowList):
+    """The email addresses that may not become denizens: anyone else with a Google account may.
+
+    The same kind of file, read in the same way, and it may be empty. If it
+    cannot be read, nobody may join in, as with the other list: a site whose
+    list of people kept out has gone missing does not quietly let them back.
+
+    Someone added to it while they are here stays until their connection
+    ends; restarting the server ends it. And it is a low fence: a person
+    kept out can make another Google account.
+    """
+
+    kind = "blocked"
+    refusal = "is on this site's list of those kept out, or that list cannot be read"
+
+    def allows(self, email):
+        self._refresh()
+        return self._read_at != "missing" and email.strip().lower() not in self._emails
+
+
+def who_may_join(config):
+    """The site's list, of whichever kind its settings name."""
+    if config.blocked_emails_path:
+        return BlockList(config.blocked_emails_path)
+    return AllowList(config.allowed_emails_path)
 
 
 # --- the site's bots ------------------------------------------------------------------
@@ -405,7 +453,8 @@ def account_from_claims(config, claims, allow_list, now):
     """Decide whether what Google said makes someone a denizen here.
 
     Returns the account: ``{"sub", "email", "name"}``. Raises SignInError
-    with the reason "refused" if they are not on the list.
+    with the reason "refused" if the site's list (``allow_list``, of either
+    kind) does not let them in.
     """
     if claims.get("aud") != config.client_id or claims.get("iss") not in GOOGLE_ISSUERS:
         raise SignInError("failed", "the ID token was not issued by Google for this site")
@@ -417,7 +466,7 @@ def account_from_claims(config, claims, allow_list, now):
     if claims.get("email_verified") is not True:
         raise SignInError("refused", f"Google has not verified the address {email!r}")
     if not allow_list.allows(email):
-        raise SignInError("refused", f"{email!r} is not on this site's list")
+        raise SignInError("refused", f"{email!r} {allow_list.refusal}")
     # The first name is only a suggestion for what to be called here: the
     # visitor chooses a display name on the page. Clean it as any name.
     given = claims.get("given_name")

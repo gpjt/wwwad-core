@@ -324,6 +324,28 @@ async function real(browser, file) {
   check('and the page is the Plain all the same: watching, and the visitor can move', (await until(page4, 'document.body.dataset.net === "watch"')) && await page4.evaluate(() => { const x = window.__plain.me.x; window.__plain.goTo(1); return window.__plain.me.x !== x; }));
   check('with no errors of its own', errs4.length === 0, errs4);
   await lone.close(); await bare.stop();
+
+  console.log('--- a site whose list is of those kept out');
+  const open = await startServer({ place: PLACE, page: file, blocked: ['mallory@example.com'] });
+  const signInAs = async (email) => {
+    const ctx = await browser.newContext({ viewport: { width: 900, height: 700 } }), pg = await ctx.newPage(), errs5 = [];
+    await asUser(ctx, email); watch(pg, errs5);
+    await pg.goto(open.http); await ready(pg);
+    await until(pg, 'document.body.dataset.net === "watch"');
+    const back = pg.waitForResponse((r) => r.url().includes('/auth/google/callback'), { timeout: 15000 });
+    await pg.click('#chat .wwwad-join'); await back; await ready(pg);
+    return { ctx, pg, errs5 };
+  };
+  const newcomer = await signInAs('nobody.we.know@example.org');
+  check('someone on no list signs in and is asked for a name', await until(newcomer.pg, '!document.getElementById("who").hidden'));
+  await newcomer.pg.fill('#name', 'Stranger'); await newcomer.pg.press('#name', 'Enter');
+  check('and joins in', await until(newcomer.pg, 'document.body.dataset.net === "on"'));
+  const keptOut = await signInAs('mallory@example.com');
+  check('someone on the list comes back a watcher, and is told so in words that fit either kind of list',
+    (await until(keptOut.pg, () => [...document.querySelectorAll('#chat .wwwad-line')].some((l) => l.textContent === 'That Google account may not join in here, so you are still watching.')))
+    && (await until(keptOut.pg, 'document.body.dataset.net === "watch"')) && await keptOut.pg.evaluate(() => document.getElementById('who').hidden), await lines(keptOut.pg));
+  check('with no errors on either page', newcomer.errs5.length === 0 && keptOut.errs5.length === 0, [newcomer.errs5, keptOut.errs5]);
+  await newcomer.ctx.close(); await keptOut.ctx.close(); await open.stop();
 }
 
 // Figures of a visitor's own (docs/AVATARS.md), with the real server. Ada is in the browser and Ben is a client in Node, as a bot would be.

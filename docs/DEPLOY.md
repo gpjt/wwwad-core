@@ -151,7 +151,7 @@ files, with no key and nobody's address:
 id wwwad
 ls -l /opt/ /etc/nginx/wwwad/
 grep -H -E 'listen|server_name|proxy_pass|location|alias' /etc/nginx/wwwad/*.conf
-sudo sh -c 'ls -l /etc/wwwad/; grep -H -E "^(PORT|WWWAD_PUBLIC_URL|WWWAD_ALLOWED_EMAILS|WWWAD_ALLOWED_BOTS|WWWAD_SERVE_STATIC)=" /etc/wwwad/*.env'
+sudo sh -c 'ls -l /etc/wwwad/; grep -H -E "^(PORT|WWWAD_PUBLIC_URL|WWWAD_ALLOWED_EMAILS|WWWAD_BLOCKED_EMAILS|WWWAD_ALLOWED_BOTS|WWWAD_SERVE_STATIC)=" /etc/wwwad/*.env'
 sudo nginx -T 2>/dev/null | grep -E '^\s*(include|listen)' | sort | uniq -c
 ```
 
@@ -160,8 +160,10 @@ What to read from it:
 - **The ports that are taken**, and the names: a new site needs one of
   each to itself.
 - **Whether the sites share a list of who may join in**
-  (`WWWAD_ALLOWED_EMAILS` naming the same file in each). A new site
-  given that file shares it too; given another, it has its own.
+  (`WWWAD_ALLOWED_EMAILS` naming the same file in each), or of who
+  may not (`WWWAD_BLOCKED_EMAILS`: such a site is open to anyone
+  else). A new site given that file shares it too; given another, it
+  has its own.
 - **Who serves the static files.** A `location` with an `alias` in a
   site's nginx file, and `WWWAD_SERVE_STATIC=no` in its settings, say
   that nginx serves that site's. Who serves the new one's is the
@@ -275,6 +277,12 @@ ss -ltn | grep -w 8765 || echo "port 8765 is free"
    what goes in `allowed.txt` are in `docs/SIGN-IN-SETUP.md`. Leave all
    four out and the site runs with every visitor a watcher; give only
    some and the server refuses to start, and says which are missing.
+   That last line makes it a site for the friends listed in the file.
+   For one open to anyone with a Google account, write
+   `WWWAD_BLOCKED_EMAILS=/etc/wwwad/blocked.txt` in its place, naming a
+   file of the addresses kept out, which may be empty and must exist
+   (`docs/SIGN-IN-SETUP.md`, "The site's list of emails", which also
+   says how to keep someone out).
    Never put this file in a repository. One more line,
    `WWWAD_ALLOWED_BOTS=<a file>`, lets the bots listed in that file join
    in: `docs/BOTS.md`. Another, `WWWAD_SERVE_STATIC=no`, is for a site
@@ -428,7 +436,9 @@ few seconds and denizens rejoin without being asked, but everyone sees
 everyone else vanish and come back.
 
 Adding or removing a friend is an edit to the file of allowed emails,
-with no restart.
+with no restart. So is keeping someone out of a site that is open to
+everyone, in its file of blocked emails, though it takes a restart
+to put out someone who is there at the time.
 
 ## Not done
 

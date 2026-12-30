@@ -604,7 +604,7 @@ function wwwadVisitors(o) {
   // Who they were at the site they walked here from (already cleaned by wwwadArrival). Someone who comes with a name was a denizen there, and is one here.
   net.arrive = (arrival) => {
     // These stay up for a minute, not the usual 20 seconds: the page is still fading in when they are written, and a watcher cannot open the chat to read back.
-    if (net.chat && arrival.signin === 'refused') net.chat.line('That Google account is not on this place\'s list, so you are still watching.', 60000);
+    if (net.chat && arrival.signin === 'refused') net.chat.line('That Google account may not join in here, so you are still watching.', 60000);
     if (net.chat && arrival.signin === 'failed') net.chat.line('Signing in did not work, so you are still watching.', 60000);
     if (arrival.name) { o.nameBox.value = arrival.name; net.joined = true; }
     if (arrival.colour) { net.colour = arrival.colour; for (const b of o.swatchRow.children) b.setAttribute('aria-checked', String(b.dataset.colour === arrival.colour)); }
