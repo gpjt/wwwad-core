@@ -256,7 +256,12 @@ repository is for and how it is to grow.
   and `wwwadVisitors` tells a site what its own visitor is seen as
   (`worn`), for the site to put their view there. Nothing here
   knows of walking: the walking library's `setBody` is what a site
-  that walks hands it to.
+  that walks hands it to. `worn` also says how the site's own
+  figure is drawn for this visitor (`{ s, tall, colour }`, after
+  the site's `dress`, which is called for the visitor's own figure
+  too): each is drawn a little larger or smaller than the next,
+  and a view from the wrong height is a gaze that misses (Giles,
+  30 December 2026).
 - Not here: walking. It is in a repository of its own, `wwwad-walk`
   (Giles, 12 December 2026), because nothing here may assume how
   visitors move. The browser test tools for walking are there too,

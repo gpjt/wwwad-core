@@ -494,8 +494,11 @@ to be looking at the ground. Built on 30 December 2026.
 site's own visitor is seen as by the others:
 
 ```js
-worn: (figure) => walker.setBody(figure ? { eye: figure.eyes, fore: figure.fore, aft: figure.aft } : undefined),
+worn: (figure, drawn) => walker.setBody(figure ? { eye: figure.eyes, fore: figure.fore, aft: figure.aft } : { eye: 1.6 * drawn.s * drawn.tall }),
 ```
+
+(1.6 standing for where the site's own figure's eyes are, in metres,
+at scale 1.)
 
 - It is called with the figure once the visitor has come in wearing
   one of their own and it has been fetched and read, and with `null`
@@ -514,9 +517,30 @@ worn: (figure) => walker.setBody(figure ? { eye: figure.eyes, fore: figure.fore,
   of moving does what suits it with `figure.eyes`, or nothing.
 - **The body's own size does not change** (Giles, 30 December 2026,
   "for now"): a cat goes where a person does and no further.
-- **A site whose own figures differ in height** should say so too,
-  avatars or none, with `walker.setBody({ eye: 1.5 })` for whichever
-  figure this visitor is drawn as: it needs only the walking library.
+- **The site's own figures are not all of a height either**, and
+  that matters as much (Giles, 30 December 2026: a gaze that misses
+  is seen at once). Each visitor's is drawn a little larger or
+  smaller than the next one's, by `v.s` and `v.tall`, which are made
+  from the id of their stay: together from 9 per cent shorter to 8
+  per cent taller, so some 15 cm either way at the eyes. Until then
+  a visitor's own page never worked its own out, and every view was
+  from the middle height. So `worn` is handed a second thing,
+  `drawn`: how the site's own figure is drawn for this visitor, as
+  every other page draws it, `{ s, tall, colour }`. It is handed
+  each time they come in, whatever they wear, and `net.drawnAs` is
+  what was last told. A change of name or colour is a new stay and
+  a new size, and `worn` is called again for it.
+- **`dress` has its say first**, and is called for the visitor's own
+  figure as for anyone's, with the number of their stay (the record
+  has `self: true`, and no `el` or `person`). A site whose `dress`
+  makes everyone one size is told that size. One whose figures
+  differ in some other way, a build for each colour say, works the
+  height of the eyes out from `drawn.colour`. No avatars are needed
+  for any of this, only `worn`.
+- **The figure in the You panel's frame is that size too**, once
+  the visitor is in, and is dressed with the number of their stay:
+  "as others see you" was the middle size, in the coat of visitor
+  seven, until then.
 - **Not yet for a place that is swum.** Nerathis's swimming is its
   own code, with the view at the middle of a dolphin 2.6 m long.
 

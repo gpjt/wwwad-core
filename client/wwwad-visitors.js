@@ -39,7 +39,7 @@
 //     figures: { paces: { walk: 2.7, run: 5.6, swim: 2.7 } },   // optional: passed to wwwadAvatarBody for each figure of a visitor's own (wwwad-avatar.js)
 //     self: true,                           // optional: while the You panel is open (or the box for joining in, which is the same panel), draw is also handed the visitor's own figure, marked v.self (see "Seeing yourself" below)
 //     selfAt(box) { return [x, y, z]; },    // optional, with self: where that figure stands, for a page whose camera is not a three.js perspective camera
-//     worn(figure) { ... },                 // optional: the visitor has come in wearing this figure of their own, or (null) none: see "Seeing from its eyes" below
+//     worn(figure, drawn) { ... },          // optional: the visitor has come in wearing this figure of their own, or (null) the site's own, drawn so: see "Seeing from its eyes" below
 //     labels, who, nameBox, swatchRow, chat,                    // elements of the page: see "The page" below
 //     joinLabel: 'Join in', signInLabel: 'Sign in with Google',    // optional: the words on the button
 //     signInPath: '/auth/google/login', signOutPath: '/auth/signout',    // optional: where on the site's server signing in starts, and signing out
@@ -57,7 +57,7 @@
 //   net.joined, net.present, net.name, net.colour, net.chat, net.client, net.visitors (a Map), net.drawn
 //   net.showPosition(true); net.positionShown   // the readout of where they stand: see "Where am I" below
 //   net.figure                              // the figure of their own that the visitor has chosen here: { name, hash, triangles, file, from }, or null
-//   net.worn                                // the figure the others see them in, as wwwad-avatar.js reads one, or null for the site's own: what `worn` was last told
+//   net.worn, net.drawnAs                   // the figure the others see them in, as wwwad-avatar.js reads one, or null for the site's own; and how the site's own is drawn for them, { s, tall, colour }, or null before they are in: what `worn` was last told
 //
 // One visitor in the list: { id, name, colour, x, y, z, yaw (radians, the way
 // their camera looks), pitch (radians up from level; 0 from a site that
@@ -97,10 +97,23 @@
 // figure.fore and figure.aft how far it reaches ahead and behind:
 // wwwad-avatar.js), and
 // with null when they come in wearing none. Not while a figure is only
-// chosen in the panel: it is what the others see that counts. Where the view
-// is put is the site's: one that walks with wwwad-walk has
-//     worn: (figure) => walker.setBody(figure ? { eye: figure.eyes, fore: figure.fore, aft: figure.aft } : undefined),
-// and nothing here knows of walking.
+// chosen in the panel: it is what the others see that counts.
+// The site's own figures are not all of a height either: each visitor's is
+// drawn a little larger or smaller than the next one's (v.s and v.tall,
+// below), and someone drawn short who sees from a tall figure's eyes has the
+// same fault. So `worn` is handed a second thing, each time they come in:
+// how the site's own figure is drawn for this visitor, as everyone else's
+// page draws it: { s, tall, colour }, after the site's dress() has had its
+// say, which is called for the visitor's own figure as for anyone's (with
+// v.self true, and no v.el or v.person). It is handed whatever they wear,
+// and `worn` is called again when either thing has changed: a change of
+// name or colour is a new stay, and a new size. Where the view
+// is put is the site's: one that walks with wwwad-walk, and whose own
+// figure's eyes are 1.6 m up at scale 1, has
+//     worn: (figure, drawn) => walker.setBody(figure ? { eye: figure.eyes, fore: figure.fore, aft: figure.aft } : { eye: 1.6 * drawn.s * drawn.tall }),
+// and nothing here knows of walking. A site whose figures differ in some
+// other way (a build for each colour) works the height out from
+// drawn.colour.
 //
 // Seeing yourself. A site is seen through the visitor's own eyes, so they
 // cannot tell how they look. With `self: true`, while the You panel is open
@@ -110,7 +123,8 @@
 // is pressed), standing in front of them, turning, and standing, walking and
 // running by turns. It is marked v.self, has the id 'wwwad-self', and is in
 // every other way as the others are, so a site's drawing draws it with no
-// more code. It is not in net.visitors and nobody else is told of it. Where
+// more code. Once they are in it is the size the others see them, and was
+// handed to dress() with the n of their stay. It is not in net.visitors and nobody else is told of it. Where
 // it stands is worked out from the screen and not from the place: in the
 // middle of the part of the view that the panel leaves free, far enough off
 // to fit, so its feet may be off the ground; a frame is drawn round it
@@ -273,14 +287,31 @@ function wwwadVisitors(o) {
     if (!figures.has(hash)) figures.set(hash, Promise.resolve(wwwadAvatarAddress(net.url, hash)).then((address) => { if (!address) throw new Error('no address'); return fetch(address); }).then((reply) => { if (!reply.ok) throw new Error('not there'); return reply.arrayBuffer(); }).then(wwwadAvatarRead).catch(() => null));
     return figures.get(hash);
   }
-  // What the visitor themselves is seen as by the others: the site is told, so that it can put their view at the figure's eyes.
-  // `hash` is what they came in wearing, or null. The site hears nothing until the figure is fetched and read, and hears null
-  // if it cannot be.
-  let wearing = null;
-  net.worn = null;
-  function seenAs(hash) {
-    wearing = hash;
-    const tell = (figure) => { if (wearing === hash && figure !== net.worn) { net.worn = figure; if (o.worn) o.worn(figure); } };
+  // What differs from one stay to the next: a number made from the visitor's id, and from it how much larger or smaller
+  // than the next one's their figure is drawn. Every page makes the same of the same id, the visitor's own page too.
+  const numberOf = (id) => (typeof id === 'number' ? Math.abs(id | 0) : [...String(id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7));
+  const sizeOf = (n) => ({ s: 0.95 + (n * 7 % 9) / 100, tall: 0.96 + (n * 5 % 10) / 100 });
+  // The visitor's own figure as a site draws it: what the others have of them, but for where they are. `n` is the number
+  // of their stay, or null before they are in, when it is of the middle size.
+  function ownFigure(n) {
+    const v = { id: 'wwwad-self', self: true, person: null, name: '', colour: net.colour, bot: false, ...(n === null ? { s: 1, tall: 1 } : sizeOf(n)), x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, rise: 0, bob: 0, ph: 0, avatar: null, wears: null };
+    if (o.dress) o.dress(v, n === null ? 7 : n);
+    return v;
+  }
+
+  // What the visitor themselves is seen as by the others: the site is told, so that it can put their view at the figure's
+  // eyes. `hash` is what they came in wearing, or null, and `drawn` how the site's own figure is drawn for them. The site
+  // hears nothing until the figure is fetched and read, and hears null if it cannot be. It hears again only when
+  // something has changed, and never what belonged to an earlier coming in.
+  let stays = 0;
+  net.worn = null; net.drawnAs = null;
+  function seenAs(hash, drawn) {
+    const stay = ++stays;
+    const tell = (figure) => {
+      const was = net.drawnAs;
+      if (stay !== stays || (figure === net.worn && was && was.s === drawn.s && was.tall === drawn.tall && was.colour === drawn.colour)) return;
+      net.worn = figure; net.drawnAs = drawn; if (o.worn) o.worn(figure, drawn);
+    };
     if (hash) figureOf(hash).then(tell); else tell(null);
   }
   function dressInOwn(v) {                                  // only where the page has the code that reads a figure; a hash is untrusted text, and wwwadAvatarHash is what makes it safe in an address
@@ -291,13 +322,13 @@ function wwwadVisitors(o) {
   // --- people coming and going -------------------------------------------------------
   function join(person) {
     if (visitors.has(person.id)) return;
-    const n = typeof person.id === 'number' ? Math.abs(person.id | 0) : [...String(person.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const n = numberOf(person.id);
     const name = wwwadCleanName(person.appearance.name), colour = wwwadCleanColour(person.appearance.colour);
     const el = document.createElement('div'), say = document.createElement('span'), nm = document.createElement('span');
     el.className = 'wwwad-tag'; el.style.setProperty('--c', colour); el.style.display = 'none'; say.className = 'wwwad-said'; nm.className = 'wwwad-name'; nm.textContent = name;
     if (person.bot) nm.appendChild(wwwadBotMark());         // "BOT" beside the name of a program: an element of its own, so that no name can imitate it
     el.append(say, nm); o.labels.appendChild(el);
-    const v = { id: person.id, person, name, colour, bot: person.bot === true, s: 0.95 + (n * 7 % 9) / 100, tall: 0.96 + (n * 5 % 10) / 100,
+    const v = { id: person.id, person, name, colour, bot: person.bot === true, ...sizeOf(n),
       x: person.p[0], y: person.p[1], z: person.p[2], yaw: person.yaw * Math.PI / 180, pitch: (person.pitch || 0) * Math.PI / 180, speed: 0, rise: 0, bob: 0, ph: 0, avatar: null, wears: null, el, say, sayUntil: 0 };
     if (o.dress) o.dress(v, n);
     visitors.set(person.id, v);
@@ -317,7 +348,7 @@ function wwwadVisitors(o) {
   // --- seeing yourself: the visitor's own figure, in front of them, while the You panel is open ----------------------
   const SELF_METRES = 2.3;                                 // the frame is this many metres across where the figure stands: a figure from a file is at most 2 m tall and 2 m long
   const SELF_SECONDS = 3.5, SELF_TURN = 0.7;               // it stands, walks and runs for this long each, and turns at this many radians a second
-  const own = { v: null, el: null, t: 0, wears: undefined, drawn: false };
+  const own = { v: null, n: null, el: null, t: 0, wears: undefined, drawn: false };       // n: the number of their stay, once they are in
   // The square of the view that the panel leaves free, in CSS pixels from the view's corner: above the panel, or beside it,
   // whichever is the larger. Under the top of the view is left alone, for a site's own buttons. Null if there is no room.
   function selfBox() {
@@ -353,9 +384,8 @@ function wwwadVisitors(o) {
     // a file can be (someone under a parasol), and the frame then takes in more, so that all of it is inside.
     const tall = own.v && own.v.avatar ? clamp(own.v.avatar.figure.top, 0.3, 2) : clamp(o.headHeight || 1.8, 0.3, 4);
     if (!box) { if (own.el) own.el.hidden = true; return null; }
-    if (!own.v) {
-      own.v = { id: 'wwwad-self', self: true, person: null, name: '', colour: net.colour, bot: false, s: 1, tall: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, rise: 0, bob: 0, ph: 0, avatar: null, wears: null };
-      if (o.dress) o.dress(own.v, 7);
+    if (!own.v) own.v = ownFigure(own.n);
+    if (!own.el) {
       own.el = document.createElement('div'); own.el.className = 'wwwad-self'; const words = document.createElement('span'); words.textContent = 'You, as others see you'; own.el.appendChild(words); o.labels.appendChild(own.el);
     }
     const v = own.v, m = o.me(), view = o.view.getBoundingClientRect(), f = shownFigure();
@@ -716,10 +746,15 @@ function wwwadVisitors(o) {
       if (code !== 'not_signed_in') return;
       net.joined = false; net.wantIn = false; offer();
     });
-    net.client.on('welcome', ({ avatars }) => {
+    net.client.on('welcome', ({ you, avatars }) => {
       figureOnWelcome(avatars);
+      // Their own figure for this stay, made as every other page makes it from the id they have been given: the frame
+      // shows that one from here on, and the site is told its size.
+      own.n = numberOf(you); own.v = ownFigure(own.n); own.wears = undefined;
+      const colour = wwwadCleanColour(entered && entered.colour ? entered.colour : net.colour);       // the colour they came in with, which the panel may since have moved from
       // They are seen in their figure if the server holds it. (If it does not, the file has just been sent, and they come in again.)
-      seenAs(avatars && avatars.held && net.figure && typeof wwwadAvatarRead === 'function' ? wwwadAvatarHash(net.figure.hash) : null);
+      seenAs(avatars && avatars.held && net.figure && typeof wwwadAvatarRead === 'function' ? wwwadAvatarHash(net.figure.hash) : null,
+        { s: own.v.s, tall: own.v.tall, colour });
     });
     net.client.on('join', join);
     net.client.on('leave', leave);

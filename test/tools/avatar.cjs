@@ -21,7 +21,9 @@
 // cat, whose eyes are a third of a metre from the ground, their view should be from there (`worn` to wwwadVisitors, which a site
 // that walks hands to the walking library's setBody). The tool checks that the page's camera is lower than it was, and writes
 // avatars_from_its_eyes.jpg, the other one seen from the cat's eyes. A page with no three.js camera at window.__dbg.camera is
-// not judged, nor one whose test/site.cjs says `avatars: { eyes: false }` (a place that is swum, say). How the sending and
+// not judged, nor one whose test/site.cjs says `avatars: { eyes: false }` (a place that is swum, say). Before that, in the
+// site's own figure: it is drawn a little larger or smaller for each visitor, and the view should have moved up or down by
+// as much when they joined in (`worn` is handed that size as well; `sizes: false` for a site that sizes them its own way). How the sending and
 // the refusals behave in every case is tested once, in wwwad-core, and not here.
 //
 // What it needs of the page, besides window.__ready and window.__dbg.view(shot) (docs/TESTING.md):
@@ -33,6 +35,7 @@
 //   avatars: { at: [x, y, z],             the middle of a clear stretch of floor at least five metres wide, where they stand in a row
 //              view: { walk: [x, z], yaw },    a shot for __dbg.view, some five metres off, that looks at them
 //              eyes: false,               optional: this site does not put a wearer's view at the figure's eyes, and is not judged on it
+//              sizes: false,              optional: this site draws its own figures all one size, or sizes them in its own way, and is not judged on that
 //              cfg: { ... } }             optional: more test settings for the page that joins in, which draws all the time:
 //                                         a heavy scene thinned out, as for the voice test, so that pictures of it do not time out
 // The row runs across the view, and the figures face the camera. `facing` (degrees, as a visitor's heading) may be given if
@@ -147,6 +150,10 @@ const COLOURS = ['#ff2e88', '#2ee6ff', '#ffb02e', '#7dff5a'];
   const settled = async () => { for (let tries = 0; ; tries++) { try { await live.waitForFunction('window.__ready === true && !window.__before', null, { timeout: 120000 }); return; } catch (err) { if (tries > 5 || !/context|navigat/i.test(err.message)) throw err; } } };
   await live.goto(server.http); await settled();
   await until('document.body.dataset.net === "watch"', null, 60000);
+  const cameraHeight = () => live.evaluate(() => { const c = window.__dbg && window.__dbg.camera; return c && c.position && typeof c.position.y === 'number' ? c.position.y : null; });
+  await live.evaluate((shot) => { window.__dbg.view(shot); }, said.view);
+  await live.waitForTimeout(500);
+  const heightWatching = await cameraHeight();             // how high the view is before they are anyone: the site's own figure at its middle size
   // Sign in (to the stand-in for Google and back, which loads the page again) and join in under a name, as voice.cjs does.
   await live.evaluate(() => { window.__before = true; });
   const back = live.waitForResponse((r) => r.url().includes('/auth/google/callback'), { timeout: 120000 });
@@ -155,7 +162,7 @@ const COLOURS = ['#ff2e88', '#2ee6ff', '#ffb02e', '#7dff5a'];
   check('the visitor signs in and joins in', await until('document.body.dataset.net === "on"'));
   await live.evaluate((shot) => { window.__dbg.view(shot); }, said.view);
   await live.waitForTimeout(500);
-  const heightBefore = await live.evaluate(() => { const c = window.__dbg && window.__dbg.camera; return c && c.position && typeof c.position.y === 'number' ? c.position.y : null; });      // how high the view is in the site's own figure
+  const heightBefore = await cameraHeight();               // how high the view is in the site's own figure, at the size it is drawn for this visitor
 
   const walker = fs.readFileSync(path.join(CORE, 'test', 'avatars', 'walker.glb'));
   const ben = wwwadConnect({ url: server.ws, headers: { Cookie: await server.cookieFor('ben@example.com') } });
@@ -163,6 +170,18 @@ const COLOURS = ['#ff2e88', '#2ee6ff', '#ffb02e', '#7dff5a'];
   const spot = { p: said.at, yaw: (facing * 180 / Math.PI + 360) % 360 };
   const welcome = await new Promise((done) => { ben.on('welcome', done); ben.enter({ name: 'Ben', colour: COLOURS[0] }, spot); });
   check('the place takes avatars: its place.json says "avatars": true', !!welcome.avatars, welcome.avatars);
+  // The site's own figure is drawn a little larger or smaller for each visitor (wwwad-visitors.js: v.s and v.tall, made from
+  // the id of their stay, and written out again here), and the view should be at the eyes of the one drawn for this visitor.
+  const ada = [...there.values()].find((p) => p.appearance.name === 'Ada');
+  const n = ada ? (typeof ada.id === 'number' ? Math.abs(ada.id | 0) : [...String(ada.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)) : 0;
+  const larger = (0.95 + (n * 7 % 9) / 100) * (0.96 + (n * 5 % 10) / 100) - 1;
+  if (said.eyes === false || said.sizes === false || heightBefore === null || heightWatching === null || !ada || Math.abs(larger) < 0.01) {
+    console.log('  (not judged: whether the view is at the eyes of the site\'s own figure as it is drawn for this visitor' + (said.eyes === false || said.sizes === false ? ', which test/site.cjs says this site does not do)' : !ada ? ', the other one not having been told of them)' : heightBefore === null || heightWatching === null ? ', the page having no camera at window.__dbg.camera)' : ', who is drawn at the middle size)'));
+  } else {
+    const eyes = (heightBefore - heightWatching) / larger;  // where the figure's eyes would be at scale 1, if the view moved for the size alone
+    check('the view is at the eyes of the site\'s own figure as it is drawn for this visitor, ' + (Math.abs(larger) * 100).toFixed(1) + ' per cent ' + (larger > 0 ? 'larger' : 'smaller') + ' than the middle size (`worn` is handed that size too: docs/AVATARS.md, "Seeing from its eyes")',
+      eyes > 0.4 && eyes < 2.6, { watching: heightWatching, joined: heightBefore, larger });
+  }
   if (welcome.avatars) {
     const taken = await ben.sendAvatar(walker);
     ben.enter({ name: 'Ben', colour: COLOURS[0], avatar: taken.avatar }, spot);
@@ -189,7 +208,7 @@ const COLOURS = ['#ff2e88', '#2ee6ff', '#ffb02e', '#7dff5a'];
     let found = false; for (let i = 0; i < 100 && !found; i++) { found = [...there.values()].some((p) => p.appearance.name === 'Ada' && typeof p.appearance.avatar === 'string'); if (!found) await live.waitForTimeout(100); }
     check('and when the visitor presses Change, the other one is told that they wear it', found, [...there.values()]);
     // Seeing from its eyes. The view was put at `said.view` above, and nothing has moved the visitor since.
-    const height = () => live.evaluate(() => { const c = window.__dbg && window.__dbg.camera; return c && c.position && typeof c.position.y === 'number' ? c.position.y : null; });
+    const height = cameraHeight;
     if (said.eyes === false || heightBefore === null) console.log('  (not judged: whether the visitor now sees from the figure\'s eyes' + (said.eyes === false ? ', which test/site.cjs says this site does not do)' : ', the page having no camera at window.__dbg.camera)'));
     else {
       let now = heightBefore; for (let i = 0; i < 100 && !(now < heightBefore - 0.3); i++) { await live.waitForTimeout(100); now = await height(); }

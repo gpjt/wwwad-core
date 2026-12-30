@@ -431,6 +431,15 @@ async function figures(browser, file) {
   const told = () => page.evaluate(() => ({ told: window.__plain.wornTold, worn: window.__plain.net.worn && { eyes: window.__plain.net.worn.eyes, top: window.__plain.net.worn.top } }));
   let t = await told();
   check('the site has not been told that she wears anything: a figure chosen in the panel is not yet worn', t.told.length === 0 && t.worn === null, t);
+  // How the site's own figure is drawn for her: a little larger or smaller than the next one's, made from the id of her
+  // stay as every other page makes it (the sum is written out again here), so that a site can put her view at its eyes.
+  const sizeFor = (id) => { const n = typeof id === 'number' ? Math.abs(id | 0) : [...String(id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7); return { s: 0.95 + (n * 7 % 9) / 100, tall: 0.96 + (n * 5 % 10) / 100 }; };
+  const drawn = async () => { const d = await page.evaluate(() => ({ told: window.__plain.drawnTold, you: window.__plain.net.client.you, as: window.__plain.net.drawnAs, self: window.__plain.self() })); d.last = d.told[d.told.length - 1]; d.size = sizeFor(d.you); return d; };
+  const heSees = (id) => { const her = [...seen.values()].find((p) => p.id === id); return her ? her.appearance.colour : null; };
+  const sized = (d, figure) => !!d.last && d.last.s === d.size.s && d.last.tall === d.size.tall && d.last.colour === heSees(d.you) && d.last.figure === figure && JSON.stringify(d.as) === JSON.stringify({ s: d.size.s, tall: d.size.tall, colour: d.last.colour });      // the colour he sees her in, whatever the panel now shows
+  let d = await drawn(); const stay1 = d.you, calls1 = d.told.length;
+  check('but it was told, when she came in, how its own figure is drawn for her: the size every other page draws her, and her colour', sized(d, false) && d.last.colour === myColour, d);
+  check('    and her own figure in the frame is that size', !!d.self && d.self.s === d.size.s && d.self.tall === d.size.tall, d);
   await change();
   check('Change: he sees her come back in wearing it, where she stood, under the name in the panel', await eventually(() => [...seen.values()].some((p) => p.appearance.name === 'Ada Again' && p.appearance.avatar === walkerHash && p.p[0] === where[0] && p.p[2] === where[1])), [...seen.values()]);
   check('the file is kept in this browser, with its hash and its name', JSON.stringify(await kept()) === JSON.stringify({ name: 'walker.glb', hash: walkerHash, triangles: 702, file: Math.ceil(walker.length / 3) * 4 }), await kept());
@@ -438,9 +447,13 @@ async function figures(browser, file) {
   check('and the site is told what she is seen as, once: the figure, with where it sees from (nine tenths of the way up, since the file marks no eyes) and how far it reaches',
     (await until(page, () => window.__plain.wornTold.length === 1)) && (t = await told()).told[0].marked === false && t.told[0].top > 1.7 && JSON.stringify(t.told[0].eyes) === JSON.stringify([0, 0.9 * t.told[0].top, 0])
     && t.told[0].fore > 0.1 && t.told[0].fore < 0.25 && t.told[0].aft > 0.1 && t.told[0].aft < 0.25 && !!t.worn && t.worn.top === t.told[0].top, t);
+  d = await drawn(); const stay2 = d.you;
+  check('    with the size the Plain would draw her now, this being a new stay, and the colour she changed to', stay2 !== stay1 && sized(d, true) && d.told.length > calls1 && d.last.colour !== myColour, d);
   await openYou(); await page.fill('#name', 'Ada'); await change();
   await adaWears(walkerHash); await sleep(300);
-  check('a change of name alone tells the site nothing more', (t = await told()).told.length === 1, t);
+  check('a change of name alone tells the site of no other figure', (t = await told()).told.length === 1, t);
+  d = await drawn();
+  check('    but it is a new stay, and the site is told the size she is drawn now', d.you !== stay2 && sized(d, true), d);
   check('and Change with nothing chosen leaves her in it', (await adaWears(walkerHash)) && (await kept()).hash === walkerHash, adaAsBenSeesHer());
 
   await openYou();
@@ -655,10 +668,12 @@ async function figures(browser, file) {
 
   console.log('--- figures: a site that does not ask to be shown the visitor\'s own');
   const page3 = await context2.newPage();
-  await page3.addInitScript(() => { window.__PLAIN_TEST__ = { noSelf: true }; });
+  await page3.addInitScript(() => { window.__PLAIN_TEST__ = { noSelf: true, oneSize: true }; });
   await page3.goto(none.http); await ready(page3);
   await until(page3, 'document.body.dataset.net === "on"');
   await page3.click('#chat .wwwad-me'); await sleep(500);
+  check('a site whose dress() makes everyone one size is told that size for its own visitor, and not the one made from her id',
+    await page3.evaluate(() => { const told = window.__plain.drawnTold, last = told[told.length - 1]; return told.length >= 1 && last.s === 1 && last.tall === 1 && last.figure === false && /^#[0-9a-f]{6}$/.test(last.colour); }), await page3.evaluate(() => window.__plain.drawnTold));
   check('without `self`, the panel opens and the site is handed nobody, with no frame', await page3.evaluate(() => !document.getElementById('who').hidden && window.__plain.self() === null && window.__plain.net.drawn === 0 && !document.querySelector('.wwwad-self')), await page3.evaluate(() => [window.__plain.self(), window.__plain.net.drawn]));
   await context2.close(); await none.stop();
 }

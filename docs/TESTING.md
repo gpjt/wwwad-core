@@ -169,7 +169,12 @@ design note)
   `window.__dbg.camera` (a three.js camera: `position.y`), and a page
   without one is not judged; nor is a site whose `test/site.cjs`
   says `avatars: { eyes: false }`, which is for a place where the
-  view is not put at a wearer's eyes (one that is swum, say).
+  view is not put at a wearer's eyes (one that is swum, say). It
+  reads the same height before the visitor has joined in and after,
+  and checks that the view moved as the size of the site's own
+  figure for them says it should (`worn`'s second argument); `sizes:
+  false` there is for a site that draws everyone one size, or sizes
+  them in its own way.
 - `window.__dbg.loaded()` is optional, and is for a page whose scene
   draws with files that arrive after it is ready. It returns a promise
   that settles when every one of them has arrived or been given up.
