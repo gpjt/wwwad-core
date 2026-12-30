@@ -43,11 +43,16 @@ real Google:
   what Google says about it.
 
 - **A site open to everyone** (a list of those kept out, 30 December
-  2026): tried only by the tests, against their stand-in for Google.
+  2026): three deployed sites were opened that day, the app still in
+  "Testing". An account that was on no list, the same one as on the
+  22nd, signed in and joined in; an address put in the list was
+  turned away and told so; and the log gave the address behind a
+  name, by the command in "Keeping someone out of an open site".
 
 Not known to have been tried: a client for each site; an app that has
-been published ("In production"); a stranger signing in to an open
-site with the real Google. **Nobody but
+been published ("In production"); more than a handful of different
+people signing in to an open site, which is what would show whether
+Google limits their number. **Nobody but
 the people who wrote this guide has yet followed it from the start.**
 
 What it rests on: the rules for clients and redirect addresses were
