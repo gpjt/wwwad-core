@@ -404,6 +404,38 @@ test('a client is told that a place takes avatars as it connects, and someone si
   assert.match((await sent).avatar, /^[0-9a-f]{64}$/);
 });
 
+test('a client says when it is on its way back in after a change of its own, and not when the connection was lost', async (t) => {
+  // For the voice code, which keeps a microphone open across the one and lets it go at the other.
+  let server = await startServer({ place: PLACE });
+  const [ada] = await clients(server, ['ada@example.com']);
+  t.after(async () => { ada.close(); await server.stop(); });
+  let adaIn = next(ada, 'welcome');
+  ada.enter({ name: 'Ada' }, START);
+  assert.equal(ada.changing, false, 'entering for the first time is no change');
+  await adaIn;
+  const states = []; ada.on('status', ({ state }) => states.push([state, ada.changing]));
+  adaIn = next(ada, 'welcome');
+  ada.enter({ name: 'Ada Lovelace' }, START);
+  assert.equal(ada.changing, true);
+  await adaIn;
+  assert.equal(ada.changing, false, 'back in');
+  assert.deepEqual(states, [['connecting', true], ['open', true], ['present', false]]);
+  states.length = 0;
+  const lost = next(ada, 'status', ({ state }) => state === 'closed');
+  const port = server.port; await server.stop(); await lost;
+  assert.deepEqual(states[0], ['closed', false], 'a server that went away is a connection lost');
+  server = await startServer({ place: PLACE, port });
+  await next(ada, 'welcome', () => true, 20000);
+  assert.ok(states.every(([, changing]) => !changing), 'and coming back from that is no change of its own: ' + JSON.stringify(states));
+  // Changing, and the server is not there to come back to.
+  const down = next(ada, 'status', ({ state }) => state === 'closed', 20000);
+  const stopping = server.stop();
+  ada.enter({ name: 'Ada' }, START);
+  await down; await stopping;
+  assert.equal(ada.changing, false, 'a change that found no server is a connection lost');
+  server = await startServer({ place: PLACE, port });
+});
+
 test('a bot sends a figure and wears it, as anyone does', async (t) => {
   const key = 'k'.repeat(40);
   const server = await startServer({ place: avatarPlace(), bots: { Echo: key } });

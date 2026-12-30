@@ -269,6 +269,23 @@ const { check, finish } = checker();
   check('she presses "Turn it on": the microphone is on, the notice is gone, and Ben hears her', (await until(ada, '__plain.voice.stats().sending && __plain.voice.stats().microphone')) && (await ui(ada)).note === ''
     && (await until(ben, `(() => { const s = __plain.voice.stats(); window.__m2 = window.__m2 === undefined ? s.received : window.__m2; return s.received > window.__m2 + 20; })()`, 15000)), await ui(ada));
 
+  console.log('--- a change of name: the microphone stays on');
+  // The You panel's Change brings the visitor back into the place on a new connection. Until 30 December 2026 that let the
+  // microphone go, and whoever put on an avatar had to turn it on again. Now it is kept open across the change: the same
+  // microphone, never asked for again, with the button as it was and no notice.
+  await ada.evaluate(() => {
+    const m = navigator.mediaDevices, ask = m.getUserMedia.bind(m); window.__asked = 0; m.getUserMedia = (...a) => { window.__asked++; return ask(...a); };
+    window.__offAt = []; window.__watch = setInterval(() => { const s = __plain.voice.stats(), mic = document.querySelector('.wwwad-mic'); if (!s.microphone || !s.sending || mic.getClientRects().length === 0 || mic.getAttribute('aria-pressed') !== 'true') window.__offAt.push(Date.now()); }, 15);
+    window.__youWas = __plain.net.client.you;
+  });
+  const heardAsNew = ben.evaluate(() => new Promise((done) => { const was = new Set(__plain.voice.stats().speakers.map((s) => s.id)), t0 = Date.now(); const timer = setInterval(() => { const s = __plain.voice.stats().speakers.find((one) => !was.has(one.id) && one.played > 0); if (s || Date.now() - t0 > 20000) { clearInterval(timer); done(!!s); } }, 50); }));
+  await ada.click('#chat .wwwad-me'); await ada.fill('#name', 'Ada Lovelace'); await ada.click('#chat .wwwad-go');
+  check('Ada changes her name: she is back in the place on a new connection', await until(ada, 'document.body.dataset.net === "on" && __plain.net.client.you !== null && __plain.net.client.you !== window.__youWas'), await ada.evaluate(() => [__plain.net.client.you, window.__youWas]));
+  check('and Ben hears her again, as the newcomer she is to his page, without her touching anything', await heardAsNew, await stats(ben));
+  const across = await ada.evaluate(() => { clearInterval(window.__watch); return { off: window.__offAt.length, asked: window.__asked }; });
+  check('her microphone was never let go, nor asked for again, and its button stayed on throughout', across.off === 0 && across.asked === 0 && (await stats(ada)).microphone && (await stats(ada)).sending, across);
+  check('with no notice', (await ui(ada)).note === '' && (await ui(ada)).micOn, await ui(ada));
+
   console.log('--- turning it off, and leaving');
   await ada.click('.wwwad-mic');
   check('Ada presses the microphone again: it is let go, and she is still listening', (await until(ada, '!__plain.voice.stats().sending && !__plain.voice.stats().microphone')) && !(await ui(ada)).micOn && (await stats(ada)).connected);

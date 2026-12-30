@@ -125,6 +125,7 @@ function wwwadConnect(options) {
   let account = null, signIn = false;                      // who the server says we are signed in as, and whether this site has sign-in
   let voice = null;                                        // the place's settings for voice, as "welcome" gave them, or null: no voice here
   let avatars = null;                                      // what "welcome" said of avatars, or null: this place takes none
+  let changing = false;                                    // true from enter() by someone already present (a new name, colour or figure) until they are back in, or the connection fails
   let sending = null;                                      // a figure's file on its way: { bytes, resolve, reject, timer, socket (once its connection is asked for and given) }
   let watchers = 0, clearing = false;                      // how many are watching; and whether the 'leave' events now being sent are a clear-out and not people leaving
   let wanted = null;                                       // what enter() asked for, kept so a reconnect can ask again
@@ -186,6 +187,7 @@ function wwwadConnect(options) {
       forgetEveryone();
       you = m.you; me = { id: you, appearance: wanted ? wanted.appearance : {} }; voice = asVoice(m.voice); avatars = asAvatars(m.avatars);
       for (const each of Array.isArray(m.people) ? m.people : []) { const person = asPerson(each); if (person && person.id !== you) people.set(person.id, person); }
+      changing = false;
       setState('present');
       emit('welcome', { you, p: isPosition(m.p) ? m.p : null, yaw: isNumber(m.yaw) ? m.yaw : 0, pitch: isNumber(m.pitch) ? m.pitch : 0, people: [...people.values()], voice, avatars });
       for (const person of people.values()) emit('join', person);
@@ -277,6 +279,7 @@ function wwwadConnect(options) {
   function closed(s) {
     if (s !== socket && s !== null) return;                // an old socket we already let go of
     socket = null;
+    changing = false;                                      // if they were on their way back in, they are not now: this is a connection lost
     setState('closed');                                    // status first, so a site can tell "everyone left" from "we lost the server"
     forgetEveryone(); sendingLost();
     if (finished) return;
@@ -310,11 +313,12 @@ function wwwadConnect(options) {
     get signIn() { return signIn; },
     get voice() { return voice; },
     get avatars() { return avatars; },
+    get changing() { return changing; },                   // on the way back in after enter() by someone already present: for the voice code, which keeps a microphone open across it
     sendAvatar,
     get clearing() { return clearing; },                   // true inside a 'leave' event that is the list being emptied (we left, joined, or lost the server)
     enter(appearance, at) {
       wanted = { appearance: appearance || {}, at: at || null }; latest = at || null; sent = null;
-      if (you !== null) { drop(); forgetEveryone(); sendingLost(); failures = 0; open(); }      // already present under another name: start again
+      if (you !== null) { changing = true; drop(); forgetEveryone(); sendingLost(); failures = 0; open(); }      // already present under another name: start again
       else if (socket && socket.readyState === 1) hello();
       else if (!socket) { failures = 0; open(); }
     },
@@ -322,11 +326,11 @@ function wwwadConnect(options) {
     say(text) { if (you !== null) send({ type: 'say', text: String(text) }); return you !== null; },
     askForVoice() { const can = you !== null && voice !== null; if (can) send({ type: 'voice' }); return can; },
     leave() {
-      wanted = null; latest = null;
+      wanted = null; latest = null; changing = false;
       if (you === null) return;
       drop(); setState('closed'); forgetEveryone(); sendingLost(); failures = 0; open();
     },
-    close() { finished = true; clearTimeout(retryTimer); clearInterval(sendTimer); drop(); setState('closed'); forgetEveryone(); sendingOver('reject', new Error('the connection was closed')); },
+    close() { finished = true; changing = false; clearTimeout(retryTimer); clearInterval(sendTimer); drop(); setState('closed'); forgetEveryone(); sendingOver('reject', new Error('the connection was closed')); },
   };
 }
 

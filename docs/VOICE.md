@@ -124,8 +124,13 @@ What a visitor then has:
   It is off on every arrival and is never turned on from memory or by
   a link: nothing leaves a microphone before its owner presses that
   button in this visit, and the browser asks as well. It is let go the
-  moment they stop being a denizen. Turning it on turns the sound on
-  too, and says so.
+  moment they stop being a denizen, with one case apart: a change
+  they have just made themselves, of name, colour or avatar, brings
+  them back into the place on a new connection, and the microphone is
+  kept open across that, for eight seconds at the most (since 30
+  December 2026; before, whoever put on an avatar had to turn their
+  microphone on again). Turning it on turns the sound on too, and
+  says so.
 - Their browser remembers what they changed, for that site, and
   nothing else.
 

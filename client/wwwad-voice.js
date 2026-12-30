@@ -42,7 +42,8 @@
 //                                           // 'dropped' when the microphone was let go because the visitor stopped being a denizen
 //     notice: (text) => {},                 // optional: something the visitor should be told (a browser that cannot do it)
 //   });
-//   voice.available                         // true while the visitor is a denizen and the place has voice
+//   voice.available                         // true while the visitor is a denizen and the place has voice (and for the moment it
+//                                           // takes someone speaking to come back in under a new name, colour or figure)
 //   voice.listen(on), voice.listening       // hear the people nearby, or not. Call it from a press or a key: a browser will not
 //                                           // start sound before one
 //   voice.speak(on), voice.sending          // open the microphone, or let it go. A promise: it fails with an Error whose message
@@ -205,11 +206,28 @@ function wwwadVoice(o) {
   }
   const settle = (what) => { if (wanted()) connect(); else disconnect(); changed(what); };
 
-  client.on('welcome', ({ voice }) => { settings = voice || null; if (!settings) dropped(); else settle(); });
+  client.on('welcome', ({ voice }) => { notHolding(); settings = voice || null; if (!settings) dropped(); else settle(); });
   // The moment someone stops being a denizen (they left, or the server went away, if only to restart) the microphone is let
   // go: nobody should find their microphone open again later without having asked. Coming back, they ask again. Listening
   // is only a wish, and takes up again by itself when they are a denizen once more.
-  client.on('status', ({ state }) => { if (state !== 'present') { settings = null; dropped(); } });
+  //
+  // One case apart: a change the visitor has just made themselves, of name, colour or figure. The client comes back into the
+  // place on a new connection to make it (client.changing), and is back within a second. The microphone is kept open across
+  // that, for HOLD_MS at the most: they turned it on in this visit, have not turned it off, and never left. Nothing is sent
+  // meanwhile, there being nowhere to send it. If they are not back in time, or the connection fails, it is let go as above.
+  // (Until 30 December 2026 it was let go here too, and whoever put on a figure had to turn their microphone on again.)
+  const HOLD_MS = 8000;
+  let holding = null;
+  function notHolding() { clearTimeout(holding); holding = null; }
+  client.on('status', ({ state }) => {
+    if (state === 'present') return;
+    settings = null;
+    if (client.changing && sending) {
+      if (!holding) { holding = setTimeout(() => { holding = null; if (!settings) dropped(); }, HOLD_MS); disconnect(); changed(); }
+      return;
+    }
+    notHolding(); dropped();
+  });
   function dropped() { const was = sending; stopSending(was ? 'dropped' : undefined); }
   client.on('voice', ({ url }) => opened(url));
   client.on('leave', (person) => forgetSpeaker(person.id));
@@ -522,6 +540,7 @@ registerProcessor('wwwad-voice-chop', Chop);`;
     socket.send(packet); count.sent++; count.sentBytes += packet.length;
   }
   function stopSending(what) {
+    notHolding();
     const m = mic; mic = null; sending = false;
     if (m) {
       m.node.port.onmessage = null;
@@ -570,7 +589,7 @@ registerProcessor('wwwad-voice-chop', Chop);`;
   }
 
   return {
-    get available() { return !!settings; }, get listening() { return listening; }, get sending() { return sending; }, listen, speak,
+    get available() { return !!settings || !!holding; }, get listening() { return listening; }, get sending() { return sending; }, listen, speak,
     get beingSent() { return !!mic && mic.step - 1 <= mic.openUntil; },
     // Whoever is being heard at this moment: how far off each is, and how loud they are being played (0 to 1). For the sound
     // menu to show, so that what the page means to do can be set beside what is heard.
@@ -582,7 +601,7 @@ registerProcessor('wwwad-voice-chop', Chop);`;
       if (meter) { const wave = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(wave); for (const v of wave) peak = Math.max(peak, Math.abs(v)); }
       const loudest = (a) => { const wave = new Float32Array(a.fftSize); let most = 0; a.getFloatTimeDomainData(wave); for (const v of wave) most = Math.max(most, Math.abs(v)); return most; };
       const now = ctx ? ctx.currentTime : 0;
-      return Object.assign({ ears: ears ? ears.map(loudest) : null, available: !!settings, listening, sending, microphone: !!mic && mic.stream.getTracks().some((t) => t.readyState === 'live'), connected: !!socket && socket.readyState === 1, peak, context: ctx ? ctx.state : null,
+      return Object.assign({ ears: ears ? ears.map(loudest) : null, available: !!settings || !!holding, listening, sending, microphone: !!mic && mic.stream.getTracks().some((t) => t.readyState === 'live'), connected: !!socket && socket.readyState === 1, peak, context: ctx ? ctx.state : null,
         gateOpen: !!mic && mic.step - 1 <= mic.openUntil, room: mic ? mic.room : null, loud: mic ? mic.loud : null,
         // For each voice: what hearing() gives, and what is set on its sound (`set`), how far behind it is played and how much
         // of it is waiting to be played, in seconds.
