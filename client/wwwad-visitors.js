@@ -16,7 +16,10 @@
 // before, and is still signed in, becomes a denizen as soon as the page
 // connects, under the name and colour the browser remembers. A denizen has a
 // "You" button beside Chat, which opens the panel again to change either, or
-// to sign out and go back to watching.
+// to sign out and go back to watching. Where the site has a page that says
+// what it does with a visitor's data, a "Privacy" link to it stands beside the
+// button for as long as the button is there: that is, until they have joined
+// in, and so before anything about them has reached the server.
 //
 // The site draws the people. Each frame it is handed the list and draws a
 // figure of its own for each: that is all it has to supply, with where the
@@ -42,6 +45,7 @@
 //     worn(figure, drawn) { ... },          // optional: the visitor has come in wearing this figure of their own, or (null) the site's own, drawn so: see "Seeing from its eyes" below
 //     labels, who, nameBox, swatchRow, chat,                    // elements of the page: see "The page" below
 //     joinLabel: 'Join in', signInLabel: 'Sign in with Google',    // optional: the words on the button
+//     privacy: 'https://example.org/privacy.html',              // optional: the address of the site's privacy page, for a "Privacy" link beside that button. Left out, there is no link
 //     signInPath: '/auth/google/login', signOutPath: '/auth/signout',    // optional: where on the site's server signing in starts, and signing out
 //     chatOptions: { buttonClass, onOpen, onClose },            // passed to wwwadChat
 //     onStatus(state) { ... },              // optional: the client's state changed
@@ -197,6 +201,13 @@
 // Its colours: --wwwad-text behind, --wwwad-bot-text for the letters.
 function wwwadBotMark() { const mark = document.createElement('span'); mark.className = 'wwwad-bot'; mark.textContent = 'BOT'; return mark; }
 
+// An address a link may hold, or '' if what was given is not the address of a web page. It is the site's own option that
+// comes here, and a slip in it must still not put anything but http or https in a link: "javascript:" is an address too.
+function wwwadWebAddress(text) {
+  if (typeof text !== 'string' || !text) return '';
+  try { const u = new URL(text, location.href); return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : ''; } catch (err) { return ''; }
+}
+
 const WWWAD_SWATCHES = ['#2ee6ff', '#ff2e88', '#b06bff', '#3dff8e', '#ffb02e', '#f5f0e4'];
 
 const WWWAD_VISITORS_CSS = `
@@ -211,6 +222,8 @@ const WWWAD_VISITORS_CSS = `
 :where(.wwwad-who) { box-sizing: border-box; max-width: 100%; pointer-events: auto; padding: 12px 14px; border-radius: 14px; background: var(--wwwad-panel, rgba(20, 20, 24, 0.72)); border: 1px solid var(--wwwad-edge, rgba(244, 244, 244, 0.25)); }
 :where(.wwwad-who) .wwwad-who-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 :where(.wwwad-chat.open) .wwwad-me { display: none; }
+/* The link to the site's privacy page: quiet, beside the button that signs in or joins in. No display is set here, so that the hidden attribute still hides it. */
+:where(.wwwad-chat) .wwwad-privacy { pointer-events: auto; font-size: 12.5px; padding: 6px 10px; border-radius: 999px; background: var(--wwwad-panel, rgba(20, 20, 24, 0.72)); color: var(--wwwad-dim, rgba(244, 244, 244, 0.75)); text-decoration: underline; }
 :where(.wwwad-who) .wwwad-who-where { display: flex; align-items: center; gap: 0.5em; margin: 8px 0 6px; font-size: 13px; color: var(--wwwad-dim, rgba(244, 244, 244, 0.75)); cursor: pointer; }
 :where(.wwwad-who) .wwwad-who-where[hidden] { display: none; }
 /* The chat is not shown while there is no connection. With the panel open it is, so that the panel does not blink out and back when a phone lets go of the connection for a moment. */
@@ -652,6 +665,10 @@ function wwwadVisitors(o) {
     const JOIN = o.joinLabel || 'Join in', SIGN_IN = o.signInLabel || 'Sign in with Google';
     const who = o.who, joinBtn = button(SIGN_IN, net.chat.foot);
     joinBtn.classList.add('wwwad-join'); who.classList.add('wwwad-who'); who.hidden = true; o.chat.appendChild(who);
+    // The site's privacy page, if it gave its address: a link beside that button, shown whenever the button is. It opens in a
+    // tab of its own, so that the visitor does not lose their place, and the page it opens is told nothing of this one.
+    const privacyAt = wwwadWebAddress(o.privacy), privacyLink = privacyAt ? document.createElement('a') : null;
+    if (privacyLink) { privacyLink.className = 'wwwad-privacy'; privacyLink.textContent = 'Privacy'; privacyLink.href = privacyAt; privacyLink.target = '_blank'; privacyLink.rel = 'noopener noreferrer'; privacyLink.hidden = true; net.chat.foot.appendChild(privacyLink); }
     const whereRow = document.createElement('label'); whereRow.className = 'wwwad-who-where'; who.appendChild(whereRow);      // in the panel before joining in as well as after: it is one panel (decision 34)
     where.tick = document.createElement('input'); where.tick.type = 'checkbox'; where.tick.checked = net.positionShown; whereRow.appendChild(where.tick); whereRow.appendChild(document.createTextNode('Show my position'));
     where.tick.addEventListener('change', () => net.showPosition(where.tick.checked));
@@ -680,6 +697,7 @@ function wwwadVisitors(o) {
     const offer = () => {                                  // the buttons: for a watcher, whichever step comes next; for a denizen, a way back to the panel
       joinBtn.textContent = net.account ? JOIN : SIGN_IN;
       joinBtn.hidden = !(net.state === 'open' && !net.wantIn && who.hidden && (net.account || net.signIn));
+      if (privacyLink) privacyLink.hidden = joinBtn.hidden;
       meBtn.hidden = !(net.present && who.hidden);
     };
     const openJoin = () => {

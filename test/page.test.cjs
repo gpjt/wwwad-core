@@ -345,7 +345,49 @@ async function real(browser, file) {
     (await until(keptOut.pg, () => [...document.querySelectorAll('#chat .wwwad-line')].some((l) => l.textContent === 'That Google account may not join in here, so you are still watching.')))
     && (await until(keptOut.pg, 'document.body.dataset.net === "watch"')) && await keptOut.pg.evaluate(() => document.getElementById('who').hidden), await lines(keptOut.pg));
   check('with no errors on either page', newcomer.errs5.length === 0 && keptOut.errs5.length === 0, [newcomer.errs5, keptOut.errs5]);
-  await newcomer.ctx.close(); await keptOut.ctx.close(); await open.stop();
+  await newcomer.ctx.close(); await keptOut.ctx.close();
+
+  console.log('--- a link to the site\'s privacy page');
+  // The link as a page shows it: null where there is none or it is hidden.
+  const privacy = (pg) => pg.evaluate(() => { const a = document.querySelector('#chat .wwwad-privacy'); if (!a) return null;
+    const shown = !a.hidden && getComputedStyle(a).display !== 'none' && a.getBoundingClientRect().width > 0, b = document.querySelector('#chat .wwwad-join');
+    return { shown, text: a.textContent, href: a.getAttribute('href'), target: a.target, rel: a.rel, tag: a.tagName, after: b.nextElementSibling === a, clicks: getComputedStyle(a).pointerEvents }; });
+  const withPrivacy = async (address, email) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 700 } }), pg = await ctx.newPage(), errs6 = [];
+    if (email) await asUser(ctx, email);
+    watch(pg, errs6);
+    await pg.addInitScript((a) => { window.__PLAIN_TEST__ = { privacy: a }; }, address);
+    await pg.goto(open.http); await ready(pg); await until(pg, 'document.body.dataset.net === "watch"');
+    return { ctx, pg, errs6 };
+  };
+  const none = await withPrivacy(undefined);
+  check('a site that gives no address has no link', (await button(none.pg, 'wwwad-join')) === 'Sign in with Google' && (await privacy(none.pg)) === null, await privacy(none.pg));
+  const told = await withPrivacy('https://example.org/privacy.html', 'carol@example.org');
+  await until(told.pg, () => { const a = document.querySelector('#chat .wwwad-privacy'); return a && !a.hidden; });
+  let link = await privacy(told.pg);
+  check('a watcher sees "Privacy" beside the button that signs in, before anything of theirs is sent', link && link.shown && link.text === 'Privacy' && link.after && link.clicks === 'auto' && (await button(told.pg, 'wwwad-join')) === 'Sign in with Google', link);
+  check('it leads to the address the site gave, in a tab of its own, and tells that page nothing of this one', link && link.tag === 'A' && link.href === 'https://example.org/privacy.html' && link.target === '_blank' && link.rel === 'noopener noreferrer', link);
+  check('and the row still fits a phone\'s width', await told.pg.evaluate(() => document.querySelector('#chat .wwwad-privacy').getBoundingClientRect().right <= innerWidth), await told.pg.evaluate(() => [document.querySelector('#chat .wwwad-privacy').getBoundingClientRect().right, innerWidth]));
+  const back6 = told.pg.waitForResponse((r) => r.url().includes('/auth/google/callback'), { timeout: 15000 });
+  await told.pg.click('#chat .wwwad-join'); await back6; await ready(told.pg);
+  await until(told.pg, '!document.getElementById("who").hidden');
+  await told.pg.keyboard.press('Escape'); await until(told.pg, 'document.getElementById("who").hidden');
+  link = await privacy(told.pg);
+  check('signed in and not yet joined in, it is still there, beside "Join in"', link && link.shown && (await button(told.pg, 'wwwad-join')) === 'Join in', [link, await button(told.pg, 'wwwad-join')]);
+  await told.pg.click('#chat .wwwad-join'); await told.pg.fill('#name', 'Carol'); await told.pg.press('#name', 'Enter');
+  await until(told.pg, 'document.body.dataset.net === "on"');
+  link = await privacy(told.pg);
+  check('once they have joined in it is gone, with the button', link && !link.shown && (await button(told.pg, 'wwwad-join')) === null && (await button(told.pg, 'wwwad-me')) === 'You', link);
+  for (const [bad, what] of [['javascript:alert(1)', 'a script'], ['data:text/html,<p>hello', 'a page written into the address'], ['', 'nothing'], [42, 'a number']]) {
+    const wrong = await withPrivacy(bad);
+    check('an address that is ' + what + ' makes no link', (await button(wrong.pg, 'wwwad-join')) === 'Sign in with Google' && (await privacy(wrong.pg)) === null && wrong.errs6.length === 0, [await privacy(wrong.pg), wrong.errs6]);
+    await wrong.ctx.close();
+  }
+  const near = await withPrivacy('/privacy.html');
+  await until(near.pg, () => { const a = document.querySelector('#chat .wwwad-privacy'); return a && !a.hidden; });
+  check('an address on the site itself is taken too', ((await privacy(near.pg)) || {}).href === open.http + 'privacy.html', await privacy(near.pg));
+  check('with no errors on any of these pages', none.errs6.length === 0 && told.errs6.length === 0 && near.errs6.length === 0, [none.errs6, told.errs6, near.errs6]);
+  await none.ctx.close(); await told.ctx.close(); await near.ctx.close(); await open.stop();
 }
 
 // Figures of a visitor's own (docs/AVATARS.md), with the real server. Ada is in the browser and Ben is a client in Node, as a bot would be.

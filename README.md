@@ -40,6 +40,9 @@ This repository holds what a site needs whatever it looks like:
   say what lies between two people (`between`: a wall, a floor, a
   shut door, a helmet radio), and each voice is made quieter, duller,
   centred or dry accordingly: "What lies between two people" there.
+- `docs/PRIVACY.md` what a site keeps, logs, stores in a browser and
+  sends to anyone, for whoever writes a site's privacy page; and the
+  "Privacy" link a site may show beside the button that signs in.
 - `docs/STATIC.md` static files: the pictures, models and sounds a site
   keeps beside its page. A site lists them in its `place.json`; its page
   asks for them by name (`client/wwwad-static.js`); the server serves

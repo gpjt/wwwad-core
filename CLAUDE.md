@@ -297,6 +297,10 @@ does not get it.
   secrets, session secrets, and the lists of allowed or blocked emails. They live in
   files outside it (`docs/SIGN-IN-SETUP.md`). Do not ask Giles to paste a
   secret into a conversation.
+- **What is kept about a visitor is written down.** A change to what
+  the server or the page keeps, logs, stores in a browser or sends to
+  anyone is a change to `docs/PRIVACY.md`, in the same commit. Sites'
+  privacy pages are written from it.
 - **Names and chat are untrusted text.** Use `wwwadCleanName`,
   `wwwadCleanText` and `wwwadCleanColour` from `client/wwwad.js`. The
   server cleans them, and a page must not rely on that: another site's

@@ -16,7 +16,7 @@
 // people who hear each other: "What lies between two people", below.
 // ===========================================================================
 
-const TEST = window.__PLAIN_TEST__ || {};                  // { portal: ':8770/' } points the portal at another site
+const TEST = window.__PLAIN_TEST__ || {};                  // { portal: ':8770/' } points the portal at another site; { privacy: 'https://…' } gives the Plain a privacy page
 const trial = window.__plainTrial || {};                   // what a test of voice asks of the page: see "voice, and the buttons for it", below
 const $ = (id) => document.getElementById(id);
 const HALF = 20, SPEED = 4;                                // the place is 40 m square (place.json's bounds); the visitor moves at 4 m/s, under the place's max_speed
@@ -145,6 +145,7 @@ const net = wwwadVisitors({
   dress: TEST.oneSize ? (v) => { v.s = v.tall = 1; } : undefined,       // a site that draws everyone the same size
   selfAt: (box) => [(box.left + box.size / 2 - canvas.clientWidth / 2) / scale, 0, (box.top + box.size / 2 - canvas.clientHeight / 2) / scale],
   labels: $('labels'), who: $('who'), nameBox: $('name'), swatchRow: $('swatches'), chat: $('chat'),
+  privacy: TEST.privacy,                                   // the address of a privacy page, where a test gives one
   chatOptions: { onOpen() { keys.clear(); }, onClose(byUser) { if (byUser) canvas.focus({ preventScroll: true }); } },      // typing is not walking
 });
 
