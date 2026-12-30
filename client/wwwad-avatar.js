@@ -14,6 +14,10 @@
 //   figure.triangles                             // a Uint16Array, three points a triangle, in the order of the parts
 //   figure.parts                                 // [{ colour: '#rrggbb', rgb: [r, g, b] (each 0 to 1), triangles: how many }]
 //   figure.top                                   // metres: how high it stands, for where its name goes
+//   figure.eyes                                  // [left, up, ahead] in metres: where it sees from as it stands, from the spot under its middle. From the
+//                                                // file's node called "eyes" if it has one (figure.marked is then true), and else nine tenths of the way
+//                                                // up, over its middle. A site that walks may put the view of whoever wears it there: wwwad-walk's setBody
+//   figure.fore, figure.aft                      // metres: how far it reaches ahead of its middle, and behind it, as it stands
 //   figure.movements                             // { walk: { seconds, speed }, ... }: what the file has; speed is null if it does not say
 //
 //   const body = wwwadAvatarBody(figure);        // one for each person wearing it: it keeps where their movements have got to
@@ -59,7 +63,8 @@
 const WWWAD_AVATAR_VERSION = 1;
 // As the server's limits (avatar.py), so that what it makes is always read. The header's length and how far off a number may be are
 // this file's own: enough for anything honest, and small enough that nothing worked out from them can overflow.
-const WWWAD_AVATAR_LIMITS = { header: 256 * 1024, nodes: 128, bones: 128, triangles: 5000, points: 15000, keys: 20000, seconds: 10, far: 1e4 };
+const WWWAD_AVATAR_LIMITS = { header: 256 * 1024, nodes: 128, bones: 128, triangles: 5000, points: 15000, keys: 20000, seconds: 10, far: 1e4,
+  box: { wide: 1, tall: 2, long: 2 } };                    // metres: the box every figure is drawn inside
 const WWWAD_AVATAR_MOVEMENTS = ['stand', 'walk', 'run', 'swim', 'always'];
 const WWWAD_AVATAR_MOMENTS = 16, WWWAD_AVATAR_ALWAYS_MOMENTS = 8;      // where the server measures a figure: wwwadAvatarMeasure does the same
 const WWWAD_PACES = { walk: 2.7, run: 5.6, swim: 2.7 };    // metres a second: what the walking library moves a person at
@@ -136,6 +141,17 @@ function wwwadAvatarRead(data) {
   if (!thing(header.size)) no('it does not say how big it is');
   const size = { wide: number(header.size.wide, 0, 1e6, 'its width'), tall: number(header.size.tall, 0, 1e6, 'its height'), long: number(header.size.long, 0, 1e6, 'its length') };
   const scale = number(header.scale, 1e-6, 1e6, 'its scale'), top = number(header.top, -L.far, L.far, 'how high it stands');
+  // Where it sees from. A file need not say, and a plain form made before 30 December 2026 never does: then nine tenths of the
+  // way up, over its middle. Whoever made the form, the place is kept inside the box that every figure is in, because a site
+  // may put its wearer's view there, and a view from outside the figure could be from the far side of a wall.
+  const within = (v, least, most) => Math.min(most, Math.max(least, v));
+  // How far it reaches ahead and behind as it stands is said since the same day; before, only its length over every movement was, and half of that is taken.
+  const tall = within(top, 0, L.box.tall), half = within(size.long * scale / 2, 0, L.box.long / 2), marked = header.eyes !== undefined && header.eyes !== null;
+  const said = header.reach !== undefined && header.reach !== null;
+  if (said && !(thing(header.reach) && [header.reach.ahead, header.reach.behind].every((v) => typeof v === 'number' && Number.isFinite(v)))) no('how far it reaches is not two numbers');
+  const fore = said ? within(header.reach.ahead, 0, half) : half, aft = said ? within(header.reach.behind, 0, half) : half;
+  if (marked && !(Array.isArray(header.eyes) && header.eyes.length === 3 && header.eyes.every((v) => typeof v === 'number' && Number.isFinite(v)))) no('where it sees from is not a place');
+  const eyes = marked ? [within(header.eyes[0], -L.box.wide / 2, L.box.wide / 2), within(header.eyes[1], 0, tall), within(header.eyes[2], -aft, fore)] : [0, 0.9 * tall, 0];
 
   // The rows of numbers, each starting at a multiple of four bytes. Each is copied out, so that it does not matter where in its
   // buffer the avatar began. (Numbers of more than one byte are read as this machine stores them, which is low byte first on
@@ -178,7 +194,7 @@ function wwwadAvatarRead(data) {
     if (t.across === 4) for (let k = 0; k < t.count; k++) unit(t.values, k * 4);
   }
   for (let i = 0; i < N; i++) unit(rest, i * 10 + 3);
-  return { points: P, triangles, parts, size, scale, top, movements,
+  return { points: P, triangles, parts, size, scale, top, eyes, marked, fore, aft, movements,
     inner: { nodes: N, bones: B, parents, rest, boneNodes, boneMatrices, at: points, held, shares, tracks } };
 }
 

@@ -32,7 +32,12 @@ The file is a glTF binary (.glb), and only this much of it is read:
   - for walk, run and swim, the speed in metres a second that the movement
     suits when played as made: a number called "speed" in the movement's
     "extras". A page plays the movement faster or slower by it, so that feet
-    keep step with the ground.
+    keep step with the ground;
+  - where it sees from: a node called "eyes" (capitals do not matter) that
+    carries no shape, which in Blender is an Empty put where the eyes are,
+    or a bone. Only where it is counts, as the figure stands, and not which
+    way it is turned. A site may put its wearer's view there. A file need
+    not have one.
 
 Everything the file holds must be inside it, and stored plainly: a file that
 points to other files, or needs an extension to unpack it, is refused. That
@@ -68,7 +73,11 @@ Every number is stored low byte first. The header says how long each row is:
                             "tracks": [[node, "t" or "r" or "s", keys, 1 if it steps or 0], ...]}, ...},
      "size": {"wide": .., "tall": .., "long": ..},     metres, over every movement, before scaling
      "scale": 1.0,                                     what to multiply the figure by to draw it
-     "top": 1.8}                                       how high it stands (not moving about), after scaling
+     "top": 1.8,                                       how high it stands (not moving about), after scaling
+     "reach": {"ahead": 0.2, "behind": 0.25},          how far it reaches ahead of its middle and behind it as it
+                                                       stands (not moving about), after scaling
+     "eyes": [0, 1.62, 0.08]}                          where it sees from as it stands, after scaling: metres to its
+                                                       left, up, and ahead of its middle. null if the file does not say
 
 and the rows are:
 
@@ -168,14 +177,16 @@ def _read(data, give_up_at):
     wanted = _wanted_movements(doc, notes)
     figure = _shapes(doc, numbers, nodes, parent, order, _moved_by(wanted, nodes), notes)
     _movements(figure, wanted, numbers, nodes, notes)
-    size, top = _measure(figure, give_up_at)
+    size, top, reach = _measure(figure, give_up_at)
     scale = _scale(size)
-    plain = _plain(figure, size, scale, top * scale)
+    eyes = _eyes(nodes, parent, order, figure, size, top, reach, scale, notes)
+    reach = {"ahead": round(reach[0] * scale, 4), "behind": round(reach[1] * scale, 4)}
+    plain = _plain(figure, size, scale, top * scale, reach, eyes)
     report = {
         "bytes": len(data), "plain_bytes": len(plain),
         "triangles": len(figure.triangles), "points": len(figure.points), "bones": max(len(figure.nodes), len(figure.bones)),
         "movements": {name: {"seconds": round(m.seconds, 3), "speed": m.speed} for name, m in figure.movements.items()},
-        "size": size, "scale": round(scale, 4), "top": round(top * scale, 3), "notes": notes,
+        "size": size, "scale": round(scale, 4), "top": round(top * scale, 3), "reach": reach, "eyes": eyes, "notes": notes,
     }
     return Avatar(plain, report)
 
@@ -741,8 +752,8 @@ def _at(track, when):
 
 # --- how big it is --------------------------------------------------------------------------------------------------
 
-def _bone_matrices(figure, movement, when, always, when_always):
-    """A matrix for each bone at one moment: where it takes the points it holds."""
+def _node_matrices(figure, movement, when, always, when_always):
+    """A matrix for each of the figure's nodes at one moment: where it is, and how turned and sized."""
     rest = [[place, turn, size] for _parent, place, turn, size in figure.nodes]
     for moving, at in ((movement, when), (always, when_always)):
         if moving is not None:
@@ -753,13 +764,20 @@ def _bone_matrices(figure, movement, when, always, when_always):
     for (above, *_), (place, turn, size) in zip(figure.nodes, rest):
         local = _compose(place, turn, size)
         world.append(local if above < 0 else _then(world[above], local))
+    return world
+
+
+def _bone_matrices(figure, movement, when, always, when_always):
+    """A matrix for each bone at one moment: where it takes the points it holds."""
+    world = _node_matrices(figure, movement, when, always, when_always)
     return [matrix if figure.place[node] < 0 else _then(world[figure.place[node]], matrix) for node, matrix in figure.bones]
 
 
 def _measure(figure, give_up_at=None):
     """How big the figure is over every movement, and how high it stands when it is not moving about.
 
-    Returns ({"wide", "tall", "long"}, top), in metres, before any scaling.
+    Returns ({"wide", "tall", "long"}, top, (how far it reaches ahead of its
+    middle as it stands, how far behind)), in metres, before any scaling.
     This is nearly all of the time a file takes, so it is here that one
     which has taken too long is given up on: ``give_up_at`` is when, by
     time.monotonic(), or None for never.
@@ -776,7 +794,7 @@ def _measure(figure, give_up_at=None):
     low, high = [math.inf] * 3, [-math.inf] * 3
 
     def take(matrices):
-        """Widen low and high by where the points are under these matrices, and return how high they reach."""
+        """Widen low and high by where the points are under these matrices, and return how high they reach, how far behind and how far ahead."""
         reach = ([], [], [])        # how far along x, y and z the points are found
         for bone, points in alone.items():
             m = matrices[bone]
@@ -797,14 +815,14 @@ def _measure(figure, give_up_at=None):
             reach[2].append(pz)
         for axis in range(3):
             low[axis], high[axis] = min(low[axis], min(reach[axis])), max(high[axis], max(reach[axis]))
-        return max(reach[1])
+        return max(reach[1]), min(reach[2]), max(reach[2])
 
     always = figure.movements.get("always")
     turns = ALWAYS_MOMENTS if always is not None and always.seconds > 0 else 1
     doing = [name for name in MOVEMENTS if name != "always" and name in figure.movements]
     if "stand" not in doing:
         doing.append(None)      # with no "stand", a figure stands as the file has it at rest
-    top = -math.inf
+    top, back, front = -math.inf, math.inf, -math.inf      # as it stands: how high, and how far along z each way
     for name in doing:
         movement = figure.movements.get(name)
         steps = MOMENTS if movement is not None and movement.seconds > 0 else 1
@@ -812,16 +830,58 @@ def _measure(figure, give_up_at=None):
             for j in range(turns):
                 if give_up_at is not None and time.monotonic() >= give_up_at:
                     raise Refused("it took too long to check: an avatar with fewer points or bones will be quicker")
-                up = take(_bone_matrices(figure, movement, movement.seconds * i / steps if movement else 0.0,
-                                         always, always.seconds * (j + i / steps) / turns if always else 0.0))
+                up, behind, ahead = take(_bone_matrices(figure, movement, movement.seconds * i / steps if movement else 0.0,
+                                                        always, always.seconds * (j + i / steps) / turns if always else 0.0))
                 if name in ("stand", None):
-                    top = max(top, up)
+                    top, back, front = max(top, up), min(back, behind), max(front, ahead)
     if not all(map(math.isfinite, low + high)):
         raise Refused("an avatar too big to measure")
     size = {"wide": round(2 * max(abs(low[0]), abs(high[0])), 4),
             "tall": round(high[1] - min(0.0, low[1]), 4),
             "long": round(2 * max(abs(low[2]), abs(high[2])), 4)}
-    return size, top
+    return size, top, (max(0.0, front), max(0.0, -back))
+
+
+EYES = "eyes"       # what the node that marks where a figure sees from is called
+
+
+def _eyes(nodes, parent, order, figure, size, top, reach, scale, notes):
+    """Where the figure sees from as it stands, if the file marks it: [left, up, ahead] in metres after scaling, or None.
+
+    The mark is a node called "eyes" that carries no shape. A shape of that
+    name (a pair of eyeballs, say) is not it: where such a shape's own
+    middle is says nothing of where its points are.
+    """
+    called = [node for node in order if isinstance(nodes[node].get("name"), str) and nodes[node]["name"].strip().lower() == EYES]
+    marks = [node for node in called if nodes[node].get("mesh") is None]
+    if len(marks) > 1:
+        raise Refused('two nodes called "eyes"')
+    if not marks:
+        if called:
+            notes.append('a shape called "eyes" does not say where the figure sees from: a node of that name with no shape does')
+        return None
+
+    # Where it is within the nearest node above it that the figure keeps
+    # (those are the nodes that move), and then where that node is as the
+    # figure stands: at the start of "stand", or at rest if it has none.
+    node, at = marks[0], (0.0, 0.0, 0.0)
+    while node >= 0 and node not in figure.place:
+        at = _apply(_local(nodes[node], 'the node called "eyes", or one above it'), *at)
+        node = parent[node]
+    if node >= 0:
+        world = _node_matrices(figure, figure.movements.get("stand"), 0.0, figure.movements.get("always"), 0.0)
+        at = _apply(world[figure.place[node]], *at)
+    if not all(map(math.isfinite, at)):
+        raise Refused('the node called "eyes" is too far away to place')
+
+    # Eyes are in the figure. A mark outside it is brought to the nearest
+    # place inside: a page may put its wearer's view there, and a view from
+    # outside the figure could be from the far side of a wall.
+    half = size["wide"] / 2
+    inside = (min(max(at[0], -half), half), min(max(at[1], 0.0), max(top, 0.0)), min(max(at[2], -reach[1]), reach[0]))
+    if max(abs(a - b) for a, b in zip(at, inside)) > 1e-6:
+        notes.append('the node called "eyes" is outside the figure: it is taken to see from the nearest place inside it')
+    return [round(v * scale, 4) + 0.0 for v in inside]      # + 0.0, so that nothing is written as -0.0
 
 
 def _scale(size):
@@ -834,7 +894,7 @@ def _scale(size):
 
 # --- the plain form -------------------------------------------------------------------------------------------------
 
-def _plain(figure, size, scale, top):
+def _plain(figure, size, scale, top, reach, eyes):
     """The figure in the plain form described at the top of this file."""
     triangles = figure.triangles
     header = {
@@ -843,7 +903,7 @@ def _plain(figure, size, scale, top):
         "movements": {name: {"seconds": m.seconds, "speed": m.speed,
                              "tracks": [[node, path, len(times), 1 if steps else 0] for node, path, times, _values, steps in m.tracks]}
                       for name, m in figure.movements.items()},
-        "size": size, "scale": scale, "top": top,
+        "size": size, "scale": scale, "top": top, "reach": reach, "eyes": eyes,
     }
     text = json.dumps(header, separators=(",", ":")).encode("ascii")
     text += b" " * (-len(text) % 4)
@@ -895,6 +955,13 @@ def main(argv=None):
           f"{r['points']} points; {r['bones']} bones of {MAX_BONES}.")
     print(f"{r['size']['wide']:.2f} m wide, {r['size']['tall']:.2f} tall, {r['size']['long']:.2f} long over every movement "
           f"(the box is {BOX_WIDE:g} by {BOX_TALL:g} by {BOX_LONG:g}): drawn at {r['scale']:.2f} of its size, standing {r['top']:.2f} m high.")
+    print(f"Standing, as drawn, it reaches {r['reach']['ahead']:.2f} m ahead of its middle and {r['reach']['behind']:.2f} m behind it.")
+    if r["eyes"]:
+        left, up, ahead = r["eyes"]
+        aside = f", {abs(left):.2f} m to its {'left' if left > 0 else 'right'}" if abs(left) >= 0.005 else ""
+        print(f'It sees from {up:.2f} m up, {abs(ahead):.2f} m {"behind" if ahead < 0 else "ahead of"} its middle{aside} (the node called "eyes").')
+    else:
+        print('No node called "eyes": a page takes it to see from nine tenths of its height, over its middle.')
     for name, movement in r["movements"].items():
         suits = f", suits {movement['speed']:g} m a second" if movement["speed"] else ""
         print(f"  {name}: {movement['seconds']:.2f} seconds{suits}")

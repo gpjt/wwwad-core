@@ -427,11 +427,20 @@ async function figures(browser, file) {
   await page.evaluate((bytes) => { const picker = document.querySelector('#chat .wwwad-figure-file'), files = new DataTransfer(); files.items.add(new File([new Uint8Array(bytes)], 'walker.glb')); picker.files = files.files; picker.dispatchEvent(new Event('change')); [...document.querySelectorAll('#chat .wwwad-who-buttons button')].find((b) => b.textContent === 'Cancel').click(); }, [...walker]);
   await eventually(() => sends.length === 2); await sleep(500); await openYou();
   check('a file whose answer comes after the panel was closed is not chosen', (r = await row()).is === NONE && !r.off && sends.length === 2 && adaAsBenSeesHer().appearance.avatar === undefined, [r, sends]);
-  await choose(glb('walker')); await rowIs(WALKER); await page.fill('#name', 'Ada Again'); await change();
+  await choose(glb('walker')); await rowIs(WALKER); await page.fill('#name', 'Ada Again');
+  const told = () => page.evaluate(() => ({ told: window.__plain.wornTold, worn: window.__plain.net.worn && { eyes: window.__plain.net.worn.eyes, top: window.__plain.net.worn.top } }));
+  let t = await told();
+  check('the site has not been told that she wears anything: a figure chosen in the panel is not yet worn', t.told.length === 0 && t.worn === null, t);
+  await change();
   check('Change: he sees her come back in wearing it, where she stood, under the name in the panel', await eventually(() => [...seen.values()].some((p) => p.appearance.name === 'Ada Again' && p.appearance.avatar === walkerHash && p.p[0] === where[0] && p.p[2] === where[1])), [...seen.values()]);
   check('the file is kept in this browser, with its hash and its name', JSON.stringify(await kept()) === JSON.stringify({ name: 'walker.glb', hash: walkerHash, triangles: 702, file: Math.ceil(walker.length / 3) * 4 }), await kept());
   check('her own figure was fetched from the server like anyone\'s, and from nowhere else', fetched.length >= 1 && fetched.every((one) => one[0] === '/avatar/' + walkerHash && one[1] === 200), fetched);
+  check('and the site is told what she is seen as, once: the figure, with where it sees from (nine tenths of the way up, since the file marks no eyes) and how far it reaches',
+    (await until(page, () => window.__plain.wornTold.length === 1)) && (t = await told()).told[0].marked === false && t.told[0].top > 1.7 && JSON.stringify(t.told[0].eyes) === JSON.stringify([0, 0.9 * t.told[0].top, 0])
+    && t.told[0].fore > 0.1 && t.told[0].fore < 0.25 && t.told[0].aft > 0.1 && t.told[0].aft < 0.25 && !!t.worn && t.worn.top === t.told[0].top, t);
   await openYou(); await page.fill('#name', 'Ada'); await change();
+  await adaWears(walkerHash); await sleep(300);
+  check('a change of name alone tells the site nothing more', (t = await told()).told.length === 1, t);
   check('and Change with nothing chosen leaves her in it', (await adaWears(walkerHash)) && (await kept()).hash === walkerHash, adaAsBenSeesHer());
 
   await openYou();
@@ -527,14 +536,20 @@ async function figures(browser, file) {
   await here.stop(); here = await startHere(here.port);    // the server is started again, and holds no figures
   ben = wwwadConnect({ url: here.ws, headers: { Cookie: await here.cookieFor('ben@example.com') } }); listen(ben); ben.enter(BEN, SPOT);
   check('the server is restarted and holds nothing: her page sends the file again by itself, once, and he sees her in it', (await adaWears(catHash)) && sends.length === sentSoFar + 1, [adaAsBenSeesHer(), sends.length, sentSoFar]);
+  // What the site was told she is seen as, since the page was loaded: the cat; then nothing, for the moment the server did not have it; then the cat.
+  check('the site was told she wears the cat, whose file marks its eyes, and was told the truth while the server did not have it',
+    (await until(page, () => window.__plain.wornTold.length === 3)) && (t = await told()).told[1] === null && t.told[0].marked === true && t.told[2].marked === true && t.told[2].eyes[1] > 0.3 && t.told[2].eyes[1] < 0.4 && t.told[2].eyes[2] > 0.25 && t.told[2].aft > 0.4, t);
   await openYou();
   check('and the row still says what she wears', (r = await row()).shown && /^Your avatar: <b>cat.*triangles$/.test(r.is) && r.note === '', r);
   await page.click('#chat .wwwad-figure-off'); await sleep(500);
   check('she presses to take it off: the row says so, and she wears it still', (r = await row()).is === NONE && !r.off && adaAsBenSeesHer().appearance.avatar === catHash && (await kept()).hash === catHash, [await row(), adaAsBenSeesHer()]);
   await change();
   check('Change: he sees her as anyone, and nothing is kept', (await adaWears(undefined)) && (await kept()) === null, [adaAsBenSeesHer(), await kept()]);
+  check('and the site is told she wears none', (await until(page, () => window.__plain.wornTold.length === 4)) && (t = await told()).told[3] === null && t.worn === null, t);
   await page.reload(); await ready(page);
   check('and it stays off', (await until(page, 'document.body.dataset.net === "on"')) && (await adaWears(undefined)) && sends.length === sentSoFar + 1);
+  await sleep(300);
+  check('a visitor who comes in wearing none is the site\'s own figure from the start, and the site is told nothing', (t = await told()).told.length === 0 && t.worn === null, t);
   // The connection lost while the You panel is open: a phone can let go of it while its file chooser is in front. The panel
   // stays as it is, and a file chosen while the connection is down is sent when the page is let in again.
   await openYou();

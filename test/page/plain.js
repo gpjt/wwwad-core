@@ -122,6 +122,7 @@ function paint() {
 }
 
 // --- other people, signing in, joining in and chat: all from the shared code ---------------------------------------------
+const wornTold = [];
 const net = wwwadVisitors({
   url: wwwadServerUrl(), camera, view: canvas,
   me: () => [me.x, me.y, me.z, me.yaw],
@@ -133,6 +134,9 @@ const net = wwwadVisitors({
   // drawn above like anyone. The shared code can work out where to stand it from a camera that sees in perspective; this
   // map has none, so the Plain says where: the spot on the map that is under the middle of the square it is given.
   self: !TEST.noSelf,
+  // What the visitor themselves is seen as: a site that walks puts their view at the figure's eyes. The Plain is a map seen
+  // from above and has no such view, so it only keeps what it was told, for the test.
+  worn: (figure) => { wornTold.push(figure && { eyes: figure.eyes, marked: figure.marked, fore: figure.fore, aft: figure.aft, top: figure.top }); },
   selfAt: (box) => [(box.left + box.size / 2 - canvas.clientWidth / 2) / scale, 0, (box.top + box.size / 2 - canvas.clientHeight / 2) / scale],
   labels: $('labels'), who: $('who'), nameBox: $('name'), swatchRow: $('swatches'), chat: $('chat'),
   chatOptions: { onOpen() { keys.clear(); }, onClose(byUser) { if (byUser) canvas.focus({ preventScroll: true }); } },      // typing is not walking
@@ -216,5 +220,5 @@ function frame(t) {
 requestAnimationFrame(frame);
 
 // For the tests, and for poking at from the console.
-window.__plain = { me, net, ways, keys, goTo, PLACES, PORTAL, WALL, RADIO, lies, voice, sound, told: () => told, picture: () => [picture, compass.naturalWidth, compass.src], self: () => { const v = others.find((one) => one.self); return v ? { id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw, speed: v.speed, wears: v.wears, worn: !!v.worn, movement: v.avatar ? v.avatar.movement : null } : null; }, others: () => others.filter((v) => !v.self).map((v) => ({ id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw, wears: !!v.worn })) };
+window.__plain = { me, net, wornTold, ways, keys, goTo, PLACES, PORTAL, WALL, RADIO, lies, voice, sound, told: () => told, picture: () => [picture, compass.naturalWidth, compass.src], self: () => { const v = others.find((one) => one.self); return v ? { id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw, speed: v.speed, wears: v.wears, worn: !!v.worn, movement: v.avatar ? v.avatar.movement : null } : null; }, others: () => others.filter((v) => !v.self).map((v) => ({ id: v.id, name: v.name, colour: v.colour, at: [v.x, v.y, v.z], yaw: v.yaw, wears: !!v.worn })) };
 window.__ready = true;

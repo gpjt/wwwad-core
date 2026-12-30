@@ -114,6 +114,141 @@ def test_with_no_stand_it_stands_as_the_file_has_it():
     assert r["top"] == 1.0 and r["size"]["tall"] == pytest.approx(1.5 - 0.5 / 16, abs=1e-3)     # the last of sixteen moments is just short of the end
 
 
+# --- where it sees from --------------------------------------------------------------------------------------------
+
+def header_of(g):
+    return unpack(read_avatar(g.bytes()).plain)[0]
+
+
+def test_a_node_called_eyes_says_where_the_figure_sees_from():
+    g = person()
+    g.node(name="eyes", translation=(0.02, 1.6, 0.1))
+    avatar = read_avatar(g.bytes())
+    assert unpack(avatar.plain)[0]["eyes"] == [0.02, 1.6, 0.1] and avatar.report["eyes"] == [0.02, 1.6, 0.1]
+    assert avatar.report["notes"] == []
+
+
+def test_how_far_it_reaches_ahead_and_behind_is_said_apart_as_it_stands_and_as_drawn():
+    g = Glb()
+    body = g.node(mesh=g.box((-0.2, 0, -0.9), (0.2, 0.5, 0.3)))
+    assert header_of(g)["reach"] == {"ahead": 0.3, "behind": 0.9}
+    # A run that carries it forward does not count: a stride is not how long a figure is. But the figure is drawn smaller for it.
+    g.movement("run", [(body, "translation", [0, 1], [(0, 0, 0), (0, 0, 1.6)])])        # 1.5 m forward at the last of sixteen moments
+    header = header_of(g)
+    assert header["size"]["long"] == pytest.approx(3.6) and header["scale"] == pytest.approx(2 / 3.6, abs=1e-4)
+    assert header["reach"] == {"ahead": pytest.approx(0.3 * 2 / 3.6, abs=1e-3), "behind": pytest.approx(0.9 * 2 / 3.6, abs=1e-3)}
+    # A "stand" that stretches it out does count.
+    g.movement("stand", [(body, "translation", [0, 1], [(0, 0, 0), (0, 0, -0.32)])])     # 0.3 m back at the last moment
+    assert header_of(g)["reach"]["behind"] == pytest.approx(1.2 * 2 / 3.6, abs=1e-3)
+    # A figure that is all ahead of its middle reaches nowhere behind it, and not less than nowhere.
+    g = Glb()
+    g.node(mesh=g.box((-0.2, 0, 0.1), (0.2, 0.5, 0.6)))
+    assert header_of(g)["reach"] == {"ahead": 0.6, "behind": 0.0}
+
+
+def test_eyes_are_kept_within_how_far_the_figure_reaches_each_way():
+    g = Glb()
+    g.node(mesh=g.box((-0.2, 0, -0.9), (0.2, 0.5, 0.3)))
+    g.node(name="eyes", translation=(0, 0.4, 0.8))          # ahead of a nose that is at 0.3, though the tail reaches 0.9 behind
+    assert header_of(g)["eyes"] == [0, 0.4, 0.3]
+
+
+def test_a_file_that_marks_no_eyes_says_nothing_of_them():
+    avatar = read_avatar(person().bytes())
+    assert unpack(avatar.plain)[0]["eyes"] is None and avatar.report["eyes"] is None
+
+
+@pytest.mark.parametrize("name", ["Eyes", " EYES ", "eyes"])
+def test_capitals_and_spaces_round_the_name_do_not_matter(name):
+    g = person()
+    g.node(name=name, translation=(0, 1.5, 0))
+    assert header_of(g)["eyes"] == [0, 1.5, 0]
+
+
+@pytest.mark.parametrize("name", ["eye", "eyes.001", "the eyes", 7, None, ["eyes"], {"eyes": 1}])
+def test_a_node_called_anything_else_is_not_the_mark(name):
+    g = person()
+    g.node(name=name, translation=(0, 1.5, 0))
+    assert header_of(g)["eyes"] is None
+
+
+def test_the_eyes_are_placed_through_the_nodes_above_them_that_never_move():
+    g = person()
+    above = g.node(translation=(0, 1, 0), rotation=turn("y", math.pi / 2), scale=(2, 2, 2))
+    g.node(above, name="eyes", translation=(0.05, 0.25, 0))
+    # sized by two, then turned a quarter round about the upright (x goes to -z), then lifted a metre
+    assert header_of(g)["eyes"] == pytest.approx([0, 1.5, -0.1], abs=1e-6)
+
+
+def test_the_eyes_go_with_a_bone_as_the_figure_stands_and_not_as_the_file_rests():
+    """bent_bar's joint is a metre up, and "stand" lays the upper half flat to one side."""
+    g = bent_bar()
+    g.node(1, name="eyes", translation=(0, 0.5, 0))           # node 1 is the upper joint
+    # Half a metre along the joint, which lies along -x: at (-0.5, 1, 0), and the bar is drawn at half its size.
+    # At rest it would be at (0, 1.5, 0).
+    assert header_of(g)["eyes"] == pytest.approx([-0.25, 0.5, 0], abs=1e-4)
+
+
+def test_a_node_that_holds_points_may_be_the_mark():
+    g = Glb()
+    body = g.node(name="eyes", translation=(0, 0.5, 0.25))
+    g.node(body, mesh=g.box((-0.2, -0.5, -0.5), (0.2, 0.5, 0.5)))
+    g.movement("walk", [(body, "translation", [0, 1], [(0, 0.5, 0.25), (0, 0.5, 0.3)])])
+    assert header_of(g)["eyes"] == pytest.approx([0, 0.5, 0.25])
+
+
+def test_the_eyes_are_scaled_with_the_figure():
+    g = Glb()
+    g.node(mesh=g.box((-0.4, 0, -0.3), (0.4, 4, 0.3)))
+    g.node(name="eyes", translation=(0, 3.6, 0.2))
+    header = header_of(g)
+    assert header["scale"] == 0.5 and header["eyes"] == [0, 1.8, 0.1]
+
+
+@pytest.mark.parametrize("where, taken", [((0, 5, 0), [0, 1.8, 0]), ((0, -1, 0), [0, 0, 0]), ((3, 1, 0), [0.2, 1, 0]),
+                                          ((0, 1, -9), [0, 1, -0.15]), ((1e30, 1e30, 1e30), [0.2, 1.8, 0.15])])
+def test_eyes_outside_the_figure_are_brought_inside_it_and_the_maker_is_told(where, taken):
+    g = person()
+    g.node(name="eyes", translation=where)
+    avatar = read_avatar(g.bytes())
+    assert avatar.report["eyes"] == taken
+    assert any("outside the figure" in note for note in avatar.report["notes"])
+
+
+def test_a_shape_called_eyes_is_not_the_mark_and_the_maker_is_told():
+    g = person()
+    g.node(name="eyes", mesh=g.box((-0.05, 1.6, 0.1), (0.05, 1.65, 0.15)))
+    avatar = read_avatar(g.bytes())
+    assert avatar.report["eyes"] is None and any('a shape called "eyes"' in note for note in avatar.report["notes"])
+    g.node(name="Eyes", translation=(0, 1.62, 0.12))        # with a mark beside it, the mark is used and nothing need be said
+    avatar = read_avatar(g.bytes())
+    assert avatar.report["eyes"] == [0, 1.62, 0.12] and avatar.report["notes"] == []
+
+
+def test_two_marks_are_refused():
+    g = person()
+    g.node(name="eyes", translation=(0, 1.6, 0))
+    g.node(name="Eyes", translation=(0, 1.2, 0))
+    assert refusal(g.bytes()) == 'two nodes called "eyes"'
+
+
+@pytest.mark.parametrize("fields, why", [
+    ({"translation": (0, "high", 0)}, "eyes"), ({"translation": (0, 1)}, "eyes"), ({"translation": (0, float("nan"), 0)}, None),
+    ({"rotation": (0, 0, 0, 0)}, "a turn of no length"), ({"matrix": [1] * 16}, "a matrix that does more"), ({"scale": "big"}, "eyes"),
+])
+def test_a_mark_that_is_not_placed_as_a_node_should_be_is_refused(fields, why):
+    g = person()
+    g.node(name="eyes", **fields)
+    said = refusal(g.bytes())
+    assert why is None or why in said
+
+
+def test_a_mark_outside_the_scene_is_not_read():
+    g = person()
+    g.doc["nodes"].append({"name": "eyes", "translation": [0, 1.6, 0]})     # a node the scene does not hold
+    assert header_of(g)["eyes"] is None
+
+
 def bent_bar(weights=None):
     """A bar 2 m tall with a joint half way up, which "stand" bends flat to one side."""
     g = Glb()
@@ -459,6 +594,11 @@ def test_one_made_in_blender():
     assert [part["colour"] for part in header["parts"]] == ["#5995cb", "#e7c4aa", "#6c6c76"]     # shirt, skin, trousers
     front = max(rows["points"][2::3])
     assert front == pytest.approx(0.19, abs=0.005) and -min(rows["points"][2::3]) < 0.12
+    # An Empty called "eyes", made a child of the head bone in Blender, at 1.64 m up and 0.11 m in front: the exporter
+    # writes it as a node under the bone's, and it is found where Blender had it. (The file kept until 30 December 2026
+    # had none.) How far the figure reaches as it stands is its feet in front and its heels behind.
+    assert header["eyes"] == pytest.approx([0, 1.64, 0.11], abs=2e-3) and r["eyes"] == header["eyes"]
+    assert header["reach"] == {"ahead": pytest.approx(0.19, abs=0.005), "behind": pytest.approx(0.11, abs=0.01)}
     # Blender writes a key for every frame of what turns, and two keys that step for what does not (in the walk, the
     # hips and the head do not turn, and nothing is moved or made larger).
     walk = header["movements"]["walk"]["tracks"]

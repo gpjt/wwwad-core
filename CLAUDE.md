@@ -246,6 +246,17 @@ repository is for and how it is to grow.
   a script and one made in Blender (`blender.py` there, which no test
   runs), all read by the tests. A movement begins at its first key,
   since Blender writes every key a frame late.
+  **Where a figure sees from** (30 December 2026, Giles's answers
+  that day; `docs/AVATARS.md`, "Seeing from its eyes"): a file may
+  mark it with a node called `eyes` that carries no shape; the plain
+  form's header has `eyes` and `reach` (how far the figure reaches
+  ahead and behind as it stands), with the version still 1; the
+  page's reader keeps both inside the figure's box whoever made the
+  form, and gives nine tenths of the height where none is marked;
+  and `wwwadVisitors` tells a site what its own visitor is seen as
+  (`worn`), for the site to put their view there. Nothing here
+  knows of walking: the walking library's `setBody` is what a site
+  that walks hands it to.
 - Not here: walking. It is in a repository of its own, `wwwad-walk`
   (Giles, 12 December 2026), because nothing here may assume how
   visitors move. The browser test tools for walking are there too,

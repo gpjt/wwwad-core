@@ -39,6 +39,7 @@
 //     figures: { paces: { walk: 2.7, run: 5.6, swim: 2.7 } },   // optional: passed to wwwadAvatarBody for each figure of a visitor's own (wwwad-avatar.js)
 //     self: true,                           // optional: while the You panel is open (or the box for joining in, which is the same panel), draw is also handed the visitor's own figure, marked v.self (see "Seeing yourself" below)
 //     selfAt(box) { return [x, y, z]; },    // optional, with self: where that figure stands, for a page whose camera is not a three.js perspective camera
+//     worn(figure) { ... },                 // optional: the visitor has come in wearing this figure of their own, or (null) none: see "Seeing from its eyes" below
 //     labels, who, nameBox, swatchRow, chat,                    // elements of the page: see "The page" below
 //     joinLabel: 'Join in', signInLabel: 'Sign in with Google',    // optional: the words on the button
 //     signInPath: '/auth/google/login', signOutPath: '/auth/signout',    // optional: where on the site's server signing in starts, and signing out
@@ -56,6 +57,7 @@
 //   net.joined, net.present, net.name, net.colour, net.chat, net.client, net.visitors (a Map), net.drawn
 //   net.showPosition(true); net.positionShown   // the readout of where they stand: see "Where am I" below
 //   net.figure                              // the figure of their own that the visitor has chosen here: { name, hash, triangles, file, from }, or null
+//   net.worn                                // the figure the others see them in, as wwwad-avatar.js reads one, or null for the site's own: what `worn` was last told
 //
 // One visitor in the list: { id, name, colour, x, y, z, yaw (radians, the way
 // their camera looks), pitch (radians up from level; 0 from a site that
@@ -86,6 +88,19 @@
 // whenever the server no longer has it. The box for joining in is the same
 // panel, row and all (decision 34): the server says that a site takes avatars
 // as soon as a page connects, and takes a file from anyone signed in.
+//
+// Seeing from its eyes. Someone drawn as a cat who still sees from a
+// person's height looks down on everyone, and everyone sees a cat staring at
+// their knees. `worn` tells the site what its own visitor is seen as: it is
+// called with the figure when they have come in wearing one of their own and
+// it has been fetched and read (figure.eyes is where it sees from, and
+// figure.fore and figure.aft how far it reaches ahead and behind:
+// wwwad-avatar.js), and
+// with null when they come in wearing none. Not while a figure is only
+// chosen in the panel: it is what the others see that counts. Where the view
+// is put is the site's: one that walks with wwwad-walk has
+//     worn: (figure) => walker.setBody(figure ? { eye: figure.eyes, fore: figure.fore, aft: figure.aft } : undefined),
+// and nothing here knows of walking.
 //
 // Seeing yourself. A site is seen through the visitor's own eyes, so they
 // cannot tell how they look. With `self: true`, while the You panel is open
@@ -257,6 +272,16 @@ function wwwadVisitors(o) {
   function figureOf(hash) {
     if (!figures.has(hash)) figures.set(hash, Promise.resolve(wwwadAvatarAddress(net.url, hash)).then((address) => { if (!address) throw new Error('no address'); return fetch(address); }).then((reply) => { if (!reply.ok) throw new Error('not there'); return reply.arrayBuffer(); }).then(wwwadAvatarRead).catch(() => null));
     return figures.get(hash);
+  }
+  // What the visitor themselves is seen as by the others: the site is told, so that it can put their view at the figure's eyes.
+  // `hash` is what they came in wearing, or null. The site hears nothing until the figure is fetched and read, and hears null
+  // if it cannot be.
+  let wearing = null;
+  net.worn = null;
+  function seenAs(hash) {
+    wearing = hash;
+    const tell = (figure) => { if (wearing === hash && figure !== net.worn) { net.worn = figure; if (o.worn) o.worn(figure); } };
+    if (hash) figureOf(hash).then(tell); else tell(null);
   }
   function dressInOwn(v) {                                  // only where the page has the code that reads a figure; a hash is untrusted text, and wwwadAvatarHash is what makes it safe in an address
     v.wears = typeof wwwadAvatarRead === 'function' ? wwwadAvatarHash(v.person.appearance.avatar) : null;
@@ -691,7 +716,11 @@ function wwwadVisitors(o) {
       if (code !== 'not_signed_in') return;
       net.joined = false; net.wantIn = false; offer();
     });
-    net.client.on('welcome', ({ avatars }) => figureOnWelcome(avatars));
+    net.client.on('welcome', ({ avatars }) => {
+      figureOnWelcome(avatars);
+      // They are seen in their figure if the server holds it. (If it does not, the file has just been sent, and they come in again.)
+      seenAs(avatars && avatars.held && net.figure && typeof wwwadAvatarRead === 'function' ? wwwadAvatarHash(net.figure.hash) : null);
+    });
     net.client.on('join', join);
     net.client.on('leave', leave);
     net.client.on('say', says);

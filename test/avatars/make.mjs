@@ -361,6 +361,9 @@ function cat() {
   }
   glb.j.skins = [{ joints: frame.map(([name]) => nodes[name]), inverseBindMatrices: glb.accessor(new Float32Array(frame.flatMap(([, , p]) => invert(compose(p, [0, 0, 0, 1], [1, 1, 1])))), 'MAT4'), skeleton: nodes.hips }];
   glb.child(null, { name: 'body', mesh: glb.mesh(s, true), skin: 0 });
+  // Where she sees from: a node with no shape, hanging from her head, between her eyes and just behind their fronts. A site may
+  // put the view of whoever wears her there.
+  glb.child(nodes.head, { name: 'eyes', translation: [0, 0.32, 0.29].map((v, k) => +(v - at.head[k]).toFixed(5)) });
 
   // A leg: the upper bone swings (a positive turn about X takes its end backward) and the lower one folds as the foot comes forward.
   const leg = (a, swing, fold) => [qX(-swing * Math.sin(a)), qX(0.06 + fold * Math.max(0, Math.sin(a + Math.PI - 0.9)) ** 1.5)];

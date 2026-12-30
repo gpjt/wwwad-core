@@ -97,6 +97,18 @@ Only this much of it is read:
   for that frame each time round. (A file whose keys cannot be told
   apart in time once they are moved is refused: one made to be so, and
   not one a modelling program writes.)
+- **Where it sees from** (since 30 December 2026): a node called
+  `eyes`, capitals not mattering, that carries no shape. In Blender
+  that is an Empty put where the eyes are ("A figure from Blender",
+  below). Only where it is counts, as the figure stands (at the start
+  of `stand`, or at rest if it has none), and not which way it is
+  turned. A site that walks puts its wearer's view there ("Seeing from
+  its eyes", below), so that someone drawn as a cat sees as a cat
+  does. A file need not have one: a figure without is taken to see
+  from nine tenths of its height, over its middle. A mark outside the
+  figure is taken as the nearest place inside it, with a note; a
+  *shape* called `eyes` is not the mark, with a note; two marks are
+  refused.
 
 Everything must be inside the one file and stored plainly. A file that
 points to other files, needs an extension to be unpacked (Draco,
@@ -181,6 +193,15 @@ What to do, as far as that shows:
   Properties** is ticked when exporting, which it is not as Blender
   comes. Where in Blender's windows an action's custom properties
   are set was not looked at: the script sets it.
+- **Where it sees from** is an Empty called `eyes` (Add > Empty >
+  Plain Axes, and rename it), put between the figure's eyes. Make it a
+  child of the head bone (select the Empty, then the armature with the
+  head bone active, Ctrl-P > Bone) and it goes with the head; left
+  with no parent it is read just the same. The exporter writes it as
+  it comes, with no box to tick. Tried on 30 December 2026: an Empty
+  at 1.64 m up and 0.11 m in front of the figure's middle, a child of
+  the head bone, was read at exactly that, and with the armature
+  turned and made half size it was read where Blender showed it.
 - **Export as glTF Binary (.glb)**, which is what the exporter offers
   first, and leave the rest as it comes but for that one box.
 
@@ -226,8 +247,18 @@ exactly, and says how a figure is drawn from it. It is version 1:
 the server makes it, serves it at `/avatar/<hash>`, and
 `client/wwwad-avatar.js` reads it. Since a site's server and its page
 are built from the same commit of this repository, a change to it is
-a change to both files and their tests; it is not yet in use on any
-deployed site, and a page refuses a version it does not know.
+a change to both files and their tests, and a page refuses a version
+it does not know.
+
+Its header gained two things on 30 December 2026, with the version
+left at 1, since a page that does not know them loses nothing by
+passing them over: `eyes`, where the figure sees from as it stands
+(`[left, up, ahead]` in metres as drawn, or null if the file marks
+none), and `reach`, how far it reaches ahead of its middle and behind
+it as it stands. A browser keeps a plain form for a year, so a page
+will meet forms made before that day, without either: it then takes
+the eyes to be nine tenths of the way up and the reach to be half the
+figure's length each way.
 
 What the reader does on the way:
 
@@ -255,8 +286,14 @@ const at = body.step(speed, dt);           // every frame: x y z for each point,
 
 - **`figure`** has what does not change: `triangles` (three points
   each, in the order of the parts), `parts` (a colour and a count of
-  triangles each), `top` (how high it stands, for where a name goes)
-  and `movements` (what the file has, and the speed each suits).
+  triangles each), `top` (how high it stands, for where a name goes),
+  `movements` (what the file has, and the speed each suits), and, for
+  a site that puts its wearer's view at the figure's eyes, `eyes`
+  (`[left, up, ahead]` in metres from the spot under its middle;
+  `marked` says whether the file marked them or they are the rule's)
+  and `fore` and `aft` (how far it reaches ahead of its middle and
+  behind it as it stands). The eyes are kept inside the figure and the
+  figure inside its box here too, whoever made the plain form.
 - **`body.step(speed, dt)`** is given how fast the person is going, in
   metres a second, and the seconds since the last frame. It picks the
   movement, plays it so that feet keep step, eases from one movement
@@ -445,6 +482,52 @@ A figure made for these sites does well to say its walk suits about
 2.7 metres a second, the pace people walk at here. One that says 1.5,
 a real person's pace, is seen running, slowed, whenever its wearer
 walks.
+
+### Seeing from its eyes
+
+Found by Giles and a friend on the deployed sites on 29 December
+2026: someone wearing a cat still saw from a person's height, well
+above their figure, and two people talking each seemed to the other
+to be looking at the ground. Built on 30 December 2026.
+
+`wwwadVisitors` takes a function, `worn`, and calls it with what the
+site's own visitor is seen as by the others:
+
+```js
+worn: (figure) => walker.setBody(figure ? { eye: figure.eyes, fore: figure.fore, aft: figure.aft } : undefined),
+```
+
+- It is called with the figure once the visitor has come in wearing
+  one of their own and it has been fetched and read, and with `null`
+  when they come in wearing none. A figure only chosen in the panel
+  is not yet worn, and nothing is said of it. `net.worn` is what was
+  last told.
+- If the server has lost the figure (it was restarted), the site is
+  told `null`, and then the figure again a moment later when the file
+  has been sent: what it is told is always what the others see.
+- **Nothing here knows of walking.** The line above is for a site
+  that walks with `wwwad-walk`, whose `setBody` moves the view to the
+  eyes over a moment, keeps it at least 0.35 m above the ground,
+  keeps a body longer than it is wide out of walls from nose to
+  tail, and holds the view back from the eyes wherever a wall is
+  close (the top of `wwwad-walk.js` has it). A site with its own way
+  of moving does what suits it with `figure.eyes`, or nothing.
+- **The body's own size does not change** (Giles, 30 December 2026,
+  "for now"): a cat goes where a person does and no further.
+- **A site whose own figures differ in height** should say so too,
+  avatars or none, with `walker.setBody({ eye: 1.5 })` for whichever
+  figure this visitor is drawn as: it needs only the walking library.
+- **Not yet for a place that is swum.** Nerathis's swimming is its
+  own code, with the view at the middle of a dolphin 2.6 m long.
+
+Looked at in the site template and the palace, wearing the test cat
+beside a second visitor: the view is from 0.35 m up (her eyes are at
+0.34 m, under the least a view may be) and 0.28 m ahead of her
+middle; looking up shows the other's face from below, and the other
+sees her looking at them. Nose to a wall, to a balustrade and on the
+palace's water steps, the view was whole, with nothing seen through.
+Backing into a wall, her tail stopped at it. **No person has yet
+tried it.**
 
 ### Seeing yourself
 
@@ -669,10 +752,15 @@ writes them again): a plain figure with a skin over twelve bones; a
 figure of a hundred boxes, each a node of its own, in rings that turn
 and sliding along the limbs; one of two parts with no legs; and a cat,
 a metre from nose to the tip of her tail. They are kept in the
-repository so that the server's tests need no Node.
+repository so that the server's tests need no Node. The cat alone
+marks where she sees from, with a node called `eyes` hanging from her
+head (since 30 December 2026, which changed her file and so her hash:
+a browser that kept the earlier cat sends that one, and it is still
+taken).
 
 A fifth, `blender.glb`, written by Blender 5.3.1 from `blender.py`
 there ("A figure from Blender", above; the top of the script says how
 to run it). No test runs Blender: the file is kept so that the reader
 goes on meeting what another program writes. Blender wrote the same
-bytes each time it was asked.
+bytes each time it was asked. It was written again on 30 December
+2026, with an Empty called `eyes` added as a child of the head bone.

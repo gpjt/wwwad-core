@@ -17,8 +17,12 @@
 // figure fetched by the page (which needs wwwad-avatar.js in it); and the You panel has its row, through which the visitor
 // puts a figure on. Three more pictures: avatars_joined_up.jpg, of the one who came in wearing a figure, and
 // avatars_you_panel.jpg and avatars_you_panel_phone.jpg, of the row as your page's styles leave it, with the visitor's own
-// figure in its frame if the site shows it (`self: true` to wwwadVisitors). How the sending and the refusals behave in every case
-// is tested once, in wwwad-core, and not here.
+// figure in its frame if the site shows it (`self: true` to wwwadVisitors). And seeing from its eyes: once the visitor wears the
+// cat, whose eyes are a third of a metre from the ground, their view should be from there (`worn` to wwwadVisitors, which a site
+// that walks hands to the walking library's setBody). The tool checks that the page's camera is lower than it was, and writes
+// avatars_from_its_eyes.jpg, the other one seen from the cat's eyes. A page with no three.js camera at window.__dbg.camera is
+// not judged, nor one whose test/site.cjs says `avatars: { eyes: false }` (a place that is swum, say). How the sending and
+// the refusals behave in every case is tested once, in wwwad-core, and not here.
 //
 // What it needs of the page, besides window.__ready and window.__dbg.view(shot) (docs/TESTING.md):
 //   window.__dbg.drawVisitors(list, dt)   draws these people as the site's `draw` does, and gives back how many. An entry is as
@@ -28,6 +32,7 @@
 // and of test/site.cjs:
 //   avatars: { at: [x, y, z],             the middle of a clear stretch of floor at least five metres wide, where they stand in a row
 //              view: { walk: [x, z], yaw },    a shot for __dbg.view, some five metres off, that looks at them
+//              eyes: false,               optional: this site does not put a wearer's view at the figure's eyes, and is not judged on it
 //              cfg: { ... } }             optional: more test settings for the page that joins in, which draws all the time:
 //                                         a heavy scene thinned out, as for the voice test, so that pictures of it do not time out
 // The row runs across the view, and the figures face the camera. `facing` (degrees, as a visitor's heading) may be given if
@@ -149,6 +154,8 @@ const COLOURS = ['#ff2e88', '#2ee6ff', '#ffb02e', '#7dff5a'];
   await until('!document.getElementById("who").hidden'); await live.fill('#name', 'Ada'); await live.press('#name', 'Enter');
   check('the visitor signs in and joins in', await until('document.body.dataset.net === "on"'));
   await live.evaluate((shot) => { window.__dbg.view(shot); }, said.view);
+  await live.waitForTimeout(500);
+  const heightBefore = await live.evaluate(() => { const c = window.__dbg && window.__dbg.camera; return c && c.position && typeof c.position.y === 'number' ? c.position.y : null; });      // how high the view is in the site's own figure
 
   const walker = fs.readFileSync(path.join(CORE, 'test', 'avatars', 'walker.glb'));
   const ben = wwwadConnect({ url: server.ws, headers: { Cookie: await server.cookieFor('ben@example.com') } });
@@ -181,6 +188,16 @@ const COLOURS = ['#ff2e88', '#2ee6ff', '#ffb02e', '#7dff5a'];
     await live.click('#chat .wwwad-go');                    // the panel's Change: it is worn from now
     let found = false; for (let i = 0; i < 100 && !found; i++) { found = [...there.values()].some((p) => p.appearance.name === 'Ada' && typeof p.appearance.avatar === 'string'); if (!found) await live.waitForTimeout(100); }
     check('and when the visitor presses Change, the other one is told that they wear it', found, [...there.values()]);
+    // Seeing from its eyes. The view was put at `said.view` above, and nothing has moved the visitor since.
+    const height = () => live.evaluate(() => { const c = window.__dbg && window.__dbg.camera; return c && c.position && typeof c.position.y === 'number' ? c.position.y : null; });
+    if (said.eyes === false || heightBefore === null) console.log('  (not judged: whether the visitor now sees from the figure\'s eyes' + (said.eyes === false ? ', which test/site.cjs says this site does not do)' : ', the page having no camera at window.__dbg.camera)'));
+    else {
+      let now = heightBefore; for (let i = 0; i < 100 && !(now < heightBefore - 0.3); i++) { await live.waitForTimeout(100); now = await height(); }
+      check('the visitor now sees from the cat\'s eyes, far lower than before (give wwwadVisitors `worn`, and hand what it says to the walking library\'s setBody: docs/AVATARS.md, "Seeing from its eyes")', now < heightBefore - 0.3, { before: heightBefore, now });
+      await live.waitForTimeout(1500);
+      await live.screenshot({ path: path.join(scene.dir, 'shots', 'avatars_from_its_eyes.jpg'), type: 'jpeg', quality: 80 });
+      console.log('  wrote shots/avatars_from_its_eyes.jpg: look at it. It is the other one seen from the cat\'s eyes, ' + (heightBefore - now).toFixed(2) + ' m lower than the view was: nothing should be cut away, and the ground should be whole.');
+    }
   }
   check('no errors or warnings in the page that joined in', liveErrs.length === 0, liveErrs);
   ben.close(); await server.stop();

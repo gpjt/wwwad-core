@@ -60,6 +60,38 @@ test('the four figures are read, and come to what the server said of them', () =
   assert.equal(wwwadAvatarRead(plain.cartographer).movements.walk.speed, null, 'the Cartographer does not say what its walk suits');
 });
 
+test('a figure says where it sees from and how far it reaches: as its file marks them, or by rule where it does not', () => {
+  // The cat's file has a node called "eyes"; the walker's has none.
+  const cat = wwwadAvatarRead(plain.cat), catSaid = apart(plain.cat).header, walker = wwwadAvatarRead(plain.walker), walkerSaid = apart(plain.walker).header;
+  assert.equal(cat.marked, true);
+  assert.deepEqual(cat.eyes, catSaid.eyes);
+  assert.ok(cat.eyes[0] === 0 && cat.eyes[1] > 0.3 && cat.eyes[1] < 0.4 && cat.eyes[2] > 0.25 && cat.eyes[2] < 0.3, 'between her eyes: ' + cat.eyes);
+  assert.deepEqual([cat.fore, cat.aft], [catSaid.reach.ahead, catSaid.reach.behind]);
+  assert.ok(cat.fore > 0.3 && cat.fore < 0.36 && cat.aft > 0.4 && cat.aft < 0.5, 'nose and lifted tail: ' + [cat.fore, cat.aft]);
+  assert.equal(walkerSaid.eyes, null);
+  assert.equal(walker.marked, false);
+  assert.deepEqual(walker.eyes, [0, 0.9 * walker.top, 0], 'nine tenths of the way up, over its middle');
+  // A plain form made before any of this was said (a browser keeps one for a year): no eyes and no reach in its header.
+  const old = wwwadAvatarRead(together((({ header, rows }) => { delete header.eyes; delete header.reach; return { header, rows }; })(apart(plain.cat))));
+  assert.equal(old.marked, false);
+  assert.deepEqual(old.eyes, [0, 0.9 * old.top, 0]);
+  assert.deepEqual([old.fore, old.aft], [old.size.long * old.scale / 2, old.size.long * old.scale / 2], 'half its length each way');
+});
+
+test('where a figure sees from is kept inside it, whoever made the plain form, and what is not a place is refused', () => {
+  const read = (spoil) => { const parts = apart(plain.cat); spoil(parts.header); return wwwadAvatarRead(together(parts)); };
+  const cat = wwwadAvatarRead(plain.cat);
+  assert.deepEqual(read((h) => { h.eyes = [9, 9, 9]; }).eyes, [0.5, cat.top, cat.fore]);
+  assert.deepEqual(read((h) => { h.eyes = [-9, -9, -9]; }).eyes, [-0.5, 0, -cat.aft]);
+  assert.deepEqual(read((h) => { h.eyes = [0, 1e300, 0]; }).eyes, [0, cat.top, 0]);
+  assert.deepEqual(read((h) => { h.top = 50; h.eyes = [0, 40, 0]; }).eyes, [0, 2, 0], 'no figure is taller than the box');
+  assert.deepEqual(read((h) => { h.top = -3; h.eyes = null; }).eyes, [0, 0, 0]);
+  const far = read((h) => { h.reach = { ahead: 70, behind: -4 }; h.eyes = [0, 0.3, 60]; });
+  assert.deepEqual([far.fore, far.aft, far.eyes[2]], [cat.size.long * cat.scale / 2, 0, cat.size.long * cat.scale / 2], 'nor reaches further than half its length');
+  for (const eyes of ['high', 7, [0, 1], [0, 1, 2, 3], [0, '1', 0], [0, null, 0], {}, true, [[0, 1, 0]]]) assert.match(spoiled((h) => { h.eyes = eyes; }, 'cat'), /where it sees from/, JSON.stringify(eyes));
+  for (const reach of ['far', 3, [1, 1], {}, { ahead: 1 }, { ahead: '1', behind: 1 }, { ahead: null, behind: 0 }]) assert.match(spoiled((h) => { h.reach = reach; }, 'cat'), /how far it reaches/, JSON.stringify(reach));
+});
+
 test('it is read from an ArrayBuffer, and from the middle of a larger one at an odd place', () => {
   const bytes = plain.cat, larger = new Uint8Array(bytes.length + 7); larger.set(bytes, 3);
   const whole = wwwadAvatarRead(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)), within = wwwadAvatarRead(larger.subarray(3, 3 + bytes.length));

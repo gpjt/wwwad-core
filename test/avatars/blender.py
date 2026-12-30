@@ -161,6 +161,20 @@ print('GROUPS', [(g.name) for g in body.vertex_groups])
 most = max(len([g for g in v.groups if g.weight > 0]) for v in body.data.vertices)
 print('MOST BONES TO A POINT', most, 'POINTS', len(body.data.vertices))
 
+# ---- where it sees from: an Empty called "eyes", put between where its eyes
+# would be and made a child of the head bone (Ctrl-P, Bone), so that it goes
+# with the head. The reader takes where it is as the figure stands.
+bpy.ops.object.empty_add(type='PLAIN_AXES', location=(0, -0.11, 1.64))
+eyes = bpy.context.active_object
+eyes.name = 'eyes'
+bpy.ops.object.select_all(action='DESELECT')
+eyes.select_set(True)
+arm.select_set(True)
+bpy.context.view_layer.objects.active = arm
+arm_data.bones.active = arm_data.bones['head']
+bpy.ops.object.parent_set(type='BONE', keep_transform=True)
+print('EYES', eyes.parent_type, eyes.parent_bone, tuple(round(v, 3) for v in eyes.matrix_world.translation))
+
 if 'shapekey' in flags:
     body.shape_key_add(name='Basis')
     k = body.shape_key_add(name='Puff')
