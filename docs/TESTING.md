@@ -20,6 +20,13 @@ is different for a site that was already using the tools:
 - A file that the page asks for and is refused (answered 400 or more)
   is an error, wherever it was asked of: `watch()` adds it to the
   page's errors, and `shot.cjs` counts it as a problem.
+- An error on the page's console is a problem to `shot.cjs` too
+  (since 31 December 2026), as it always was to `watch()`. three.js
+  says so there when a shader will not compile, and then draws the
+  scene without whatever wore it: a picture with a hole in it was
+  passing. Warnings are printed and not counted. Left out of both,
+  as no fault of the page's: a slow graphics card, and a file or a
+  connection that did not come (`HARMLESS` in `browser.cjs`).
 - New, and optional: `hosts` and `needsStatic` in `test/site.cjs`, a
   third case in `fail.cjs`, `noStatic` in a spec for `shot.cjs`,
   `window.__dbg.loaded()`, and `serveStatic` for `startServer()`.

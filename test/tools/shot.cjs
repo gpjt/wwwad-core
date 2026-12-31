@@ -24,7 +24,7 @@
 // in, is not caught part-way and differently each time. Animations that repeat are left as they are.
 const fs = require('fs');
 const path = require('path');
-const { site, launch, serve, refused } = require('./browser.cjs');
+const { site, launch, serve, refused, HARMLESS } = require('./browser.cjs');
 
 (async () => {
   const scene = site(), ROOT = scene.dir, ORIGIN = scene.origin;
@@ -57,7 +57,10 @@ const { site, launch, serve, refused } = require('./browser.cjs');
   const page = await ctx.newPage();
   const t0 = Date.now();
   const stamp = () => ((Date.now() - t0) / 1000).toFixed(1) + 's';
-  page.on('console', (m) => console.log(`[${stamp()} console.${m.type()}]`, m.text()));
+  // What the page says on its console is printed, and an error there is a problem: three.js says that a shader would not
+  // compile that way, and goes on to draw the scene without whatever wore it, so a picture with a hole in it was passing
+  // (found in a site made from the template, December 2026). Warnings are only printed: three.js makes them freely.
+  page.on('console', (m) => { console.log(`[${stamp()} console.${m.type()}]`, m.text()); if (m.type() === 'error' && !HARMLESS.test(m.text())) fails.push('console error: ' + m.text().slice(0, 200)); });
   page.on('pageerror', (e) => { fails.push('page error: ' + e.message); console.log(`[${stamp()} pageerror]`, e.message, '\n', e.stack || ''); });
   page.on('requestfailed', (r) => console.log(`[${stamp()} requestfailed]`, r.url(), r.failure() && r.failure().errorText));
   // A file asked for and not got. With noStatic that is what was asked for, so it is only said.

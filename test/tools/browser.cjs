@@ -115,8 +115,11 @@ async function open(browser, s, o = {}) {
 }
 // Collect a page's errors and warnings into errs. A refused WebSocket is not one: with no server the page must carry on alone.
 // A file that the page asked for and did not get is one: a picture, a model or a sound answered 404, or with any refusal.
+// What a browser says on its console that is no fault of the page's: a slow graphics card, and a file or a connection that did
+// not come, which the tests that care about those count for themselves.
+const HARMLESS = /GPU stall|ERR_FAILED|Failed to load resource|WebSocket connection to/;
 function watch(page, errs, label = '') {
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') { const t = m.text(); if (!/GPU stall|ERR_FAILED|Failed to load resource|WebSocket connection to/.test(t)) errs.push(label + m.type() + ': ' + t); } });
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') { const t = m.text(); if (!HARMLESS.test(t)) errs.push(label + m.type() + ': ' + t); } });
   page.on('pageerror', (e) => errs.push(label + 'pageerror: ' + e.message));
   page.on('response', (r) => { const refusal = refused(r); if (refusal) errs.push(label + refusal); });
 }
@@ -133,4 +136,4 @@ function checker() {
   return { check, fails, finish };
 }
 
-module.exports = { CDN, GL, site, threeFolder, launch, fakeMicrophone, serve, serveLibrary, open, watch, refused, checker };
+module.exports = { CDN, GL, site, threeFolder, launch, fakeMicrophone, serve, serveLibrary, open, watch, refused, checker, HARMLESS };
