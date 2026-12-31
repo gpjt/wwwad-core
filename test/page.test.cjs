@@ -450,11 +450,18 @@ async function figures(browser, file) {
   ben.move([6, 0, -2], 90); await sleep(120); ben.move([9, 0, -2], 90);
   check('when he moves, it walks or runs', await until(page, () => /walk|run/.test([...window.__plain.net.visitors.values()][0].avatar.movement)), await page.evaluate(() => [...window.__plain.net.visitors.values()][0].avatar.movement));
   // Which way he looks, up or down, is handed to his figure, which tips its head by it if its file marked one (the sums are
-  // tested in client/test/avatar.test.cjs). The site does nothing for it.
-  ben.move([9, 0, -2], 90, 20);
-  check('when he looks up, his figure is told how far', await until(page, () => Math.abs([...window.__plain.net.visitors.values()][0].avatar.look - 20 * Math.PI / 180) < 0.02), await page.evaluate(() => [...window.__plain.net.visitors.values()][0].avatar.look));
-  ben.move([9, 0, -2], 90, -35);
-  check('and when he looks down', await until(page, () => Math.abs([...window.__plain.net.visitors.values()][0].avatar.look + 35 * Math.PI / 180) < 0.02), await page.evaluate(() => [...window.__plain.net.visitors.values()][0].avatar.look));
+  // tested in client/test/avatar.test.cjs). The site does nothing for it. He has just gone six metres in a tenth of a second,
+  // and the server refuses a move that covers more ground than anyone could, the look with it: so it is sent until it is
+  // taken, a little differently each time, since the client sends nothing that has not changed.
+  const looks = async (degrees) => {
+    for (let i = 0; i < 20; i++) {
+      ben.move([9, 0, -2], 90, degrees + (i % 2) * 0.6);
+      if (await page.waitForFunction((want) => Math.abs([...window.__plain.net.visitors.values()][0].avatar.look - want * Math.PI / 180) < 0.02, degrees, { timeout: 500 }).then(() => true, () => false)) return true;
+    }
+    return false;
+  };
+  check('when he looks up, his figure is told how far', await looks(20), await page.evaluate(() => [...window.__plain.net.visitors.values()][0].avatar.look));
+  check('and when he looks down', await looks(-35), await page.evaluate(() => [...window.__plain.net.visitors.values()][0].avatar.look));
   // Someone who has not joined in is told of nobody's figure, and so fetches none.
   const other = await browser.newContext({ viewport: { width: 900, height: 700 } }), watcher = await other.newPage(), asked = [];
   watcher.on('request', (r) => { if (/avatar/.test(new URL(r.url()).pathname)) asked.push(r.url()); });

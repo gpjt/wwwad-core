@@ -61,6 +61,7 @@
 //   net.joined, net.present, net.name, net.colour, net.chat, net.client, net.visitors (a Map), net.drawn
 //   net.showPosition(true); net.positionShown   // the readout of where they stand: see "Where am I" below
 //   net.figure                              // the figure of their own that the visitor has chosen here: { name, hash, triangles, file, from }, or null
+//   net.self                                // the visitor's own figure as it was last handed to draw for the You panel's frame (v.self), or null while it is not shown
 //   net.worn, net.drawnAs                   // the figure the others see them in, as wwwad-avatar.js reads one, or null for the site's own; and how the site's own is drawn for them, { s, tall, colour }, or null before they are in: what `worn` was last told
 //
 // One visitor in the list: { id, name, colour, x, y, z, yaw (radians, the way
@@ -318,7 +319,7 @@ function wwwadVisitors(o) {
   // hears nothing until the figure is fetched and read, and hears null if it cannot be. It hears again only when
   // something has changed, and never what belonged to an earlier coming in.
   let stays = 0;
-  net.worn = null; net.drawnAs = null;
+  net.worn = null; net.drawnAs = null; net.self = null;
   function seenAs(hash, drawn) {
     const stay = ++stays;
     const tell = (figure) => {
@@ -390,6 +391,32 @@ function wwwadVisitors(o) {
     // The feet, and the square's own corners there, for a site that draws something behind its figure: top left, top right, bottom right, bottom left.
     return { at: there(box.left + box.size / 2, box.top + box.size / 2, tall / 2), square: [[0, 0], [1, 0], [1, 1], [0, 1]].map(([i, j]) => there(box.left + i * box.size, box.top + j * box.size, 0)) };
   }
+  // The turn that shows that figure level. It is stood along the line the visitor is looking, so with the view tipped up it
+  // is above them, and standing upright there it would show them its underside (Giles, wearing a cat and looking up at
+  // someone, opened the panel to the cat's belly: 31 December 2026). So it is turned, about its middle, to stand square to
+  // the line from the visitor's eye to that middle, its top toward the top of the view: what they then see is what they
+  // would see from level with it. `at` is its feet, `tall` its height, `yaw` the way it is turned. The answer is for
+  // body.turned (wwwad-avatar.js): a turn in the figure's own space, which the site then turns by yaw and half a turn.
+  // Null where there is no such turn to be had, and the figure then stands upright as before.
+  function selfLevel(at, tall, yaw) {
+    const M = o.camera.matrixWorld.elements, x = at[0] - M[12], y = at[1] + tall / 2 - M[13], z = at[2] - M[14];
+    const flat = Math.hypot(x, z), far = Math.hypot(flat, y);
+    if (!(flat > 1e-6)) return null;                       // straight overhead or underfoot: there is no level way to face it
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const level = [x / flat, 0, z / flat], line = [x / far, y / far, z / far];       // toward it along the ground, and toward it
+    // Up as the view has it, made square to that line.
+    const lean = M[4] * line[0] + M[5] * line[1] + M[6] * line[2]; let top = [M[4] - lean * line[0], M[5] - lean * line[1], M[6] - lean * line[2]];
+    const length = Math.hypot(top[0], top[1], top[2]); if (!(length > 1e-6)) return null;
+    top = [top[0] / length, top[1] / length, top[2] / length];
+    // The turn Q that takes `level` to `line` and straight up to `top` (and so what is square to the first two to what is
+    // square to the second two); then that turn as the figure's own space has it, R'QR, R being the site's turn by yaw and
+    // half a turn about the upright.
+    const side0 = cross(level, [0, 1, 0]), side1 = cross(line, top);
+    const Q = (r, c) => line[r] * level[c] + (c === 1 ? top[r] : 0) + side1[r] * side0[c];
+    const t = yaw + Math.PI, cos = Math.cos(t), sin = Math.sin(t), R = [[cos, 0, sin], [0, 1, 0], [-sin, 0, cos]], by = [];
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { let sum = 0; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) sum += R[i][r] * Q(i, j) * R[j][c]; by.push(sum); }
+    return { by, about: tall / 2 };
+  }
   // The entry for the list, or null when it is not to be drawn. Called every frame.
   function selfNow(dt) {
     const box = o.self && figureRow.open && !o.who.hidden ? selfBox() : null;
@@ -427,6 +454,7 @@ function wwwadVisitors(o) {
     v.name = typedName(); v.colour = net.colour;
     v.x = at[0]; v.y = at[1]; v.z = at[2]; v.yaw = m[3] + Math.PI + own.t * SELF_TURN;       // facing the visitor to begin with
     v.square = placed.square;                              // the frame's four corners in the place, or null where the page said where with selfAt
+    if (v.avatar) v.avatar.turned = placed.square ? selfLevel(at, tall, v.yaw) : null;       // a figure of their own is shown level; the site's own figure is not yet
     v.ph += v.speed * (dt > 0 ? dt : 0) * 3.4; v.bob = Math.abs(Math.sin(v.ph)) * 0.02 * Math.min(1, v.speed / 1.2);
     return v;
   }
@@ -436,7 +464,7 @@ function wwwadVisitors(o) {
     if (net.positionShown && now() - where.last > 0.15) { where.last = now(); const text = whereNow(); if (text !== where.text.textContent) where.text.textContent = text; }
     if (!net.client) return;
     if (net.present) { const m = o.me(); net.client.move([m[0], m[1], m[2]], m[3] * 180 / Math.PI, (m[4] || 0) * 180 / Math.PI); }
-    const mine = selfNow(dt);
+    const mine = net.self = selfNow(dt);
     if (!visitors.size && !mine) { if (own.drawn) { own.drawn = false; net.drawn = o.draw([]); } return; }
     const k = dt > 0 ? 1 - Math.exp(-dt * 10) : 1, w = o.view.clientWidth, h = o.view.clientHeight, list = [], t = now();
     o.camera.updateMatrixWorld();

@@ -35,6 +35,11 @@
 //                                                // file's node called "eyes" hangs from; a figure whose file marks none does not tip (figure.tips is
 //                                                // false). wwwad-visitors.js sets this for everyone it hands a site, so a site need do nothing
 //
+//   body.turned = { by: [nine numbers], about: 0.2 };   // or null. After the points are worked out, the whole figure is turned by `by` (a turn, written a row
+//                                                // at a time) about the spot `about` metres above its feet. wwwad-visitors.js sets it for the visitor's
+//                                                // own figure in the You panel's frame alone, so that it is seen level whichever way they are looking;
+//                                                // nobody in the place itself is turned
+//
 // Feet that keep step. A file says, for its walk and its run, the speed each
 // suits when played as made. Whichever needs the least change is played
 // faster or slower so that the feet keep step with the ground, between half
@@ -348,6 +353,7 @@ function wwwadAvatarBody(figure, options) {
   const body = {
     figure, movement: 'stand', rate: 1,
     look: 0,                                               // how far up from level the wearer is looking, in radians: set it before a step
+    turned: null,                                          // a turn of the whole figure, for the one in the You panel's frame: see the top of this file
     step(speed, dt, swimming) {
       const passed = dt > 0 ? Math.min(dt, 1) : 0;          // time does not run backward, and a page that was away does not leap
       const want = wwwadPace(speed, swimming ? inWater : onFoot, rates);
@@ -361,7 +367,17 @@ function wwwadAvatarBody(figure, options) {
       mix = Math.max(0, mix - passed / WWWAD_AVATAR_FADE);
       tNow += passed * body.rate; tWas += passed * rateWas; tAlways += passed;
       const tip = Math.max(-WWWAD_AVATAR_NECK, Math.min(WWWAD_AVATAR_NECK, body.look || 0));       // as far as a neck goes; and nothing that is not a number
-      return poser.pose(body.movement, tNow, mix > 0 ? was : null, tWas, mix, tAlways, tip);
+      const at = poser.pose(body.movement, tNow, mix > 0 ? was : null, tWas, mix, tAlways, tip);
+      // The whole figure turned, if that was asked and what was given is nine numbers and a height.
+      const T = body.turned, m = T && T.by;
+      if (at && m && m.length === 9 && Number.isFinite(T.about) && Number.isFinite(m[0] + m[1] + m[2] + m[3] + m[4] + m[5] + m[6] + m[7] + m[8])) {
+        const up = T.about;
+        for (let i = 0; i < at.length; i += 3) {
+          const x = at[i], y = at[i + 1] - up, z = at[i + 2];
+          at[i] = m[0] * x + m[1] * y + m[2] * z; at[i + 1] = m[3] * x + m[4] * y + m[5] * z + up; at[i + 2] = m[6] * x + m[7] * y + m[8] * z;
+        }
+      }
+      return at;
     }
   };
   return body;

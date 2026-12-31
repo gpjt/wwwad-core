@@ -137,6 +137,24 @@ test('a figure\'s head tips as its wearer looks up and down: the bone its eyes h
   for (const bad of [said.header.nodes, 999, -1, 1.5, '3', [head], {}, true]) assert.match(spoiled((h) => { h.head = bad; }, 'cat'), /its head/, 'refused: ' + JSON.stringify(bad));
 });
 
+test('a body can be turned whole, about a spot above its feet: for the figure in the You panel\'s frame', () => {
+  const cat = wwwadAvatarRead(plain.cat), stood = (turned) => { const body = wwwadAvatarBody(cat); if (turned !== undefined) body.turned = turned; return Float32Array.from(body.step(0, 0)); };
+  const upright = stood(), about = 0.2;
+  // A quarter turn that lays her on her back, nose up: what was ahead (+z) goes up, and what was up goes behind.
+  const laid = stood({ by: [1, 0, 0, 0, 0, 1, 0, -1, 0], about });
+  for (let i = 0; i < upright.length; i += 3) {
+    assert.ok(Math.abs(laid[i] - upright[i]) < 1e-6 && Math.abs(laid[i + 1] - (about + upright[i + 2])) < 1e-6 && Math.abs(laid[i + 2] + (upright[i + 1] - about)) < 1e-6, 'point ' + i / 3);
+  }
+  // No turn asked, or the turn that changes nothing: as she stood. And what is not a turn is passed over.
+  assert.deepEqual(stood(null), upright);
+  assert.deepEqual(stood({ by: [1, 0, 0, 0, 1, 0, 0, 0, 1], about: 0.7 }), upright);
+  for (const bad of [{}, { by: [1, 0, 0], about }, { by: [1, 0, 0, 0, 1, 0, 0, 0, NaN], about }, { by: [1, 0, 0, 0, 1, 0, 0, 0, 1] }, { by: 'round', about }, 7, 'over']) assert.deepEqual(stood(bad), upright, JSON.stringify(bad));
+  // It is a turn of what the movements and the look made, not in place of them.
+  const looking = (turned) => { const body = wwwadAvatarBody(cat); body.look = 0.4; body.turned = turned; return Float32Array.from(body.step(0, 0)); };
+  const a = looking(null), b = looking({ by: [1, 0, 0, 0, 0, 1, 0, -1, 0], about });
+  for (let i = 0; i < a.length; i += 3) assert.ok(Math.abs(b[i + 1] - (about + a[i + 2])) < 1e-6 && Math.abs(b[i + 2] + (a[i + 1] - about)) < 1e-6);
+});
+
 test('it is read from an ArrayBuffer, and from the middle of a larger one at an odd place', () => {
   const bytes = plain.cat, larger = new Uint8Array(bytes.length + 7); larger.set(bytes, 3);
   const whole = wwwadAvatarRead(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)), within = wwwadAvatarRead(larger.subarray(3, 3 + bytes.length));

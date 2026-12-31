@@ -644,6 +644,19 @@ list as everyone and is drawn by the same code.
   the square takes in that and 0.3 m more, so that all of the figure
   is inside it. Found in the palace, whose parasols stood out of the
   top of the frame.
+- **Seen level, whichever way the visitor is looking** (31 December
+  2026, for a figure from a file). It is stood along the line of the
+  view, so with the view tipped up it is above the visitor, and
+  upright there it showed its underside: Giles, wearing a cat and
+  looking up at someone, opened the panel to the cat's belly. The
+  shared code now turns the figure about its middle to stand square
+  to the line from the visitor's eye to it, its top toward the top
+  of the view (`body.turned`, which `step` applies to the points it
+  gives back). A site does nothing. Only this one figure is turned:
+  nobody in the place itself is, and nobody else is told of it.
+  **A site's own figure in the frame is not turned yet**, and is
+  still seen from below by someone looking up. `net.self` is the
+  entry as last handed to `draw`, or null, for a test to read.
 - **Above a phone's keyboard.** A keyboard covers the foot of the
   view without making the view any shorter. The square is found in
   the part that can be seen (the browser's `visualViewport`), so
@@ -795,14 +808,15 @@ is taken).
 
 ## What is known against it
 
-- **The figure in the You panel's frame is seen from below by
-  someone looking up, and from above by someone looking down.** It
-  is stood along the line the visitor is looking, far enough off to
-  fit the frame, and upright: so with the view tipped up it is
-  above them, and they see the underside of it. Any figure does
-  it, a site's own too. Someone wearing a cat is mostly looking
-  up, at people, and opens the panel to the cat's belly: found so
-  by Giles in the palace on 31 December 2026. Not yet decided.
+- **A site's own figure in the You panel's frame is seen from below
+  by someone looking up, and from above by someone looking down.**
+  It is stood along the line the visitor is looking, far enough off
+  to fit the frame, and upright: so with the view tipped up it is
+  above them, and they see the underside of it. A figure from a
+  file did the same until 31 December 2026, when Giles, wearing a
+  cat, found it in the palace; that is cured ("Seeing yourself",
+  "Seen level"). The site's own is left for when the frame comes to
+  every site: the turn is the site's to make where it draws.
 - **A figure fetched before 31 December 2026 does not tip its head,
   in the browser that fetched it.** A browser keeps a plain form for
   a year, and the forms made before that day do not say which node

@@ -217,6 +217,31 @@ const COLOURS = ['#ff2e88', '#2ee6ff', '#ffb02e', '#7dff5a'];
       await live.screenshot({ path: path.join(scene.dir, 'shots', 'avatars_from_its_eyes.jpg'), type: 'jpeg', quality: 80 });
       console.log('  wrote shots/avatars_from_its_eyes.jpg: look at it. It is the other one seen from the cat\'s eyes, ' + (heightBefore - now).toFixed(2) + ' m lower than the view was: nothing should be cut away, and the ground should be whole.');
     }
+    // Seeing yourself while looking up. The figure in the frame is stood along the line of the view, so with the view tipped
+    // up it is above the visitor, and upright there it would show its underside: someone wearing a cat, who is mostly looking
+    // up at people, opened the panel to the cat's belly. The shared code turns a figure from a file to stand square to that
+    // line (body.turned), and the site need do nothing. Judged from what the site is handed, and the picture is to look at.
+    if (own && heightBefore !== null) {
+      await live.evaluate((shot) => { window.__dbg.view(shot); }, Object.assign({}, said.view, { pitch: 30 }));
+      await live.click('#chat .wwwad-me');
+      const framed = async () => live.evaluate(() => {
+        const v = window.__dbg.net && window.__dbg.net.self, camera = window.__dbg.camera, T = v && v.avatar && v.avatar.turned;
+        if (!T || !camera || !camera.matrixWorld) return null;
+        // Its own upright, as the site draws it: turned by T.by, and then by the way it faces and half a turn more.
+        const M = camera.matrixWorld.elements, t = v.yaw + Math.PI, cos = Math.cos(t), sin = Math.sin(t), u = [T.by[1], T.by[4], T.by[7]];
+        const upright = [u[0] * cos + u[2] * sin, u[1], -u[0] * sin + u[2] * cos];
+        const to = [v.x - M[12], v.y + T.about - M[13], v.z - M[14]], far = Math.hypot(to[0], to[1], to[2]);
+        return { above: to[1] / far, along: (upright[0] * to[0] + upright[1] * to[1] + upright[2] * to[2]) / far, upTheView: upright[0] * M[4] + upright[1] * M[5] + upright[2] * M[6] };
+      });
+      let seen = null; for (let i = 0; i < 50 && !(seen && seen.above > 0.2); i++) { await live.waitForTimeout(100); seen = await framed(); }
+      if (!seen) console.log('  (not judged: whether the figure in the frame is seen level when the visitor looks up, the page having no net or camera at window.__dbg)');
+      else {
+        check('looking up thirty degrees with the panel open, the visitor\'s own figure is above them, and is turned to be seen level and not from below (its upright square to the line of sight, and up the view)', seen.above > 0.2 && Math.abs(seen.along) < 0.02 && seen.upTheView > 0.95, seen);
+        await live.waitForTimeout(1200);
+        await live.screenshot({ path: path.join(scene.dir, 'shots', 'avatars_you_panel_looking_up.jpg'), type: 'jpeg', quality: 80 });
+        console.log('  wrote shots/avatars_you_panel_looking_up.jpg: look at it. The cat in the frame should be seen from the side, as if from level with her, and not from underneath.');
+      }
+    }
   }
   check('no errors or warnings in the page that joined in', liveErrs.length === 0, liveErrs);
   ben.close(); await server.stop();

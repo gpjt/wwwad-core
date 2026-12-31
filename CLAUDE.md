@@ -270,6 +270,12 @@ repository is for and how it is to grow.
   wearer looks, set by `wwwadVisitors` for everyone it hands a
   site, and `step` tips that one bone by it, to 34 degrees at most.
   A site does nothing for it. No message changed.
+  **The visitor's own avatar in the You panel's frame is turned
+  to be seen level** (the same day, after Giles opened the panel
+  as a cat looking up and saw her belly): `selfLevel` in
+  `wwwad-visitors.js` works out the turn and `body.turned` makes
+  it. Only that one figure; a site's own figure in the frame is
+  not turned yet.
 - Not here: walking. It is in a repository of its own, `wwwad-walk`
   (Giles, 12 December 2026), because nothing here may assume how
   visitors move. The browser test tools for walking are there too,
