@@ -446,6 +446,7 @@ function wwwadVisitors(o) {
       const e = far ? 1 : k;
       v.x += dx * e; v.z += dz * e; v.y += dy * e;
       let turn = v.person.yaw * Math.PI / 180 - v.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); v.yaw += turn * e; v.pitch += ((v.person.pitch || 0) * Math.PI / 180 - v.pitch) * e;
+      if (v.avatar) v.avatar.look = v.pitch;               // a figure of their own tips its head as they look up and down, if it has one to tip
       const speed = far || dt <= 0 ? 0 : Math.min(6, d * k / dt), rise = far || dt <= 0 ? 0 : Math.max(-8, Math.min(8, dy * k / dt));
       v.speed += (speed - v.speed) * e; v.rise += (rise - v.rise) * e;     // smoothed again, since positions arrive in steps
       v.ph += Math.hypot(speed, rise) * dt * 3.4; v.bob = Math.abs(Math.sin(v.ph)) * 0.02 * Math.min(1, speed / 1.2);

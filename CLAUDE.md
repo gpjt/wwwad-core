@@ -262,6 +262,14 @@ repository is for and how it is to grow.
   too): each is drawn a little larger or smaller than the next,
   and a view from the wrong height is a gaze that misses (Giles,
   30 December 2026).
+  **A figure's head tips as its wearer looks up and down** (31
+  December 2026, a trial Giles agreed to that day;
+  `docs/AVATARS.md`, "A head that tips"): the head is the bone the
+  file's `eyes` hang from, which the plain form's header names
+  (`head`, the version still 1); `body.look` is how far up the
+  wearer looks, set by `wwwadVisitors` for everyone it hands a
+  site, and `step` tips that one bone by it, to 34 degrees at most.
+  A site does nothing for it. No message changed.
 - Not here: walking. It is in a repository of its own, `wwwad-walk`
   (Giles, 12 December 2026), because nothing here may assume how
   visitors move. The browser test tools for walking are there too,

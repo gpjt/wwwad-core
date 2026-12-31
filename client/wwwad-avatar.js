@@ -18,6 +18,7 @@
 //                                                // file's node called "eyes" if it has one (figure.marked is then true), and else nine tenths of the way
 //                                                // up, over its middle. A site that walks may put the view of whoever wears it there: wwwad-walk's setBody
 //   figure.fore, figure.aft                      // metres: how far it reaches ahead of its middle, and behind it, as it stands
+//   figure.tips                                  // whether it has a head that tips up and down as its wearer looks: see body.look
 //   figure.movements                             // { walk: { seconds, speed }, ... }: what the file has; speed is null if it does not say
 //
 //   const body = wwwadAvatarBody(figure);        // one for each person wearing it: it keeps where their movements have got to
@@ -28,6 +29,11 @@
 //   body.movement, body.rate                     // which movement is playing now, and how fast against how it was made
 //
 //   body.step(speed, dt, true)                   // the third says they are swimming, in a place where people do
+//
+//   body.look = 0.3;                             // how far up from level its wearer is looking, in radians (down is less than 0). The next step tips
+//                                                // the figure's head by that much, as far as a neck goes (WWWAD_AVATAR_NECK). The head is the bone the
+//                                                // file's node called "eyes" hangs from; a figure whose file marks none does not tip (figure.tips is
+//                                                // false). wwwad-visitors.js sets this for everyone it hands a site, so a site need do nothing
 //
 // Feet that keep step. A file says, for its walk and its run, the speed each
 // suits when played as made. Whichever needs the least change is played
@@ -63,6 +69,7 @@
 const WWWAD_AVATAR_VERSION = 1;
 // As the server's limits (avatar.py), so that what it makes is always read. The header's length and how far off a number may be are
 // this file's own: enough for anything honest, and small enough that nothing worked out from them can overflow.
+const WWWAD_AVATAR_NECK = 0.6;                            // the most a figure's head tips up or down with its wearer's view, in radians: 34 degrees. A visitor may look nearly straight up or down, and a neck does not go that far
 const WWWAD_AVATAR_LIMITS = { header: 256 * 1024, nodes: 128, bones: 128, triangles: 5000, points: 15000, keys: 20000, seconds: 10, far: 1e4,
   box: { wide: 1, tall: 2, long: 2 } };                    // metres: the box every figure is drawn inside
 const WWWAD_AVATAR_MOVEMENTS = ['stand', 'walk', 'run', 'swim', 'always'];
@@ -152,6 +159,8 @@ function wwwadAvatarRead(data) {
   const fore = said ? within(header.reach.ahead, 0, half) : half, aft = said ? within(header.reach.behind, 0, half) : half;
   if (marked && !(Array.isArray(header.eyes) && header.eyes.length === 3 && header.eyes.every((v) => typeof v === 'number' && Number.isFinite(v)))) no('where it sees from is not a place');
   const eyes = marked ? [within(header.eyes[0], -L.box.wide / 2, L.box.wide / 2), within(header.eyes[1], 0, tall), within(header.eyes[2], -aft, fore)] : [0, 0.9 * tall, 0];
+  // Its head: the node that tips as the wearer looks up and down. Said since 31 December 2026; a form made before has none.
+  let head = header.head === undefined || header.head === null ? -1 : whole(header.head, N - 1, 'its head');
 
   // The rows of numbers, each starting at a multiple of four bytes. Each is copied out, so that it does not matter where in its
   // buffer the avatar began. (Numbers of more than one byte are read as this machine stores them, which is low byte first on
@@ -180,6 +189,7 @@ function wwwadAvatarRead(data) {
   };
   // What the numbers point at. A node's parent comes before it, which also means that no node is inside itself.
   for (let i = 0; i < N; i++) if (parents[i] < -1 || parents[i] >= i) no('a node whose parent does not come before it');
+  if (head >= 0 && parents[head] < 0) head = -1;           // the root is nobody's head: tipping it would tip the whole figure over
   for (let i = 0; i < B; i++) if (boneNodes[i] < -1 || boneNodes[i] >= N) no('a bone that names a node the figure has not got');
   if (P > 0 && B === 0) no('points, and no bone to hold them');
   for (let i = 0; i < P; i++) {
@@ -194,8 +204,8 @@ function wwwadAvatarRead(data) {
     if (t.across === 4) for (let k = 0; k < t.count; k++) unit(t.values, k * 4);
   }
   for (let i = 0; i < N; i++) unit(rest, i * 10 + 3);
-  return { points: P, triangles, parts, size, scale, top, eyes, marked, fore, aft, movements,
-    inner: { nodes: N, bones: B, parents, rest, boneNodes, boneMatrices, at: points, held, shares, tracks } };
+  return { points: P, triangles, parts, size, scale, top, eyes, marked, fore, aft, tips: head >= 0, movements,
+    inner: { nodes: N, bones: B, parents, rest, boneNodes, boneMatrices, at: points, held, shares, tracks, head } };
 }
 
 // Works out where a figure's points are. Kept apart from wwwadAvatarBody because measuring wants it too, at a scale of its own.
@@ -259,8 +269,9 @@ function wwwadAvatarPoser(figure, scale) {
   function hold(now, tNow, was, tWas, mix) { blend(now, tNow, was, tWas, mix); held.set(a); }
 
   // The points, for movements mixed as blend() has it, with 'always' at `tAlways` over them. Returns the points, or null if
-  // they came to numbers that could not be drawn.
-  function pose(now, tNow, was, tWas, mix, tAlways) {
+  // they came to numbers that could not be drawn. `tip` is how far the head is tipped up, in radians, for a figure that has
+  // one (F.head): left out, or 0, the head is as the movements have it.
+  function pose(now, tNow, was, tWas, mix, tAlways, tip) {
     blend(now, tNow, was, tWas, mix);
     sample('always', tAlways, a);
     // Where each node is: its own place, turn and size made a matrix (three rows of four), after its parent's.
@@ -272,6 +283,14 @@ function wwwadAvatarPoser(figure, scale) {
       m[d + 4] = 2 * (xy + wz) * sx; m[d + 5] = (1 - 2 * (xx + zz)) * sy; m[d + 6] = 2 * (yz - wx) * sz; m[d + 7] = a[o + 1];
       m[d + 8] = 2 * (xz - wy) * sx; m[d + 9] = 2 * (yz + wx) * sy; m[d + 10] = (1 - 2 * (xx + yy)) * sz; m[d + 11] = a[o + 2];
       if (parents[i] >= 0) then(world, parents[i] * 12, local, 0, world, i * 12);
+      // The head, tipped: a turn about the line from the figure's left to its right, through the head's own joint, made after
+      // the movements have had their say. The figure faces +z, so tipping up carries what is ahead of the joint upward. Only
+      // the turn is changed and not the place (the fourth number of each row), so the joint stays where it was; and every
+      // node below the head comes after it here, and so goes with it.
+      if (tip && i === F.head) {
+        const d = i * 12, c = Math.cos(tip), s = Math.sin(tip);
+        for (let k = 0; k < 3; k++) { const y = world[d + 4 + k], z = world[d + 8 + k]; world[d + 4 + k] = y * c + z * s; world[d + 8 + k] = z * c - y * s; }
+      }
     }
     // A bone's matrix: its node's, after the one that takes a point to that node's own space; and the whole brought to scale.
     let sum = 0;
@@ -328,6 +347,7 @@ function wwwadAvatarBody(figure, options) {
   let was = null, tNow = 0, tWas = 0, rateWas = 1, mix = 0, tAlways = 0;
   const body = {
     figure, movement: 'stand', rate: 1,
+    look: 0,                                               // how far up from level the wearer is looking, in radians: set it before a step
     step(speed, dt, swimming) {
       const passed = dt > 0 ? Math.min(dt, 1) : 0;          // time does not run backward, and a page that was away does not leap
       const want = wwwadPace(speed, swimming ? inWater : onFoot, rates);
@@ -340,7 +360,8 @@ function wwwadAvatarBody(figure, options) {
       body.rate = want.rate;
       mix = Math.max(0, mix - passed / WWWAD_AVATAR_FADE);
       tNow += passed * body.rate; tWas += passed * rateWas; tAlways += passed;
-      return poser.pose(body.movement, tNow, mix > 0 ? was : null, tWas, mix, tAlways);
+      const tip = Math.max(-WWWAD_AVATAR_NECK, Math.min(WWWAD_AVATAR_NECK, body.look || 0));       // as far as a neck goes; and nothing that is not a number
+      return poser.pose(body.movement, tNow, mix > 0 ? was : null, tWas, mix, tAlways, tip);
     }
   };
   return body;
@@ -376,4 +397,4 @@ function wwwadAvatarMeasure(figure) {
   return { wide: 2 * Math.max(Math.abs(low[0]), Math.abs(high[0])), tall: high[1] - Math.min(0, low[1]), long: 2 * Math.max(Math.abs(low[2]), Math.abs(high[2])), top };
 }
 
-if (typeof module === 'object' && module.exports) module.exports = { wwwadAvatarRead, wwwadAvatarBody, wwwadAvatarCorners, wwwadAvatarMeasure, wwwadAvatarPoser, wwwadPace, WWWAD_AVATAR_LIMITS };
+if (typeof module === 'object' && module.exports) module.exports = { wwwadAvatarRead, wwwadAvatarBody, wwwadAvatarCorners, wwwadAvatarMeasure, wwwadAvatarPoser, wwwadPace, WWWAD_AVATAR_LIMITS, WWWAD_AVATAR_NECK };

@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { wwwadAvatarRead, wwwadAvatarBody, wwwadAvatarCorners, wwwadAvatarMeasure, wwwadAvatarPoser, wwwadPace, WWWAD_AVATAR_LIMITS } = require('../wwwad-avatar.js');
+const { wwwadAvatarRead, wwwadAvatarBody, wwwadAvatarCorners, wwwadAvatarMeasure, wwwadAvatarPoser, wwwadPace, WWWAD_AVATAR_LIMITS, WWWAD_AVATAR_NECK } = require('../wwwad-avatar.js');
 
 const ROOT = path.join(__dirname, '..', '..'), NAMES = ['walker', 'boxes', 'cartographer', 'cat'];
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wwwad-avatar-'));
@@ -90,6 +90,51 @@ test('where a figure sees from is kept inside it, whoever made the plain form, a
   assert.deepEqual([far.fore, far.aft, far.eyes[2]], [cat.size.long * cat.scale / 2, 0, cat.size.long * cat.scale / 2], 'nor reaches further than half its length');
   for (const eyes of ['high', 7, [0, 1], [0, 1, 2, 3], [0, '1', 0], [0, null, 0], {}, true, [[0, 1, 0]]]) assert.match(spoiled((h) => { h.eyes = eyes; }, 'cat'), /where it sees from/, JSON.stringify(eyes));
   for (const reach of ['far', 3, [1, 1], {}, { ahead: 1 }, { ahead: '1', behind: 1 }, { ahead: null, behind: 0 }]) assert.match(spoiled((h) => { h.reach = reach; }, 'cat'), /how far it reaches/, JSON.stringify(reach));
+});
+
+test('a figure\'s head tips as its wearer looks up and down: the bone its eyes hang from, and nothing else', () => {
+  // The cat's file hangs her eyes from her head bone; the walker's marks no eyes, and so it has no head to tip.
+  const cat = wwwadAvatarRead(plain.cat), said = apart(plain.cat), walker = wwwadAvatarRead(plain.walker), head = said.header.head, parents = said.rows.parents;
+  assert.equal(cat.tips, true); assert.equal(walker.tips, false); assert.equal(apart(plain.walker).header.head, null);
+  assert.ok(Number.isInteger(head) && parents[head] >= 0, 'the head is a node, and not the root: ' + head);
+  // Which points are the head's alone, and which have nothing to do with it: by the bones that hold each.
+  const under = (node) => { for (let n = node; n >= 0; n = parents[n]) if (n === head) return true; return false; };
+  const ofHead = [], ofBody = [];
+  for (let i = 0; i < cat.points; i++) {
+    let inside = 0, outside = 0;
+    for (let c = 0; c < 4; c++) { const share = said.rows.shares[i * 4 + c]; if (share > 0) { if (under(said.rows.boneNodes[said.rows.held[i * 4 + c]])) inside += share; else outside += share; } }
+    if (outside === 0) ofHead.push(i); else if (inside === 0) ofBody.push(i);
+  }
+  assert.ok(ofHead.length > 20 && ofBody.length > 100, 'she has a head and a body: ' + [ofHead.length, ofBody.length]);
+  const stood = (look) => { const body = wwwadAvatarBody(cat); if (look !== undefined) body.look = look; return Float32Array.from(body.step(0, 0)); };
+  const level = stood(), up = stood(0.3), down = stood(-0.3);
+  for (const i of ofBody) for (let c = 0; c < 3; c++) assert.equal(up[i * 3 + c], level[i * 3 + c], 'a point of the body does not move');
+  // The head's points all turn together by 0.3 about one place: the joint, found here from the first of them. A turn about the
+  // line from her left to her right, so nothing moves sideways; and upward, so what is ahead of the joint rises.
+  const c = Math.cos(0.3), s = Math.sin(0.3), a = ofHead[0];
+  const ky = up[a * 3 + 1] - (level[a * 3 + 1] * c + level[a * 3 + 2] * s), kz = up[a * 3 + 2] - (level[a * 3 + 2] * c - level[a * 3 + 1] * s);       // what is left over is the joint's doing
+  const det = (1 - c) * (1 - c) + s * s, joint = [((1 - c) * ky + s * kz) / det, ((1 - c) * kz - s * ky) / det];
+  for (const i of ofHead) {
+    const y = level[i * 3 + 1] - joint[0], z = level[i * 3 + 2] - joint[1];
+    assert.ok(Math.abs(up[i * 3] - level[i * 3]) < 1e-6 && Math.abs(up[i * 3 + 1] - (joint[0] + y * c + z * s)) < 1e-5 && Math.abs(up[i * 3 + 2] - (joint[1] + z * c - y * s)) < 1e-5, 'point ' + i + ' turned with the head');
+    assert.ok(Math.abs(down[i * 3 + 1] - (joint[0] + y * c - z * s)) < 1e-5 && Math.abs(down[i * 3 + 2] - (joint[1] + z * c + y * s)) < 1e-5, 'and the other way, looking down');
+  }
+  assert.ok(joint[0] > 0.1 && joint[0] < cat.eyes[1] && joint[1] > 0 && joint[1] < cat.eyes[2], 'the joint is her neck\'s end: below her eyes and behind them: ' + joint + ' against ' + cat.eyes);
+  const nose = ofHead.reduce((best, i) => (level[i * 3 + 2] > level[best * 3 + 2] ? i : best), a);
+  assert.ok(up[nose * 3 + 1] > level[nose * 3 + 1] + 0.01 && down[nose * 3 + 1] < level[nose * 3 + 1] - 0.01, 'her nose goes up as she looks up, and down as she looks down');
+  // No further than a neck goes, and nothing that is not a number.
+  assert.deepEqual(stood(2), stood(WWWAD_AVATAR_NECK)); assert.deepEqual(stood(-2), stood(-WWWAD_AVATAR_NECK)); assert.notDeepEqual(stood(WWWAD_AVATAR_NECK), stood(0.3));
+  for (const look of [NaN, null, 'up', 0]) assert.deepEqual(stood(look), level);
+  // A figure with no head stands as it did, wherever its wearer looks.
+  const plainWalker = (look) => { const body = wwwadAvatarBody(walker); body.look = look; return Float32Array.from(body.step(0, 0)); };
+  assert.deepEqual(plainWalker(0.5), plainWalker(0));
+  // A plain form made before a head was said (a browser keeps one for a year) has none; nor has one that names the root.
+  const read = (spoil) => { const parts = apart(plain.cat); spoil(parts.header); return wwwadAvatarRead(together(parts)); };
+  assert.equal(read((h) => { delete h.head; }).tips, false);
+  assert.equal(read((h) => { h.head = parents.findIndex((above) => above < 0); }).tips, false);
+  const old = wwwadAvatarBody(read((h) => { delete h.head; })); old.look = 0.5;
+  assert.deepEqual(Float32Array.from(old.step(0, 0)), level);
+  for (const bad of [said.header.nodes, 999, -1, 1.5, '3', [head], {}, true]) assert.match(spoiled((h) => { h.head = bad; }, 'cat'), /its head/, 'refused: ' + JSON.stringify(bad));
 });
 
 test('it is read from an ArrayBuffer, and from the middle of a larger one at an odd place', () => {

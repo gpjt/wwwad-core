@@ -109,6 +109,15 @@ Only this much of it is read:
   figure is taken as the nearest place inside it, with a note; a
   *shape* called `eyes` is not the mark, with a note; two marks are
   refused.
+- **Its head** (since 31 December 2026): the bone that the node
+  called `eyes` hangs from, or is. Nothing more is marked: a maker
+  who made the eyes a child of the head bone has said which bone the
+  head is. A page tips that bone up and down as the wearer looks ("A
+  head that tips", below), so that others can see where they are
+  looking. Eyes that hang from no bone, or from the one at the root
+  of the figure, give it no head: it is drawn as before, and the
+  checker says so in a note. Tipping the root would tip the whole
+  figure over.
 
 Everything must be inside the one file and stored plainly. A file that
 points to other files, needs an extension to be unpacked (Draco,
@@ -196,8 +205,10 @@ What to do, as far as that shows:
 - **Where it sees from** is an Empty called `eyes` (Add > Empty >
   Plain Axes, and rename it), put between the figure's eyes. Make it a
   child of the head bone (select the Empty, then the armature with the
-  head bone active, Ctrl-P > Bone) and it goes with the head; left
-  with no parent it is read just the same. The exporter writes it as
+  head bone active, Ctrl-P > Bone): it then goes with the head, and
+  the bone it hangs from is the one a page tips as the wearer looks
+  up and down. Left with no parent, where it sees from is read just
+  the same, and the head does not tip. The exporter writes it as
   it comes, with no box to tick. Tried on 30 December 2026: an Empty
   at 1.64 m up and 0.11 m in front of the figure's middle, a child of
   the head bone, was read at exactly that, and with the armature
@@ -260,6 +271,12 @@ will meet forms made before that day, without either: it then takes
 the eyes to be nine tenths of the way up and the reach to be half the
 figure's length each way.
 
+It gained a third on 31 December 2026, in the same way: `head`, the
+number of the node that a page tips as the wearer looks up and down,
+or null if the file's eyes hang from no bone but the root. A form
+made before that day has none, and its figure does not tip its head
+in a browser that still keeps it.
+
 What the reader does on the way:
 
 - Shapes that the file keeps apart become one list of points and one of
@@ -294,6 +311,7 @@ const at = body.step(speed, dt);           // every frame: x y z for each point,
   and `fore` and `aft` (how far it reaches ahead of its middle and
   behind it as it stands). The eyes are kept inside the figure and the
   figure inside its box here too, whoever made the plain form.
+  `tips` says whether it has a head that tips with its wearer's view.
 - **`body.step(speed, dt)`** is given how fast the person is going, in
   metres a second, and the seconds since the last frame. It picks the
   movement, plays it so that feet keep step, eases from one movement
@@ -303,6 +321,10 @@ const at = body.step(speed, dt);           // every frame: x y z for each point,
   is and turns it the way they face. It is the same list every time,
   written over by the next step. A third argument, `true`, says the
   person is swimming.
+- **`body.look`** is how far up from level the wearer is looking, in
+  radians, and the next step tips the figure's head by it ("A head
+  that tips", below). The visitors code sets it for everyone it hands
+  a site, so a site that uses that code sets nothing.
 - **`null`** from `step` means the figure could not be worked out, and
   the site draws its own figure for that person.
 - **`wwwadAvatarCorners(figure)`** is for a material that wants a
@@ -553,6 +575,44 @@ palace's water steps, the view was whole, with nothing seen through.
 Backing into a wall, her tail stopped at it. **No person has yet
 tried it.**
 
+### A head that tips
+
+A visitor can see which way another is turned, and not, until 31
+December 2026, whether an avatar's wearer was looking up or down:
+Giles, wearing the test cat in the palace, found that her head did
+not move, so that her gaze could not be seen. Each site's own figures
+were given heads that tip that day, and avatars the same.
+
+- **Which bone.** The one the file's `eyes` hang from ("What a file
+  must be", above). One bone only: a neck below it stays as the
+  movements have it.
+- **How far.** By as much as the wearer looks up or down, and no
+  further than 0.6 of a radian (34 degrees) either way, which is
+  `WWWAD_AVATAR_NECK`. A visitor may look nearly straight up; a neck
+  does not go that far. The sites' own figures stop at the same
+  angle.
+- **About what.** The bone's own joint, round the line from the
+  figure's left to its right, after the movements have had their
+  say: a head that nods as it walks still nods, tipped. Whatever
+  hangs from the head (ears, a hat, the eyes) goes with it.
+- **A site does nothing.** The visitors code hands each wearer's look
+  to their figure before the site's `draw` is called, and `step`
+  does the rest. A site needs only this version of core. A site
+  that does not use the visitors code sets `body.look` itself.
+- **The view does not move.** A wearer sees from where the file says
+  the eyes are as the figure stands, whichever way they look, as with
+  a site's own figures.
+- **The figure in the You panel's frame looks level.**
+- **No message changed**, and the server sends nothing new: which way
+  each person looks, up and down, was always sent (`pitch`,
+  `docs/PROTOCOL.md`).
+
+Looked at in `test/avatar-shots/` (`looking-up.png` and
+`looking-down.png`, which `npm run test:avatar` writes): the cat
+lifts and drops her nose, and the figure from Blender its whole head,
+each about the top of its neck; the walker, whose file marks no
+eyes, stands as it stood. **No person has yet seen it in a site.**
+
 ### Seeing yourself
 
 A site is seen through the visitor's own eyes, so they cannot tell how
@@ -732,6 +792,21 @@ is taken).
   still the cure on paper if it is ever heard.
 
 ## What is known against it
+
+- **A figure fetched before 31 December 2026 does not tip its head,
+  in the browser that fetched it.** A browser keeps a plain form for
+  a year, and the forms made before that day do not say which node
+  is the head. Clearing that site's cached files in the browser
+  cures it; so does a year.
+- **A head turned aside by a movement tips the wrong way round.** The
+  tip is about the figure's left-to-right line, not the head's own.
+  A movement that turns the head a little to one side, as the test
+  figures' do, shows nothing of it; one that turned it a quarter
+  turn would lean the head toward a shoulder when its wearer looked
+  up.
+- **Only the head tips.** A figure with a long neck in several bones
+  bends at the last of them. A figure with no bone for a head (a
+  fish, one stiff shape) does not show where its wearer looks.
 
 - **Seeing yourself is placed by the screen.** The figure floats
   where there is room for it, which is not always on the ground. On

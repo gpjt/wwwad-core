@@ -449,6 +449,12 @@ async function figures(browser, file) {
   check('his name is over the top of his own figure, which is taller than the Plain\'s', (await tagTop()) < before0 - 5, [before0, await tagTop(), worn.top]);
   ben.move([6, 0, -2], 90); await sleep(120); ben.move([9, 0, -2], 90);
   check('when he moves, it walks or runs', await until(page, () => /walk|run/.test([...window.__plain.net.visitors.values()][0].avatar.movement)), await page.evaluate(() => [...window.__plain.net.visitors.values()][0].avatar.movement));
+  // Which way he looks, up or down, is handed to his figure, which tips its head by it if its file marked one (the sums are
+  // tested in client/test/avatar.test.cjs). The site does nothing for it.
+  ben.move([9, 0, -2], 90, 20);
+  check('when he looks up, his figure is told how far', await until(page, () => Math.abs([...window.__plain.net.visitors.values()][0].avatar.look - 20 * Math.PI / 180) < 0.02), await page.evaluate(() => [...window.__plain.net.visitors.values()][0].avatar.look));
+  ben.move([9, 0, -2], 90, -35);
+  check('and when he looks down', await until(page, () => Math.abs([...window.__plain.net.visitors.values()][0].avatar.look + 35 * Math.PI / 180) < 0.02), await page.evaluate(() => [...window.__plain.net.visitors.values()][0].avatar.look));
   // Someone who has not joined in is told of nobody's figure, and so fetches none.
   const other = await browser.newContext({ viewport: { width: 900, height: 700 } }), watcher = await other.newPage(), asked = [];
   watcher.on('request', (r) => { if (/avatar/.test(new URL(r.url()).pathname)) asked.push(r.url()); });

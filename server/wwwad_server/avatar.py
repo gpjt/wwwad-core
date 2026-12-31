@@ -37,7 +37,12 @@ The file is a glTF binary (.glb), and only this much of it is read:
     carries no shape, which in Blender is an Empty put where the eyes are,
     or a bone. Only where it is counts, as the figure stands, and not which
     way it is turned. A site may put its wearer's view there. A file need
-    not have one.
+    not have one;
+  - its head, which a page tips up and down as its wearer looks: the bone
+    that the node called "eyes" hangs from (or is). So a maker who has made
+    the eyes a child of the head bone has said which bone the head is, and
+    there is nothing more to mark. Eyes that hang from no bone, or from the
+    one at the root of the figure, give it no head to tip.
 
 Everything the file holds must be inside it, and stored plainly: a file that
 points to other files, or needs an extension to unpack it, is refused. That
@@ -76,8 +81,10 @@ Every number is stored low byte first. The header says how long each row is:
      "top": 1.8,                                       how high it stands (not moving about), after scaling
      "reach": {"ahead": 0.2, "behind": 0.25},          how far it reaches ahead of its middle and behind it as it
                                                        stands (not moving about), after scaling
-     "eyes": [0, 1.62, 0.08]}                          where it sees from as it stands, after scaling: metres to its
+     "eyes": [0, 1.62, 0.08],                          where it sees from as it stands, after scaling: metres to its
                                                        left, up, and ahead of its middle. null if the file does not say
+     "head": 4}                                        the node that a page tips as the wearer looks up or down: the
+                                                       one the eyes hang from. null if there is none
 
 and the rows are:
 
@@ -179,14 +186,14 @@ def _read(data, give_up_at):
     _movements(figure, wanted, numbers, nodes, notes)
     size, top, reach = _measure(figure, give_up_at)
     scale = _scale(size)
-    eyes = _eyes(nodes, parent, order, figure, size, top, reach, scale, notes)
+    eyes, head = _eyes(nodes, parent, order, figure, size, top, reach, scale, notes)
     reach = {"ahead": round(reach[0] * scale, 4), "behind": round(reach[1] * scale, 4)}
-    plain = _plain(figure, size, scale, top * scale, reach, eyes)
+    plain = _plain(figure, size, scale, top * scale, reach, eyes, head)
     report = {
         "bytes": len(data), "plain_bytes": len(plain),
         "triangles": len(figure.triangles), "points": len(figure.points), "bones": max(len(figure.nodes), len(figure.bones)),
         "movements": {name: {"seconds": round(m.seconds, 3), "speed": m.speed} for name, m in figure.movements.items()},
-        "size": size, "scale": round(scale, 4), "top": round(top * scale, 3), "reach": reach, "eyes": eyes, "notes": notes,
+        "size": size, "scale": round(scale, 4), "top": round(top * scale, 3), "reach": reach, "eyes": eyes, "head": head, "notes": notes,
     }
     return Avatar(plain, report)
 
@@ -846,11 +853,17 @@ EYES = "eyes"       # what the node that marks where a figure sees from is calle
 
 
 def _eyes(nodes, parent, order, figure, size, top, reach, scale, notes):
-    """Where the figure sees from as it stands, if the file marks it: [left, up, ahead] in metres after scaling, or None.
+    """Where the figure sees from as it stands, and which of its nodes is its head. Each is None if the file does not say.
 
-    The mark is a node called "eyes" that carries no shape. A shape of that
-    name (a pair of eyeballs, say) is not it: where such a shape's own
-    middle is says nothing of where its points are.
+    The first is [left, up, ahead] in metres after scaling. The mark is a
+    node called "eyes" that carries no shape. A shape of that name (a pair of
+    eyeballs, say) is not it: where such a shape's own middle is says nothing
+    of where its points are.
+
+    The second is the number, among the nodes the figure keeps, of the one
+    the mark hangs from: a page tips that one up and down as the wearer
+    looks. The node at the root of the figure is not taken: tipping it would
+    tip the whole figure over about wherever its root happens to be.
     """
     called = [node for node in order if isinstance(nodes[node].get("name"), str) and nodes[node]["name"].strip().lower() == EYES]
     marks = [node for node in called if nodes[node].get("mesh") is None]
@@ -859,7 +872,7 @@ def _eyes(nodes, parent, order, figure, size, top, reach, scale, notes):
     if not marks:
         if called:
             notes.append('a shape called "eyes" does not say where the figure sees from: a node of that name with no shape does')
-        return None
+        return None, None
 
     # Where it is within the nearest node above it that the figure keeps
     # (those are the nodes that move), and then where that node is as the
@@ -868,11 +881,19 @@ def _eyes(nodes, parent, order, figure, size, top, reach, scale, notes):
     while node >= 0 and node not in figure.place:
         at = _apply(_local(nodes[node], 'the node called "eyes", or one above it'), *at)
         node = parent[node]
+    head = None
     if node >= 0:
         world = _node_matrices(figure, figure.movements.get("stand"), 0.0, figure.movements.get("always"), 0.0)
         at = _apply(world[figure.place[node]], *at)
+        if figure.nodes[figure.place[node]][0] >= 0:        # it has a node above it, so it is not the root
+            head = figure.place[node]
     if not all(map(math.isfinite, at)):
         raise Refused('the node called "eyes" is too far away to place')
+    if head is None and len(figure.nodes) > 1:
+        # A figure with bones, whose maker might take it that the head will
+        # tip. One with none, or with one alone, has no head to speak of.
+        notes.append('the node called "eyes" hangs from no bone but the root: the head will not tip as its wearer looks up and down. '
+                     'Make it a child of the head bone')
 
     # Eyes are in the figure. A mark outside it is brought to the nearest
     # place inside: a page may put its wearer's view there, and a view from
@@ -881,7 +902,7 @@ def _eyes(nodes, parent, order, figure, size, top, reach, scale, notes):
     inside = (min(max(at[0], -half), half), min(max(at[1], 0.0), max(top, 0.0)), min(max(at[2], -reach[1]), reach[0]))
     if max(abs(a - b) for a, b in zip(at, inside)) > 1e-6:
         notes.append('the node called "eyes" is outside the figure: it is taken to see from the nearest place inside it')
-    return [round(v * scale, 4) + 0.0 for v in inside]      # + 0.0, so that nothing is written as -0.0
+    return [round(v * scale, 4) + 0.0 for v in inside], head      # + 0.0, so that nothing is written as -0.0
 
 
 def _scale(size):
@@ -894,7 +915,7 @@ def _scale(size):
 
 # --- the plain form -------------------------------------------------------------------------------------------------
 
-def _plain(figure, size, scale, top, reach, eyes):
+def _plain(figure, size, scale, top, reach, eyes, head):
     """The figure in the plain form described at the top of this file."""
     triangles = figure.triangles
     header = {
@@ -903,7 +924,7 @@ def _plain(figure, size, scale, top, reach, eyes):
         "movements": {name: {"seconds": m.seconds, "speed": m.speed,
                              "tracks": [[node, path, len(times), 1 if steps else 0] for node, path, times, _values, steps in m.tracks]}
                       for name, m in figure.movements.items()},
-        "size": size, "scale": scale, "top": top, "reach": reach, "eyes": eyes,
+        "size": size, "scale": scale, "top": top, "reach": reach, "eyes": eyes, "head": head,
     }
     text = json.dumps(header, separators=(",", ":")).encode("ascii")
     text += b" " * (-len(text) % 4)
@@ -962,6 +983,10 @@ def main(argv=None):
         print(f'It sees from {up:.2f} m up, {abs(ahead):.2f} m {"behind" if ahead < 0 else "ahead of"} its middle{aside} (the node called "eyes").')
     else:
         print('No node called "eyes": a page takes it to see from nine tenths of its height, over its middle.')
+    if r["head"] is not None:
+        print("Its head tips as its wearer looks up and down: the bone the eyes hang from.")
+    elif r["eyes"]:
+        print("Its head will not tip as its wearer looks up and down: the eyes hang from no bone but the root.")
     for name, movement in r["movements"].items():
         suits = f", suits {movement['speed']:g} m a second" if movement["speed"] else ""
         print(f"  {name}: {movement['seconds']:.2f} seconds{suits}")

@@ -197,6 +197,44 @@ def test_a_node_that_holds_points_may_be_the_mark():
     assert header_of(g)["eyes"] == pytest.approx([0, 0.5, 0.25])
 
 
+def test_the_bone_the_eyes_hang_from_is_the_head():
+    """A page tips it as the wearer looks up and down. bent_bar keeps two nodes: the lower joint, 0, and the upper, 1."""
+    g = bent_bar()
+    g.node(1, name="eyes", translation=(0, 0.5, 0))
+    avatar = read_avatar(g.bytes())
+    assert unpack(avatar.plain)[0]["head"] == 1 and avatar.report["head"] == 1 and avatar.report["notes"] == []
+
+
+def test_the_head_is_found_through_nodes_above_the_eyes_that_never_move():
+    g = bent_bar()
+    above = g.node(1, translation=(0, 0.25, 0))
+    g.node(above, name="eyes", translation=(0, 0.25, 0))
+    assert header_of(g)["head"] == 1
+
+
+@pytest.mark.parametrize("hangs_from", [0, None])
+def test_eyes_on_the_root_or_on_no_bone_give_no_head_and_the_maker_is_told(hangs_from):
+    """Tipping the root would tip the whole figure over."""
+    g = bent_bar()
+    g.node(hangs_from, name="eyes", translation=(0, 0.4, 0))
+    avatar = read_avatar(g.bytes())
+    assert unpack(avatar.plain)[0]["head"] is None and avatar.report["head"] is None
+    assert avatar.report["eyes"] is not None and any("the head will not tip" in note for note in avatar.report["notes"])
+
+
+def test_a_figure_with_no_bones_has_no_head_and_nothing_is_said_of_it():
+    g = person()
+    g.node(name="eyes", translation=(0.02, 1.6, 0.1))
+    avatar = read_avatar(g.bytes())
+    assert unpack(avatar.plain)[0]["head"] is None and avatar.report["notes"] == []
+
+
+def test_a_file_that_marks_no_eyes_has_no_head():
+    avatar = read_avatar(bent_bar().bytes())
+    assert unpack(avatar.plain)[0]["head"] is None and avatar.report["head"] is None
+    assert not any("tip" in note for note in avatar.report["notes"])
+
+
 def test_the_eyes_are_scaled_with_the_figure():
     g = Glb()
     g.node(mesh=g.box((-0.4, 0, -0.3), (0.4, 4, 0.3)))
