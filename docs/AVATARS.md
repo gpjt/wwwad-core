@@ -611,7 +611,9 @@ Looked at in `test/avatar-shots/` (`looking-up.png` and
 `looking-down.png`, which `npm run test:avatar` writes): the cat
 lifts and drops her nose, and the figure from Blender its whole head,
 each about the top of its neck; the walker, whose file marks no
-eyes, stands as it stood. **No person has yet seen it in a site.**
+eyes, stands as it stood. **Tried by Giles in the deployed palace
+that day**, wearing the cat, on a desktop and a phone, with a second
+visitor: right.
 
 ### Seeing yourself
 
@@ -793,6 +795,14 @@ is taken).
 
 ## What is known against it
 
+- **The figure in the You panel's frame is seen from below by
+  someone looking up, and from above by someone looking down.** It
+  is stood along the line the visitor is looking, far enough off to
+  fit the frame, and upright: so with the view tipped up it is
+  above them, and they see the underside of it. Any figure does
+  it, a site's own too. Someone wearing a cat is mostly looking
+  up, at people, and opens the panel to the cat's belly: found so
+  by Giles in the palace on 31 December 2026. Not yet decided.
 - **A figure fetched before 31 December 2026 does not tip its head,
   in the browser that fetched it.** A browser keeps a plain form for
   a year, and the forms made before that day do not say which node
