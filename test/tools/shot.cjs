@@ -6,7 +6,11 @@
 // A page whose scene draws with files that arrive after it is ready (docs/STATIC.md) may also give window.__dbg.loaded(), a promise
 // that settles when they have all arrived or been given up: it is waited for before anything else, so that pictures show the same
 // thing each time. A file the page asks for and does not get is a problem, like a failed expectation.
-// spec: { html, w, h, touch, mobile, reduced, cfg, noStatic, shots:[{out, ...view}], eval:[...], after:[...], tol, timeout }
+// spec: { html, address, w, h, touch, mobile, reduced, cfg, noStatic, shots:[{out, ...view}], eval:[...], after:[...], tol, timeout }
+// address: what follows the page's name in the address it is opened at ("?tour=courtyard.portal", "#position=on"), for a page
+// that reads its own address. The page is then opened as a link opens it, which a test setting standing in for the address
+// does not show. An entry { "reload": true } in eval or after loads the page again at whatever its address is by then, as a
+// visitor pressing Reload would, and waits for it to be ready: for a page that writes where it is into its address.
 // reduced: true makes the browser a visitor whose device asks for less motion (`prefers-reduced-motion: reduce`), to picture and
 // test what the page leaves out or holds still for them.
 // noStatic: true answers 404 for every static file, to see and test the place as it is when they do not come.
@@ -70,23 +74,29 @@ const { site, launch, serve, refused, HARMLESS } = require('./browser.cjs');
   await serve(page, scene, { html, noStatic: !!spec.noStatic });
 
   await page.addInitScript(([flag, cfg]) => { window[flag] = cfg; }, [scene.flag, spec.cfg || { manual: true }]);
-  await page.goto(ORIGIN + 'index.html');
-  try {
-    await page.waitForFunction('window.__ready === true', null, { timeout: spec.timeout || 240000 });
-  } catch (e) {
-    console.log('[harness] not ready:', e.message.split('\n')[0]);
-    await page.screenshot({ path: path.resolve(ROOT, 'shots/_notready.png') });
-    await browser.close();
-    process.exit(2);
-  }
-  console.log(`[${stamp()} harness] ready`);
-  const files = await page.evaluate(() => (window.__dbg && typeof window.__dbg.loaded === 'function'
-    ? Promise.race([Promise.resolve(window.__dbg.loaded()).then(() => 'arrived', (e) => 'failed: ' + (e && e.message)), new Promise((done) => setTimeout(() => done('not arrived after 60 s'), 60000))]) : null));
-  if (files) console.log(`[${stamp()} harness] the page's files (window.__dbg.loaded): ${files}`);
-  if (files && files !== 'arrived') fails.push('window.__dbg.loaded(): ' + files);
+  if (spec.address !== undefined && !/^[?#]/.test(spec.address)) { console.error('"address" in a spec is what follows the page\'s name, and begins with ? or #. Nothing was run.'); await browser.close(); process.exit(2); }
+  // Wait until the page says it is ready and its files have come. Done once it is opened, and again after each reload.
+  const ready = async () => {
+    try {
+      await page.waitForFunction('window.__ready === true', null, { timeout: spec.timeout || 240000 });
+    } catch (e) {
+      console.log('[harness] not ready:', e.message.split('\n')[0]);
+      await page.screenshot({ path: path.resolve(ROOT, 'shots/_notready.png') });
+      await browser.close();
+      process.exit(2);
+    }
+    console.log(`[${stamp()} harness] ready`);
+    const files = await page.evaluate(() => (window.__dbg && typeof window.__dbg.loaded === 'function'
+      ? Promise.race([Promise.resolve(window.__dbg.loaded()).then(() => 'arrived', (e) => 'failed: ' + (e && e.message)), new Promise((done) => setTimeout(() => done('not arrived after 60 s'), 60000))]) : null));
+    if (files) console.log(`[${stamp()} harness] the page's files (window.__dbg.loaded): ${files}`);
+    if (files && files !== 'arrived') fails.push('window.__dbg.loaded(): ' + files);
+  };
+  await page.goto(ORIGIN + 'index.html' + (spec.address || ''));
+  await ready();
 
   const runEvals = async (list) => {
     for (let i = 0; i < (list || []).length; i++) {
+      if (list[i] && list[i].reload) { console.log('[reload]', await page.evaluate(() => location.pathname + location.search + location.hash)); await page.reload(); await ready(); continue; }
       const item = list[i], js = typeof item === 'string' ? item : item.js;
       let r = await page.evaluate(js);
       if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { /* a plain string result */ } }
