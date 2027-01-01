@@ -76,7 +76,21 @@ static files, or checks them on a running site (`docs/STATIC.md`).
 The tools assert: a failed check prints `FAIL` and the exit code is 1.
 They check behaviour, not appearance, so pictures still have to be
 looked at. Run browser tests one at a time: several software-rendered
-browsers at once make screenshots time out. Web fonts are fetched from
+browsers at once make screenshots time out. **Between sites on one
+machine the tools see to that themselves** (since 1 January 2027):
+the first browser a test process starts waits for its turn, and
+keeps it until the process ends, so a second site's tests, started
+by someone who knows nothing of the first, print whose tests they
+are waiting for and go on when those end. The turn is a port on the
+machine itself (`127.0.0.1:47813`), which the system takes back when
+the process ends, however it ends, so nothing is left behind by a
+test that was killed. It is per machine. It never stops a test
+from running: if the port cannot be used the tests say so and run.
+`WWWAD_TEST_LOCK=off` runs without waiting, and a test of your own
+has its turn by starting its browser with `launch()` from
+`browser.cjs`. A waiting test takes longer, so give a long suite
+more time than it needs alone. Within one process nothing waits: a
+test that starts two browsers has both. Web fonts are fetched from
 the network, as deployed; `NO_FONTS=1` blocks them and tests the
 fallback fonts, and the tests then need no network.
 

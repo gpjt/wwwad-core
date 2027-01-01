@@ -48,7 +48,52 @@ function three(route, url) {
 
 // Playwright is the site's own development dependency (or this repository's, for its own tests).
 const GL = ['--use-angle=swiftshader', '--use-gl=angle', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'];       // WebGL drawn in software
-const launch = (args) => require('playwright').chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, headless: true, args: args || GL });
+
+// One site's browser tests at a time on a machine. A browser that draws in software takes most of a machine, several at once
+// make every test slow and some time out, and a machine may have several agents at work on several sites, none of which knows
+// of the others. So the first browser a test process starts waits for its turn, and keeps it until the process ends.
+//
+// The turn is a port on this machine alone (127.0.0.1). Only one process can be listening on a port, and the system takes it
+// back when that process ends, however it ends: a turn is never left behind by a test that was killed. Whoever has the turn
+// answers anyone who connects with one line saying whose tests they are, which is what a waiting test prints.
+//
+// It is per machine: tests on two machines never wait for each other. It holds between processes, not within one: a test that
+// starts two browsers has both. Between the commands of one `npm test` another site's command may take its turn.
+// WWWAD_TEST_LOCK=off runs without waiting. WWWAD_TEST_LOCK=<port> uses another port (this repository's test of it does).
+// If the port cannot be used, or is held by something that does not answer as a test does, the tests say so and go on
+// without a turn: this never stops a test from running, it only makes it wait for another test.
+const TURN = process.env.WWWAD_TEST_LOCK || '47813', MINE = 'wwwad-tests: ';
+let turn = null;
+function myTurn() {
+  if (TURN === 'off') return Promise.resolve();
+  if (!turn) turn = new Promise((resolve) => {
+    const net = require('net'), began = Date.now();
+    const me = MINE + path.basename(process.cwd()) + ' (process ' + process.pid + ')';
+    let said = 0, silent = 0;
+    const without = (why) => { console.log('[tests] ' + why + ': going on without waiting for other tests'); resolve(); };
+    const attempt = () => {
+      const server = net.createServer((asker) => { asker.on('error', () => {}); asker.end(me + '\n'); });
+      server.once('error', (err) => {
+        if (err.code !== 'EADDRINUSE') return without('port ' + TURN + ' cannot be used (' + err.code + ')');
+        let who = '';                                       // someone has it: ask who
+        const ask = net.connect({ port: +TURN, host: '127.0.0.1' });
+        ask.setTimeout(2000, () => ask.destroy());
+        ask.on('data', (d) => { who += d; }); ask.on('error', () => {});
+        ask.on('close', () => {
+          if (who && !who.startsWith(MINE)) return without('port ' + TURN + ' is held by something that is not a test');
+          silent = who ? 0 : silent + 1;                    // no answer: it ended just then, or it is not a test
+          if (silent >= 6) return without('port ' + TURN + ' is held by something that does not answer');
+          if (who && Date.now() - said > 30000) { said = Date.now(); console.log('[tests] waiting for another site\'s browser tests: ' + who.slice(MINE.length).trim() + ', ' + Math.round((Date.now() - began) / 1000) + ' s so far'); }
+          setTimeout(attempt, 1500 + Math.random() * 1000);
+        });
+      });
+      server.listen(+TURN, '127.0.0.1', () => { server.unref(); if (said) console.log('[tests] they have finished: going on'); resolve(); });
+    };
+    attempt();
+  });
+  return turn;
+}
+const launch = async (args) => { await myTurn(); return require('playwright').chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, headless: true, args: args || GL }); };
 
 // For a test of voice: what to start a browser with so that it has a "microphone". It says yes when a page asks for one, and
 // plays a sound file in its place: a second and a half of a buzz that rises and falls as a voice does, then two seconds of
@@ -136,4 +181,4 @@ function checker() {
   return { check, fails, finish };
 }
 
-module.exports = { CDN, GL, site, threeFolder, launch, fakeMicrophone, serve, serveLibrary, open, watch, refused, checker, HARMLESS };
+module.exports = { CDN, GL, site, threeFolder, launch, myTurn, fakeMicrophone, serve, serveLibrary, open, watch, refused, checker, HARMLESS };
