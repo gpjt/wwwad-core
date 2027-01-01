@@ -253,8 +253,8 @@ ss -ltn | grep -w 8765 || echo "port 8765 is free"
    sudo -u wwwad -H bash
    cd /opt/example
    npm ci --omit=dev
-   npm run build
    uv sync --project node_modules/wwwad-core/server --no-dev
+   npm run build
    exit
    ```
 
@@ -412,8 +412,8 @@ As `wwwad`, in `/opt/example`:
 ```
 git pull
 npm ci --omit=dev
-npm run build
 uv sync --project node_modules/wwwad-core/server --no-dev
+npm run build
 ```
 
 then:
@@ -424,12 +424,28 @@ sudo systemctl restart example
 
 `npm ci` empties `node_modules` and fills it again, which takes the
 server's `.venv` with it; that is why `uv sync` is run every time, and
-why the service is restarted afterwards. When only the site's own page
+why the service is restarted afterwards. **Never `npm ci` without the
+two that follow it.** A site left with no `.venv` runs on from what
+its server has in memory, looks well, and cannot start again after a
+restart, a crash or a reboot: three sites were left so around 1
+January 2027, by updates that moved a pin and were taken for changes
+to the page alone. To see that the program is there before
+restarting:
+
+```
+ls -l node_modules/wwwad-core/server/.venv/bin/wwwad-server
+```
+
+When only the site's own page
 has changed (`package.json` and `place.json` untouched), `git pull` and
-the build are enough, with no restart: the server reads the page from
-disk for each request. The same goes for static files, which are read
-as they are asked for. The list of them in `place.json` is read when
-the server starts.
+the build are enough, with no restart, **and with no `npm ci`**: the
+server reads the page from disk for each request. The same goes for
+static files, which are read as they are asked for. The list of them
+in `place.json` is read when the server starts. Which update it is
+goes by those two files and nothing else: a pin moved for a test tool
+alone has still moved. The site template's build refuses when
+`node_modules` does not hold the commits `package.json` names, and
+says so when the server has no `.venv`.
 
 A restart drops every connection. Pages reconnect by themselves within a
 few seconds and denizens rejoin without being asked, but everyone sees
