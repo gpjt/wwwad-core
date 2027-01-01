@@ -19,9 +19,9 @@ After=network.target
 User=wwwad
 Group=wwwad
 WorkingDirectory=/opt/example
-# PORT and the WWWAD_ settings (the Google keys, the session secret, the list of allowed
-# emails, the site's public address). Without the WWWAD_ ones the site still runs, and
-# every visitor is a watcher.
+# PORT and the WWWAD_ settings (the Google keys, the session secret, the list of emails
+# let in or of those kept out, the site's public address). Without the WWWAD_ ones the
+# site still runs, and every visitor is a watcher.
 EnvironmentFile=/etc/wwwad/example.env
 # The server is wwwad-core's, which `npm ci` puts in node_modules and `uv sync` installs there.
 # It listens on 127.0.0.1 only, which is the default: a web server on this machine is the way in.
