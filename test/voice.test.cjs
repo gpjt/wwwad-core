@@ -67,7 +67,7 @@ const { check, finish } = checker();
   async function arriving(page, ms) { const before = (await stats(page)).received; await page.waitForTimeout(ms); return (await stats(page)).received - before; }
   // What goes to each ear, read while something is playing.
   async function earsOf(page) { let ears = [0, 0]; for (let i = 0; i < 80 && Math.max(...ears) < 0.03; i++) { ears = (await stats(page)).ears; if (Math.max(...ears) < 0.03) await page.waitForTimeout(100); } return ears; }
-  const ADVANCED = ['farEar', 'farDelay', 'farDelayMs', 'reverb', 'reverbSeconds', 'reverbBright', 'reverbDelayMs', 'reverbFar', 'resetAdvanced', 'copy'];
+  const TUNING = ['farEar', 'farDelay', 'farDelayMs', 'reverb', 'reverbSeconds', 'reverbBright', 'reverbDelayMs', 'reverbFar', 'resetTuning', 'copy'];
 
   const ada = await visitor('ada', 'ada@example.com', HER, { viewport: { width: 1024, height: 576 } });
   const ben = await visitor('ben', 'ben@example.com', HIM, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
@@ -80,6 +80,13 @@ const { check, finish } = checker();
   console.log('--- joining in');
   check('both join in', (await join(ada, 'Ada')) && (await join(ben, 'Ben')));
   check('each sees the other', (await until(ada, '__plain.others().length === 1')) && (await until(ben, '__plain.others().length === 1')));
+  // Ben is the one who tunes the place. Its owner's controls are shown only at the address that asks for them, and signing in
+  // came back to the plain address: so he opens that address now, as an owner does, and walks back to where he stood.
+  await ben.goto(server.http + '?sound=tune');
+  await ben.waitForFunction('window.__ready === true', null, { timeout: 30000 });
+  check('Ben opens the page again at ?sound=tune, and is a denizen without being asked', await until(ben, 'document.body.dataset.net === "on"', 60000));
+  await walk(ben, HIM);
+  check('and each sees the other still', (await until(ada, '__plain.others().length === 1')) && (await until(ben, '__plain.others().length === 1')));
   a = await ui(ada); b = await ui(ben);
   check('a denizen has a loudspeaker and a microphone, both off, and the arrow cannot be pressed', a.speaker && b.speaker && a.mic && b.mic && !a.sound && !b.sound && !a.micOn && !b.micOn && !a.more && !b.more, [a, b]);
   let sa = await stats(ada), sb = await stats(ben);
@@ -173,11 +180,11 @@ const { check, finish } = checker();
   await ben.tap('.wwwad-sound-more');
   b = await ui(ben);
   check('the menu has voices and a button to put them back, and no slider for a sound the place does not make', b.menu && b.rows.slice(0, 2).join() === 'voices,reset' && b.state.voices === 100, b.rows);
-  await ben.evaluate(() => { document.querySelector('.wwwad-sound-menu details').open = true; });
-  b = await ui(ben);
-  check('Advanced opens to a control for each of the voice code\'s numbers, a button to put them back and one to copy the settings', b.rows.join() === ['voices', 'reset'].concat(ADVANCED).join(), b.rows);
+  check('at ?sound=tune it also has "Tuning": a control for each of the voice code\'s numbers, a button to put them back and one to copy the settings', b.state.tuning && b.rows.join() === ['voices', 'reset'].concat(TUNING).join(), b.rows);
   await ben.screenshot({ path: path.join(SHOTS, 'sound_phone_menu.jpg'), type: 'jpeg', quality: 85 });
-  await ada.click('.wwwad-sound-more'); await ada.evaluate(() => { document.querySelector('.wwwad-sound-menu details').open = true; });
+  await ada.click('.wwwad-sound-more');
+  a = await ui(ada);
+  check('Ada, at the place\'s plain address, has the volume and its button and no "Tuning"', !a.state.tuning && a.rows.join() === 'voices,reset' && (await ada.evaluate(() => document.querySelector('.wwwad-sound-menu details').getClientRects().length)) === 0, a.rows);
   await ada.screenshot({ path: path.join(SHOTS, 'sound_desktop_menu.jpg'), type: 'jpeg', quality: 85 });
   await ada.keyboard.press('Escape');
   check('Escape closes it', !(await ui(ada)).menu);
@@ -187,7 +194,7 @@ const { check, finish } = checker();
 
   await control(ben, 'voices', 150);
   b = await ui(ben);
-  check('the voices\' slider at 150%: every voice is played half as loud again, and the browser keeps that and nothing else', (await ben.evaluate(() => __plain.voice.tune.volume)) === 1.5 && JSON.stringify(b.state.kept) === JSON.stringify({ tune: {}, on: true, voices: 150 }), b.state.kept);
+  check('the voices\' slider at 150%: every voice is played half as loud again, and the browser keeps that and nothing else', (await ben.evaluate(() => __plain.voice.tune.volume)) === 1.5 && JSON.stringify(b.state.kept) === JSON.stringify({ on: true, voices: 150 }), b.state.kept);
 
   // What is left in Ben's ears once her voice has stopped arriving and what was waiting has been played: nothing, or the echo.
   async function afterSheStops() {
@@ -215,18 +222,18 @@ const { check, finish } = checker();
   const level = await earsOf(ben);
   check('at full, with the far ear\'s delay off: as loud in both', Math.min(...level) > Math.max(...level) * 0.7, level);
   b = await ui(ben);
-  check('the browser keeps the numbers he changed, and only those', JSON.stringify(b.state.kept.tune) === JSON.stringify({ reverb: 0, reverbSeconds: 5, farEar: 1, farDelay: false }), b.state.kept);
+  check('the browser keeps none of the numbers he changed there: they are the site\'s to set, and last for the visit', JSON.stringify(b.state.kept) === JSON.stringify({ on: true, voices: 150 }) && (await ben.evaluate(() => localStorage.getItem('wwwad.sound'))) === JSON.stringify({ on: true, voices: 150 }), b.state.kept);
   const all = JSON.parse(b.state.settings);
   check('the settings as JSON have every number, changed or not', Object.keys(all).join() === 'voicesPercent,farEar,farDelay,farDelayMs,reverb,reverbSeconds,reverbBright,reverbDelayMs,reverbFar' && all.voicesPercent === 150 && all.reverbBright === 4000 && all.farEar === 1, all);
-  await ben.tap('.wwwad-sound-menu [data-key="resetAdvanced"]');
+  await ben.tap('.wwwad-sound-menu [data-key="resetTuning"]');
   b = await ui(ben);
-  check('"Reset advanced" puts those back to the place\'s own, and leaves the volume alone', JSON.stringify(b.state.kept) === JSON.stringify({ tune: {}, on: true, voices: 150 }) && JSON.parse(b.state.settings).reverb === 0.25 && JSON.parse(b.state.settings).farDelay === true, b.state);
+  check('"Reset tuning" puts those back to the place\'s own, and leaves the volume alone', JSON.stringify(b.state.kept) === JSON.stringify({ on: true, voices: 150 }) && JSON.parse(b.state.settings).reverb === 0.25 && JSON.parse(b.state.settings).farDelay === true, b.state);
 
   await control(ben, 'voices', 0);
   check('voices at nothing: he stops listening and the voice connection closes', await until(ben, '!__plain.voice.stats().listening && !__plain.voice.stats().connected'), await stats(ben));
   await ben.tap('.wwwad-sound-menu [data-key="reset"]');
   b = await ui(ben);
-  check('"Reset the volume" puts the slider back, and he hears her again', b.state.voices === 100 && JSON.stringify(b.state.kept) === JSON.stringify({ tune: {}, on: true }) && (await until(ben, '(() => { const s = __plain.voice.stats(); window.__m1 = window.__m1 === undefined ? s.played : window.__m1; return s.connected && s.played > window.__m1 + 20; })()', 15000)), b.state);
+  check('"Reset the volume" puts the slider back, and he hears her again', b.state.voices === 100 && JSON.stringify(b.state.kept) === JSON.stringify({ on: true }) && (await until(ben, '(() => { const s = __plain.voice.stats(); window.__m1 = window.__m1 === undefined ? s.played : window.__m1; return s.connected && s.played > window.__m1 + 20; })()', 15000)), b.state);
   await face(ben, 0);
 
   console.log('--- the microphone turns the sound on');
@@ -253,9 +260,13 @@ const { check, finish } = checker();
 
   console.log('--- coming back to the page');
   // Ada's microphone is on. She loads the page again, as someone does who comes back later or through a portal.
+  // Her browser is given what one would hold that had changed the voice code's numbers before 2 January 2027, when they were kept.
+  await ada.evaluate(() => { const k = JSON.parse(localStorage.getItem('wwwad.sound')); k.tune = { reverb: 1.5, farEar: 1 }; localStorage.setItem('wwwad.sound', JSON.stringify(k)); });
   await ada.reload();
   await ada.waitForFunction('window.__ready === true', null, { timeout: 30000 });
   check('she is a denizen again without being asked', await until(ada, 'document.body.dataset.net === "on"', 60000));
+  check('numbers of the voice code that an earlier page kept in her browser are dropped, and the place\'s own are used', await ada.evaluate(() => !('tune' in JSON.parse(localStorage.getItem('wwwad.sound'))) && !('tune' in __plain.sound.state().kept) && __plain.voice.tune.reverb === 0.25 && __plain.voice.tune.farEar === 0.3),
+    await ada.evaluate(() => [localStorage.getItem('wwwad.sound'), __plain.voice.tune.reverb, __plain.voice.tune.farEar]));
   // Counted while the notice is looked at, not after: the notice lasts fifteen seconds, and under software rendering the steps
   // between its coming and the press on its button have used nearly all of them.
   const sentMeanwhile = arriving(ben, 2500);
@@ -316,7 +327,7 @@ const { check, finish } = checker();
   await mixed.page.click('.wwwad-sound-on');
   let m = await heardBy(mixed.page);
   check('a new visitor to a site with a mix of its own, sliders untouched: the site\'s sound at the site\'s 50%, voices at its 65%, and both sliders read 100%',
-    m.told && m.told.play === true && alike(m.told.level, 0.5) && alike(m.volume, 0.65) && m.state.background === 100 && m.state.voices === 100 && JSON.stringify(m.state.kept) === JSON.stringify({ tune: {}, on: true }), m);
+    m.told && m.told.play === true && alike(m.told.level, 0.5) && alike(m.volume, 0.65) && m.state.background === 100 && m.state.voices === 100 && JSON.stringify(m.state.kept) === JSON.stringify({ on: true }), m);
   check('the copied settings were given whole, and the voice code took its own numbers from them', m.reverb === 0.4, m.reverb);
   check('what the menu would copy now is what the site was given', JSON.stringify(JSON.parse(m.state.settings)) === JSON.stringify(COPIED), m.state.settings);
   await mixed.page.click('.wwwad-sound-more');
@@ -326,7 +337,7 @@ const { check, finish } = checker();
   check('and what would be copied is what is heard, of full: 25% and 97.5%', JSON.parse(m.state.settings).backgroundPercent === 25 && JSON.parse(m.state.settings).voicesPercent === 97.5, m.state.settings);
   await mixed.page.click('.wwwad-sound-menu [data-key="reset"]');
   m = await heardBy(mixed.page);
-  check('"Reset the mix" goes back to the site\'s mix, not to full', alike(m.told.level, 0.5) && alike(m.volume, 0.65) && JSON.stringify(m.state.kept) === JSON.stringify({ tune: {}, on: true }), m);
+  check('"Reset the mix" goes back to the site\'s mix, not to full', alike(m.told.level, 0.5) && alike(m.volume, 0.65) && JSON.stringify(m.state.kept) === JSON.stringify({ on: true }), m);
   await mixed.context.close();
   // A site that wrote a volume into the voice code's `tune`, as the other numbers are written, and gave the controls no mix.
   const tuned = await trial({ tune: { volume: 0.8 } }, 'tuned');

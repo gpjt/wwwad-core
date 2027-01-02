@@ -138,7 +138,7 @@ In local storage, for each site:
 |---|---|
 | `wwwad.name`, `wwwad.colour` | the name and colour chosen |
 | `wwwad.joined` | that they have joined in here; with it, and while the cookie lasts, each visit joins them in as the page opens, with nothing pressed. Signing out removes it |
-| `wwwad.sound` | the sound settings, and whether the microphone was on last time (for a notice; it is never turned on from this) |
+| `wwwad.sound` | the sound settings the visitor changed (the loudspeaker on or off, and the two sliders), and whether the microphone was on last time (for a notice; it is never turned on from this). Until 2 January 2027 also the voice code's numbers changed under "Advanced"; those are no longer kept, and what a browser held of them is removed when it next loads the page |
 | `wwwad.where` | whether the readout of where they stand is showing |
 | `wwwad.avatar` | the figure of their own they chose: the file, or the address it came from |
 

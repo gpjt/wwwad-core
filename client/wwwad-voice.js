@@ -74,8 +74,8 @@ function wwwadVoice(o) {
   const SIDE_FROM = 0.4, SIDE_BY = 1.6;
 
   // --- the numbers that can be tuned ----------------------------------------------------------------------------------
-  // Each can be given by the site (`tune`) and changed by a visitor in the sound menu (wwwad-sound.js), which remembers what
-  // they changed. The far ear's numbers are Giles's, by ear on headphones (20 December 2026), "a starting point"; the
+  // Each can be given by the site (`tune`), and tried by its owner in the sound menu's "Tuning" (wwwad-sound.js), which is
+  // shown only at the address ?sound=tune and remembers nothing. The far ear's numbers are Giles's, by ear on headphones (20 December 2026), "a starting point"; the
   // reverb's here are guesses, for a site that gives none of its own.
   const TUNE = [
     // Every voice, times this. With the sound controls (wwwad-sound.js) it is the site's own level for voices, which a site

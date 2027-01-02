@@ -10,17 +10,29 @@
 //   sound, if it has one, and, for a denizen where the place has voice, the
 //   people nearby. Beside it an arrow opens a menu, only while the sound is
 //   on: a slider for the background and one for voices (percentages of the
-//   site's mix, up to double), a button to put those back, and under
-//   "Advanced" the numbers of the voice code, with a button to put those back
-//   and one to copy every setting as JSON, for whoever is tuning a site.
+//   site's mix, up to double), and a button to put those back.
+//
+//   Tuning is for the site's owner, and is shown only when the page's address
+//   asks for it: ?sound=tune. It is a section of the menu, "Tuning", with the
+//   numbers of the voice code (how far round a voice is heard, and the
+//   place's echo), a button to put those back, one to copy every setting as
+//   JSON for whoever writes them into the site, and a line that says what
+//   the page is doing with the nearest voice. Those numbers are the site's
+//   to set, by ear, and not a visitor's: what is moved there lasts until the
+//   page is closed or loaded again, and no browser remembers it. Anyone may
+//   open that address; it changes only what they themselves hear. Signing in
+//   comes back to the site's plain address, so the owner signs in and joins
+//   in first, and then opens the address with ?sound=tune. (Until 2 January
+//   2027 the section was called "Advanced", every denizen had it, and a
+//   browser kept what was changed in it.)
 //
 //   A site that makes no sound leaves `background` out. Its loudspeaker is
 //   voices alone, and is shown only to someone who can hear them.
 //
 //   The site's mix is its owner's, set by ear: how loud the site's own sound
 //   and people's voices are for a visitor who has touched nothing. The owner
-//   moves the sliders until it is right, copies the settings, and the site
-//   gives them here as `mix`. Both sliders then read 100% at that mix, and
+//   moves the sliders until it is right, copies the settings (under
+//   "Tuning"), and the site gives them here as `mix`. Both sliders then read 100% at that mix, and
 //   the button that puts them back goes back to it. (Until 22 December 2026 a
 //   site had no way to say how loud voices were: the Interstice, a quiet
 //   place, had to be made louder to meet them.)
@@ -129,16 +141,20 @@ function wwwadSound(o) {
 
   const ownSound = typeof o.background === 'function';     // has the site a sound of its own? If not, there are only voices to hear
   const STORED = 'wwwad.sound';
-  const ADVANCED = voice ? voice.TUNE.filter((d) => d.key !== 'volume') : [];       // the voice code's numbers, but for its volume, which is the Voices slider
+  const TUNED = voice ? voice.TUNE.filter((d) => d.key !== 'volume') : [];       // the voice code's numbers, but for its volume, which is the Voices slider
+  const TUNING = new URLSearchParams(location.search).get('sound') === 'tune';       // the owner's controls are shown only when the page's address asks: ?sound=tune
   const MOST = 200;                                        // sliders go to double the site's mix: "Let people make things sound horrible if they want" (Giles)
 
   // --- what the browser remembers: only what the visitor changed ----------------------------------------------------
-  // { on, mic, background, voices, tune: { key: value } }, each there only if it differs from how a new visitor finds it.
+  // { on, mic, background, voices }, each there only if it differs from how a new visitor finds it.
   let kept = {};
   try { const k = JSON.parse(localStorage.getItem(STORED) || '{}'); if (k && typeof k === 'object' && !Array.isArray(k)) kept = k; } catch (err) { /* nothing kept, or not allowed to look */ }
   try { localStorage.removeItem('wwwad.voice.tune'); } catch (err) { /* what the first, ugly panel kept: every number, changed or not */ }
-  if (!kept.tune || typeof kept.tune !== 'object') kept.tune = {};
   const keep = () => { try { localStorage.setItem(STORED, JSON.stringify(kept)); } catch (err) { /* not allowed to keep it: it holds until the page is closed */ } };
+  // Until 2 January 2027 a browser also kept the voice code's numbers that its visitor had changed (`tune`), and they went before
+  // the site's own from then on. They are the site's to set, and the controls for them are now out of sight: what was kept is
+  // dropped, or that browser would go on hearing the place differently with nothing on the page to say why.
+  if ('tune' in kept) { delete kept.tune; keep(); }
   const remember = (key, value, usual) => { if (value === usual) delete kept[key]; else kept[key] = value; keep(); };
   const percent = (v) => typeof v === 'number' && isFinite(v) && v >= 0 && v <= MOST;
 
@@ -157,7 +173,6 @@ function wwwadSound(o) {
 
   let on = kept.on === true;                               // the loudspeaker. Off for someone who has never been here: a link should not make a noise
   let background = percent(kept.background) ? kept.background : 100, voices = percent(kept.voices) ? kept.voices : 100;
-  for (const def of ADVANCED) if (def.key in kept.tune && !voice.setTune(def.key, kept.tune[def.key])) delete kept.tune[def.key];
   let started = false;                                     // a browser will not start sound before the visitor has pressed something
   let wasAvailable = false, wasDropped = false;
 
@@ -242,30 +257,32 @@ function wwwadSound(o) {
   voicesRow.dataset.key = 'voices';
   button(el.menu, ownSound ? 'Reset the mix' : 'Reset the volume', () => { background = 100; voices = 100; remember('background', 100, 100); remember('voices', 100, 100); apply(); }).dataset.key = 'reset';
 
-  const advanced = make('details'), json = make('textarea', 'wwwad-sound-json');
-  advanced.append(make('summary', '', 'Advanced'));
-  const setAdvanced = (def, value) => { if (!voice.setTune(def.key, value)) return; if (value === def.value) delete kept.tune[def.key]; else kept.tune[def.key] = value; keep(); show(); };
-  for (const def of ADVANCED) {
-    const row = typeof def.value === 'boolean' ? tick(advanced, def.label, () => voice.tune[def.key], (v) => setAdvanced(def, v))
-      : slider(advanced, def.label, def.min, def.max, def.step, () => voice.tune[def.key], (v) => setAdvanced(def, v), String);
+  // Tuning, for the site's owner: there only when the address asked for it (the top of this file), and for someone who can
+  // hear voices. Nothing moved here is remembered.
+  const tuning = make('details'), json = make('textarea', 'wwwad-sound-json');
+  tuning.append(make('summary', '', 'Tuning')); tuning.open = true;
+  const setTuned = (def, value) => { if (voice.setTune(def.key, value)) show(); };
+  for (const def of TUNED) {
+    const row = typeof def.value === 'boolean' ? tick(tuning, def.label, () => voice.tune[def.key], (v) => setTuned(def, v))
+      : slider(tuning, def.label, def.min, def.max, def.step, () => voice.tune[def.key], (v) => setTuned(def, v), String);
     row.dataset.key = def.key;
   }
-  button(advanced, 'Reset advanced', () => { for (const def of ADVANCED) setAdvanced(def, def.value); }).dataset.key = 'resetAdvanced';
+  button(tuning, 'Reset tuning', () => { for (const def of TUNED) setTuned(def, def.value); }).dataset.key = 'resetTuning';
   // Every setting as it is now, changed or not, for whoever is tuning a site to write into its code. The two percentages
   // are what is heard now, of full: the site's mix and this visitor's sliders together. So, given back to the site as its
   // `mix`, they are what a visitor who has touched nothing will hear. The rest are the voice code's numbers by the names it
   // takes them by, for its `tune`. (No more than double is given: a mix cannot be more.)
   const heardAt = (mix, slider) => Math.min(MOST, Math.round(mix * slider) / 100);
-  const settings = () => { const all = ownSound ? { backgroundPercent: heardAt(MIX.background, background), voicesPercent: heardAt(MIX.voices, voices) } : { voicesPercent: heardAt(MIX.voices, voices) }; if (voice) for (const def of ADVANCED) all[def.key] = voice.tune[def.key]; return JSON.stringify(all); };
-  button(advanced, 'Copy settings as JSON', () => {
+  const settings = () => { const all = ownSound ? { backgroundPercent: heardAt(MIX.background, background), voicesPercent: heardAt(MIX.voices, voices) } : { voicesPercent: heardAt(MIX.voices, voices) }; if (voice) for (const def of TUNED) all[def.key] = voice.tune[def.key]; return JSON.stringify(all); };
+  button(tuning, 'Copy settings as JSON', () => {
     const failed = () => { json.focus(); json.select(); note('Could not copy. The settings are selected in the menu: copy them from there.'); };
     try { navigator.clipboard.writeText(json.value).then(() => note('Settings copied.'), failed); } catch (err) { failed(); }
   }).dataset.key = 'copy';
-  json.readOnly = true; json.rows = 3; json.setAttribute('aria-label', 'Settings as JSON'); advanced.append(json);
+  json.readOnly = true; json.rows = 3; json.setAttribute('aria-label', 'Settings as JSON'); tuning.append(json);
   // What the page is doing with the voices it hears, in words: for setting beside what is actually heard, when the two differ.
   // Where the site says what lies between two people (wwwad-voice.js, `between`), its part is told apart from distance's:
   // "played at 50% for distance × 30% from the site = 15% direct, dulled above 1200 Hz".
-  const heard = make('p', 'wwwad-sound-heard'); advanced.append(heard);
+  const heard = make('p', 'wwwad-sound-heard'); tuning.append(heard);
   const ofFull = (part) => Math.round(part * 100) + '%';
   function playedAt(v) {
     let how = v.between && v.between.level !== undefined ? ofFull(v.level) + ' set by the site in place of ' + ofFull(v.distanceLevel) + ' for distance' : ofFull(v.level) + ' for distance';
@@ -276,12 +293,12 @@ function wwwadSound(o) {
     return how;
   }
   if (voice) setInterval(() => {
-    if (el.menu.hidden || !advanced.open) return;
+    if (el.menu.hidden || tuning.hidden || !tuning.open) return;
     const all = voice.hearing().sort((a, b) => a.distance - b.distance);
     heard.textContent = all.length ? 'Hearing ' + all.length + (all.length === 1 ? ' voice: ' : ' voices, the nearest ') + all[0].distance.toFixed(1) + ' m away, played at ' + playedAt(all[0])
       + (Math.abs(all[0].side) > 0.05 ? ', to the ' + (all[0].side > 0 ? 'right' : 'left') : ', in the middle') + '.' : 'Hearing no voices at the moment.';
   }, 400);
-  el.menu.append(advanced);
+  el.menu.append(tuning);
 
   function closeMenu() { if (el.menu.hidden) return; el.menu.hidden = true; el.moreBtn.setAttribute('aria-expanded', 'false'); }
   el.moreBtn.addEventListener('click', () => {
@@ -302,7 +319,7 @@ function wwwadSound(o) {
     el.moreBtn.disabled = !on;
     el.micBtn.hidden = !can; el.micBtn.setAttribute('aria-pressed', String(speaking)); el.micBtn.setAttribute('aria-label', speaking ? 'Microphone: on' : 'Microphone: off');
     el.micBtn.title = speaking ? 'Turn your microphone off' : 'Turn your microphone on, to talk to the people near you';
-    voicesRow.hidden = !can; advanced.hidden = !can;
+    voicesRow.hidden = !can; tuning.hidden = !(TUNING && can);
     for (const row of rows) row();
     json.value = settings();
   }
@@ -312,6 +329,6 @@ function wwwadSound(o) {
 
   return {
     get on() { return on; }, setOn, microphone, voiceChanged, note, closeMenu,
-    state: () => ({ on, started, background, voices, mix: { background: MIX.background, voices: MIX.voices }, kept: JSON.parse(JSON.stringify(kept)), menu: !el.menu.hidden, note: el.note.hidden ? '' : el.note.textContent, settings: settings() }),
+    state: () => ({ on, started, background, voices, tuning: TUNING, mix: { background: MIX.background, voices: MIX.voices }, kept: JSON.parse(JSON.stringify(kept)), menu: !el.menu.hidden, note: el.note.hidden ? '' : el.note.textContent, settings: settings() }),
   };
 }

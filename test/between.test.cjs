@@ -18,7 +18,7 @@ const SPOT = [6, 0, -4];                                       // where Ben stan
 const CLEAR = [6, 0, -8], BLOCKED = [2, 0, -4], BESIDE = [6, 0, 0];      // each four metres from him: north of him, through the wall, and south of him
 const ON_RADIO = [14, 0, 7];                                   // Ben in the patch with no air
 const PEOPLE = [
-  { name: 'Ada', at: CLEAR, hz: 180, between: true },
+  { name: 'Ada', at: CLEAR, hz: 180, between: true, tunes: true },      // she reads the owner's line about the nearest voice, so she opens the place at ?sound=tune
   { name: 'Ben', at: SPOT, hz: 600, between: true, phone: true, speaks: true },      // partials at 600, 1200 and 3000 Hz
   { name: 'Cy', at: [-2, 0, 0], hz: 180, between: true },
   { name: 'Dee', at: BESIDE, hz: 180, between: false },
@@ -58,7 +58,15 @@ const near = (x, y, by = 0.03) => typeof x === 'number' && Math.abs(x - y) <= by
     }
     await page.waitForFunction('!document.getElementById("who").hidden', null, { timeout: 30000 });
     await page.fill('#name', who.name); await page.press('#name', 'Enter');
-    const on = await until(page, 'document.body.dataset.net === "on"');
+    let on = await until(page, 'document.body.dataset.net === "on"');
+    if (who.tunes) {
+      // The owner's controls are shown only at the address that asks for them, and signing in came back to the plain one: so
+      // she opens that address now, is a denizen again without being asked, and walks back to where she stood.
+      const at = who.at;
+      await page.goto(server.http + '?sound=tune'); await page.waitForFunction('window.__ready === true', null, { timeout: 30000 });
+      on = await until(page, 'document.body.dataset.net === "on"', 60000);
+      await walk(who, at);
+    }
     who.id = await page.evaluate(() => __plain.net.client.you);
     return on;
   }
@@ -328,11 +336,10 @@ const near = (x, y, by = 0.03) => typeof x === 'number' && Math.abs(x - y) <= by
   console.log('--- the sound menu');
   await through({ gain: 0.3, lowpassHz: 800 });
   await ada.page.click('.wwwad-sound-more');
-  await ada.page.evaluate(() => { document.querySelector('.wwwad-sound-menu details').open = true; });
   const said = /^Hearing 1 voice: 7\.2 m away, played at 4[56]% for distance × 30% from the site = 14% direct, dulled above 800 Hz, to the right\.$/;
   await until(ada.page, `${said}.test(document.querySelector('.wwwad-sound-heard').textContent)`, 8000);
   const line = await ada.page.evaluate(() => document.querySelector('.wwwad-sound-heard').textContent);
-  check('under "Advanced", the menu tells the site\'s part from distance\'s', said.test(line), line);
+  check('under "Tuning", the menu tells the site\'s part from distance\'s', said.test(line), line);
   await ada.page.evaluate(() => document.querySelector('.wwwad-sound-heard').scrollIntoView({ block: 'end' }));
   await ada.page.screenshot({ path: path.join(__dirname, 'page', 'dist', 'between_desktop.jpg'), type: 'jpeg', quality: 85 });
   await force({ level: 0.6, stereo: 0, reverb: 0, highpassHz: 300, lowpassHz: 3400 });

@@ -118,8 +118,7 @@ What a visitor then has:
 - **A loudspeaker**, a switch. On is the site's mix: its own sound, if
   it has one, and the voices nearby. Off for someone who has never
   been to the site, so that a link makes no noise. An arrow beside it
-  opens a menu: a slider for each, a button to put them back, and
-  under "Advanced" the numbers below.
+  opens a menu: a slider for each, and a button to put them back.
 - **A microphone**, a switch, for a denizen where the place has voice.
   It is off on every arrival and is never turned on from memory or by
   a link: nothing leaves a microphone before its owner presses that
@@ -133,6 +132,33 @@ What a visitor then has:
   says so.
 - Their browser remembers what they changed, for that site, and
   nothing else.
+
+**What the site's owner has besides: "Tuning".** Put `?sound=tune`
+after the site's address and the menu gains a section, "Tuning",
+for anyone who can hear voices there: a control for each of the
+voice code's numbers ("How the place sounds", below), "Reset
+tuning", "Copy settings as JSON", and a line that says what the
+page is doing with the nearest voice. It is for setting the site
+up by ear, and a visitor is not shown it: those numbers are the
+site's, not a preference. Three things to know of it:
+
+- **Sign in and join in first, then open the address.** Signing in
+  comes back to the site's plain address, and `?sound=tune` is
+  lost on the way. Someone who has joined in is a denizen again
+  when the page loads, so the address can then be opened, or sent
+  to a phone as a link.
+- **Nothing moved under "Tuning" is remembered.** It lasts until
+  the page is closed or loaded again, and then the site's own
+  numbers are back. So what was tried is lost unless it is copied:
+  copy before leaving.
+- **Anyone can open that address**, on any site. It changes what
+  they themselves hear, for that visit, and nothing else.
+
+Until 2 January 2027 the section was called "Advanced", every
+denizen had it, and a browser kept the numbers changed in it,
+which from then on went before the site's own. A browser that
+holds such numbers drops them the first time it loads a page with
+this code.
 
 **A site with a sound of its own** (rain, the sea) gives it to the
 controls, and has no sound button of its own: one loudspeaker works
@@ -181,8 +207,9 @@ off:
    and the voice sit together as they want. In a loud place that is
    mostly the site's sound coming down; in a quiet one it is voices
    coming down, so that the place can stay quiet.
-2. They open "Advanced", press "Copy settings as JSON", and give the
-   builder what it copied. It looks like this:
+2. Under "Tuning" (the site opened at `?sound=tune`, above) they
+   press "Copy settings as JSON", and give the builder what it
+   copied. It looks like this:
 
    ```
    {"backgroundPercent":100,"voicesPercent":65,"farEar":0.3,"farDelay":true,"farDelayMs":1,"reverb":0.15,"reverbSeconds":3,"reverbBright":12000,"reverbDelayMs":25,"reverbFar":0.2}
@@ -206,10 +233,8 @@ off:
    Otherwise they hear the mix twice over: the site's new one, and
    their own sliders on top of it. So does anyone else who moved
    those sliders while it was tuned, the person who talked to them
-   for one: the owner tells whom they can. And they press "Reset
-   advanced", for another reason: the numbers a browser remembers
-   there take the place of the site's, so they sound right now, and
-   would go on being used when the site's change again.
+   for one: the owner tells whom they can. The numbers under
+   "Tuning" need no such step: no browser remembers them.
 
 After that both sliders read 100% at the owner's mix for everyone, a
 visitor's own setting is a percentage of it, and what "Copy settings
@@ -253,7 +278,7 @@ A site that wants otherwise gives it a function, `between`: "What
 lies between two people", below.
 
 **How the place sounds.** `tune` gives the site's own values for the
-numbers the menu shows under "Advanced": how much the far ear hears of
+numbers the menu shows under "Tuning": how much the far ear hears of
 someone to one side, and the reverb (how much, how long, how dull, how
 soon, and how it carries with distance). They are set by ear in the
 menu and copied with the mix, in the same four steps as above: what
@@ -591,7 +616,7 @@ between two people, it is for you to choose what to return.
   ```
 
   (`between.level` is there only when you gave one.)
-- Under "Advanced" in the sound menu, the line about the nearest
+- Under "Tuning" in the sound menu, the line about the nearest
   voice tells your part from distance's: "played at 50% for distance
   × 30% from the site = 15% direct, dulled above 1200 Hz". Where you
   gave a `level` it says so: "played at 60% set by the site in place
