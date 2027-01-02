@@ -134,7 +134,9 @@ What a visitor then has:
   nothing else.
 
 **What the site's owner has besides: "Tuning".** Put `?sound=tune`
-after the site's address and the menu gains a section, "Tuning",
+after the site's address (alone, or among whatever else the site
+reads from it: `?tour=1&sound=tune`, with any `#...` after) and
+the menu gains a section, "Tuning",
 for anyone who can hear voices there: a control for each of the
 voice code's numbers ("How the place sounds", below), "Reset
 tuning", "Copy settings as JSON", and a line that says what the
