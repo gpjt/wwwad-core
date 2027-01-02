@@ -54,15 +54,31 @@ const GL = ['--use-angle=swiftshader', '--use-gl=angle', '--enable-unsafe-swifts
 // of the others. So the first browser a test process starts waits for its turn, and keeps it until the process ends.
 //
 // The turn is a port on this machine alone (127.0.0.1). Only one process can be listening on a port, and the system takes it
-// back when that process ends, however it ends: a turn is never left behind by a test that was killed. Whoever has the turn
-// answers anyone who connects with one line saying whose tests they are, which is what a waiting test prints.
+// back when that process ends, however it ends: a turn is never left behind by a test that was killed, and nothing is kept
+// in any file.
+//
+// Turns go to whoever has waited longest. A waiting process stays connected to the one that has the turn, and tells it when
+// it began to wait; the one with the turn tells each of them how many are ahead of it, and again whenever that changes. When
+// it ends, the system drops those connections at once, so every waiting process knows in the same moment: the one with
+// nobody ahead takes the port straight away, and each of the others holds back a little for every one ahead of it, so that a
+// process which should have gone first and has died holds nobody up. Whoever did not get it connects to whoever did, and
+// says again when it began, so the order is kept from turn to turn though nothing outlives a turn to remember it.
+// Until 2 January 2027 a waiting process only asked again every two seconds or so, and a process just begun asked at once.
+// A site's `npm test` is a chain of commands, each starting a moment after the last lets go, so a site with the turn kept it
+// for its whole chain, and with five sites at work one of them waited 48 minutes for its first browser.
 //
 // It is per machine: tests on two machines never wait for each other. It holds between processes, not within one: a test that
-// starts two browsers has both. Between the commands of one `npm test` another site's command may take its turn.
+// starts two browsers has both. Between the commands of one `npm test` the turn goes to whoever has waited longest, so
+// several sites' suites run a command each in rotation, and a suite may take many times as long as it does alone.
 // WWWAD_TEST_LOCK=off runs without waiting. WWWAD_TEST_LOCK=<port> uses another port (this repository's test of it does).
 // If the port cannot be used, or is held by something that does not answer as a test does, the tests say so and go on
 // without a turn: this never stops a test from running, it only makes it wait for another test.
-const TURN = process.env.WWWAD_TEST_LOCK || '47813', MINE = 'wwwad-tests: ';
+// What is said over the port, all of it text in lines: the one with the turn says who it is ("wwwad-tests: palazzo (process
+// 123)"); a waiting one says "waiting <when it began, in milliseconds> <its process number>"; the one with the turn answers
+// "ahead <how many>" as often as it changes. A copy of this file from before the queue says nothing when it waits, and is
+// hung up on, as it expects; when it has the turn it hangs up at once, and a waiting process then asks again as the old
+// copies did. So old and new copies still take turns with each other, only not in order.
+const TURN = process.env.WWWAD_TEST_LOCK || '47813', MINE = 'wwwad-tests: ', STEP = 300;       // STEP: the milliseconds held back for each one ahead
 let turn = null;
 function myTurn() {
   if (TURN === 'off') return Promise.resolve();
@@ -71,20 +87,59 @@ function myTurn() {
     const me = MINE + path.basename(process.cwd()) + ' (process ' + process.pid + ')';
     let said = 0, silent = 0;
     const without = (why) => { console.log('[tests] ' + why + ': going on without waiting for other tests'); resolve(); };
+
+    // Having the turn: the line of those waiting, each socket with when its process began to wait and its process number.
+    const line = new Map();
+    const places = () => [...line].sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1]).forEach(([socket], i) => socket.write('ahead ' + i + '\n'));
+    const answer = (asker) => {
+      asker.unref(); asker.on('error', () => {});           // unref: those waiting must not keep this process from ending
+      asker.write(me + '\n');
+      let heard = '';
+      const quiet = setTimeout(() => asker.end(), 300); quiet.unref();      // an older copy says nothing, and waits to be hung up on
+      asker.on('data', (d) => {
+        heard += d;
+        const m = /^waiting (\d{1,15}) (\d{1,10})\n/.exec(heard);
+        if (m && !line.has(asker) && line.size < 100) { clearTimeout(quiet); line.set(asker, [+m[1], +m[2]]); places(); }
+        else if (heard.length > 100) asker.destroy();       // anything may connect to a port: what is not a waiting test is not listened to
+      });
+      asker.on('close', () => { clearTimeout(quiet); if (line.delete(asker)) places(); });
+    };
+
     const attempt = () => {
-      const server = net.createServer((asker) => { asker.on('error', () => {}); asker.end(me + '\n'); });
+      const server = net.createServer(answer);
       server.once('error', (err) => {
         if (err.code !== 'EADDRINUSE') return without('port ' + TURN + ' cannot be used (' + err.code + ')');
-        let who = '';                                       // someone has it: ask who
-        const ask = net.connect({ port: +TURN, host: '127.0.0.1' });
-        ask.setTimeout(2000, () => ask.destroy());
-        ask.on('data', (d) => { who += d; }); ask.on('error', () => {});
+        // Someone has the turn: join their line, and stay until they end.
+        let unread = '', who = '', ahead = null, nobody = false;
+        const say = () => {
+          if (Date.now() - said < 29000) return;
+          said = Date.now();
+          console.log('[tests] waiting for another site\'s browser tests: ' + who.slice(MINE.length).trim() + ', ' + Math.round((Date.now() - began) / 1000) + ' s so far'
+            + (ahead === null ? '' : ahead ? ', and ' + ahead + ' more ahead of this one' : ', and this one is next'));
+        };
+        const ask = net.connect({ port: +TURN, host: '127.0.0.1' }, () => ask.write('waiting ' + began + ' ' + process.pid + '\n'));
+        const deaf = setTimeout(() => ask.destroy(), 2000);       // it must say who it is within two seconds
+        const again = setInterval(say, 30000);
+        ask.on('data', (d) => {
+          unread += d;
+          for (let end = unread.indexOf('\n'); end >= 0; end = unread.indexOf('\n')) {
+            const words = unread.slice(0, end); unread = unread.slice(end + 1);
+            if (!who) { who = words || '?'; clearTimeout(deaf); if (!who.startsWith(MINE)) return ask.destroy(); }
+            else if (/^ahead \d{1,3}$/.test(words)) ahead = +words.slice(6);
+          }
+          if (unread.length > 300) return ask.destroy();
+          if (ahead !== null) say();
+        });
+        ask.on('error', (e) => { if (e.code === 'ECONNREFUSED') nobody = true; });
         ask.on('close', () => {
+          clearTimeout(deaf); clearInterval(again);
+          if (!who && unread) who = unread;
           if (who && !who.startsWith(MINE)) return without('port ' + TURN + ' is held by something that is not a test');
           silent = who ? 0 : silent + 1;                    // no answer: it ended just then, or it is not a test
           if (silent >= 6) return without('port ' + TURN + ' is held by something that does not answer');
-          if (who && Date.now() - said > 30000) { said = Date.now(); console.log('[tests] waiting for another site\'s browser tests: ' + who.slice(MINE.length).trim() + ', ' + Math.round((Date.now() - began) / 1000) + ' s so far'); }
-          setTimeout(attempt, 1500 + Math.random() * 1000);
+          if (who && ahead === null) say();                 // an older copy, which has hung up: ask again as the old copies did
+          // Whoever had the turn has ended. Nobody ahead: take it now. Otherwise hold back for each one ahead, in case they are gone.
+          setTimeout(attempt, ahead !== null ? ahead * STEP : nobody ? 100 : 1500 + Math.random() * 1000);
         });
       });
       server.listen(+TURN, '127.0.0.1', () => { server.unref(); if (said) console.log('[tests] they have finished: going on'); resolve(); });

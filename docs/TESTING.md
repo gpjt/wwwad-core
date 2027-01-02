@@ -88,11 +88,22 @@ test that was killed. It is per machine. It never stops a test
 from running: if the port cannot be used the tests say so and run.
 `WWWAD_TEST_LOCK=off` runs without waiting, and a test of your own
 has its turn by starting its browser with `launch()` from
-`browser.cjs`. A waiting test takes longer, so give a long suite
-more time than it needs alone. Within one process nothing waits: a
-test that starts two browsers has both. Web fonts are fetched from
-the network, as deployed; `NO_FONTS=1` blocks them and tests the
-fallback fonts, and the tests then need no network.
+`browser.cjs`. **Turns go to whoever has waited longest** (since 2
+January 2027): a waiting test is told how many are ahead of it,
+prints that every thirty seconds, and goes when those have gone.
+Each command of an `npm test` waits afresh, so when several sites
+are tested at once their suites run a command each in rotation.
+**A suite may then take many times as long as it does alone, and
+a single short test may wait minutes for its turn: that is not a
+hang, and the lines it prints say whose tests it is behind.** Give
+a command's time limit that much room, and do not stop a test for
+waiting. Until then a site that had the turn kept it for its whole
+suite, and one of five waited 48 minutes for its first browser. A
+site on a copy of these tools from before the queue still takes
+turns with the rest, in no order. Within one process nothing
+waits: a test that starts two browsers has both. Web fonts are
+fetched from the network, as deployed; `NO_FONTS=1` blocks them
+and tests the fallback fonts, and the tests then need no network.
 
 ## What a page must provide
 
